@@ -380,8 +380,6 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
 
 	mb, err := dest.getManifest(ctx, payload.ManifestKey)
 	if err != nil {

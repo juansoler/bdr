@@ -2,6 +2,18 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.16.61] — 2026-11-29
+
+### Corregido
+
+- **Restaurar desde Hetzner Object Storage**: se elimina el timeout global
+  de 24 h de `RestoreVM` y `RestoreLXC` (el job se cancela solo si lo pide el
+  administrador, no por un límite de pared). Cada intento de descarga de
+  segmento pasa a tener su propio timeout (`restoreSegmentTimeout = 5 min`) y
+  el error `context deadline exceeded` se considera **retryable**, de modo que
+  una descarga lenta o saturada de S3 reintenta el segmento en vez de matar el
+  restore completo.
+
 ## [0.16.60] — 2026-11-27
 
 ### Seguridad

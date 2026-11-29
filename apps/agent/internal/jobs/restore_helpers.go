@@ -24,14 +24,23 @@ const restoreCopyRetries = 7
 // restoreRetryDelay es la espera base entre reintentos (crece con el intento).
 var restoreRetryDelay = 5 * time.Second
 
+// restoreSegmentTimeout es el timeout por intento de descarga de segmento.
+// Evita que un segmento individual cuelgue el restore global por red lenta o S3 saturado.
+// Se usa un subcontexto por cada intento para que el reintento tenga una
+// ventana fresca y no herede el estado del fallo anterior.
+const restoreSegmentTimeout = 5 * time.Minute
+
 // copyStream vuelca un segmento del destino en el volumen desde su offset y
 // suma al hash lo escrito. El error lleva el lado que falló («descargar:» o «escribir:»).
 func copyStream(ctx context.Context, dest uploadDest, s pkgimg.Stream, dst io.WriterAt,
 	limit int64, h hash.Hash, warn func(string)) (int64, error) {
 	for intento := 0; ; intento++ {
-		n, err := copyStreamOnce(ctx, dest, s, dst, limit, h)
-		// Reintentar la descarga es seguro: el segmento ocupa un rango fijo y el
-		// llamante verifica su SHA-256.
+		// Cada intento usa un subcontexto con timeout propio: un fallo de
+		// deadline en un segmento no debe cortar todo el restore global.
+		segCtx, segCancel := context.WithTimeout(ctx, restoreSegmentTimeout)
+		n, err := copyStreamOnce(segCtx, dest, s, dst, limit, h)
+		segCancel()
+
 		if err == nil || intento >= restoreCopyRetries || !retryableDownload(err) {
 			return n, err
 		}
@@ -90,10 +99,14 @@ func (e *errorDescarga) Error() string { return "descargar: " + e.err.Error() }
 func (e *errorDescarga) Unwrap() error { return e.err }
 
 // retryableDownload: fallo de transporte o 5xx del backend; no un 4xx, un objeto ausente ni la cancelación del job.
+// Un context.DeadlineExceeded ahora es retryable: desde que cada intento de
+// segmento descarga usa su propio timeout (restoreSegmentTimeout) y el job
+// ya no expira a las 24 h, este error corresponde a un intento individual
+// fallido (red lenta, S3 saturado) y conviene reintentar el segmento.
 func retryableDownload(err error) bool {
 	var descarga *errorDescarga
 	if !errors.As(err, &descarga) || errors.Is(err, context.Canceled) ||
-		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrNotExist) {
+		errors.Is(err, os.ErrNotExist) {
 		return false
 	}
 	return esRetryableS3(err)

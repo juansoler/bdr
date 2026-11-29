@@ -318,8 +318,6 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
 	start := time.Now()
 
 	mb, err := dest.getManifest(ctx, payload.ManifestKey)
