@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/smtp"
+	"net/url"
 	"strings"
 	"time"
 
@@ -49,6 +51,9 @@ func (n *Notifier) backoff() []time.Duration {
 
 // Enqueue encola una alerta para notificar (no bloquea si la cola está llena).
 func (n *Notifier) Enqueue(a contracts.AlertView) {
+	if n == nil || n.queue == nil {
+		return
+	}
 	select {
 	case n.queue <- a:
 	default:
@@ -171,21 +176,153 @@ func (n *Notifier) currentSettings() store.Settings {
 	return out
 }
 
-// sendWebhook publica la alerta firmada con HMAC-SHA256.
+func validWebhookFormat(f string) bool {
+	switch f {
+	case "generic", "slack", "discord", "telegram", "teams", "ntfy":
+		return true
+	}
+	return false
+}
+
+func severityHexColor(sev string) (hexStr string, decInt int) {
+	switch sev {
+	case contracts.SeverityCritical:
+		return "#ef4444", 0xef4444
+	case contracts.SeverityHigh:
+		return "#f97316", 0xf97316
+	case contracts.SeverityMedium:
+		return "#eab308", 0xeab308
+	default:
+		return "#38bdf8", 0x38bdf8
+	}
+}
+
+func buildWebhookPayload(format string, settings store.Settings, a contracts.AlertView, sentAt time.Time) (body []byte, contentType string, headers map[string]string) {
+	env := orDefault(settings.EnvironmentName, "BDR")
+	sevUpper := strings.ToUpper(orDefault(a.Severity, "info"))
+	hexCol, decCol := severityHexColor(a.Severity)
+	headers = map[string]string{}
+
+	switch format {
+	case "slack":
+		fields := []map[string]any{
+			{"title": "Severidad", "value": sevUpper, "short": true},
+			{"title": "Entorno", "value": env, "short": true},
+		}
+		if a.AgentID != "" {
+			fields = append(fields, map[string]any{"title": "Equipo", "value": a.AgentID, "short": true})
+		}
+		b, _ := json.Marshal(map[string]any{
+			"text": fmt.Sprintf("*[BDR · %s]* [%s] %s", env, sevUpper, a.Title),
+			"attachments": []map[string]any{{
+				"color":  hexCol,
+				"title":  a.Title,
+				"text":   a.Detail,
+				"fields": fields,
+				"ts":     sentAt.Unix(),
+			}},
+		})
+		return b, "application/json", headers
+
+	case "discord":
+		fields := []map[string]any{
+			{"name": "Severidad", "value": sevUpper, "inline": true},
+			{"name": "Entorno", "value": env, "inline": true},
+		}
+		if a.AgentID != "" {
+			fields = append(fields, map[string]any{"name": "Equipo", "value": a.AgentID, "inline": true})
+		}
+		b, _ := json.Marshal(map[string]any{
+			"content": fmt.Sprintf("**[BDR · %s]**", env),
+			"embeds": []map[string]any{{
+				"title":       fmt.Sprintf("[%s] %s", sevUpper, a.Title),
+				"description": a.Detail,
+				"color":       decCol,
+				"fields":      fields,
+				"timestamp":   sentAt.Format(time.RFC3339),
+			}},
+		})
+		return b, "application/json", headers
+
+	case "telegram":
+		chatID := ""
+		if u, err := url.Parse(settings.WebhookURL); err == nil {
+			chatID = u.Query().Get("chat_id")
+		}
+		msg := fmt.Sprintf("<b>[BDR · %s] [%s]</b>\n<b>%s</b>\n%s",
+			html.EscapeString(env), html.EscapeString(sevUpper),
+			html.EscapeString(a.Title), html.EscapeString(a.Detail))
+		payload := map[string]any{
+			"text":       msg,
+			"parse_mode": "HTML",
+		}
+		if chatID != "" {
+			payload["chat_id"] = chatID
+		}
+		b, _ := json.Marshal(payload)
+		return b, "application/json", headers
+
+	case "teams":
+		b, _ := json.Marshal(map[string]any{
+			"@type":      "MessageCard",
+			"@context":   "http://schema.org/extensions",
+			"themeColor": strings.TrimPrefix(hexCol, "#"),
+			"summary":    a.Title,
+			"title":      fmt.Sprintf("[BDR · %s] [%s] %s", env, sevUpper, a.Title),
+			"text":       a.Detail,
+		})
+		return b, "application/json", headers
+
+	case "ntfy":
+		prio := "default"
+		tags := "shield"
+		switch a.Severity {
+		case contracts.SeverityCritical:
+			prio = "urgent"
+			tags = "rotating_light,skull"
+		case contracts.SeverityHigh:
+			prio = "high"
+			tags = "warning"
+		}
+		headers["Title"] = fmt.Sprintf("[BDR · %s] %s", env, a.Title)
+		headers["Priority"] = prio
+		headers["Tags"] = tags
+		text := a.Detail
+		if text == "" {
+			text = a.Title
+		}
+		return []byte(text), "text/plain; charset=utf-8", headers
+
+	default: // generic
+		b, _ := json.Marshal(map[string]any{
+			"type": "bdr.alert", "alert": a, "environment": settings.EnvironmentName,
+			"sent_at": sentAt,
+		})
+		return b, "application/json", headers
+	}
+}
+
+// sendWebhook publica la alerta en el formato configurado (generic firmado con
+// HMAC-SHA256 o adaptadores nativos para Slack, Discord, Telegram, Teams y ntfy).
 func (n *Notifier) sendWebhook(ctx context.Context, settings store.Settings, a contracts.AlertView) string {
-	body, _ := json.Marshal(map[string]any{
-		"type": "bdr.alert", "alert": a, "environment": settings.EnvironmentName,
-		"sent_at": n.s.Now().UTC(),
-	})
+	format := orDefault(settings.WebhookFormat, "generic")
+	body, contentType, extraHeaders := buildWebhookPayload(format, settings, a, n.s.Now().UTC())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.WebhookURL, bytes.NewReader(body))
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
+	}
 	if secret, err := n.s.Box.Open(settings.WebhookSecretEnc); err == nil && secret != "" {
-		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write(body)
-		req.Header.Set("X-BDR-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		if format == "ntfy" {
+			req.Header.Set("Authorization", "Bearer "+secret)
+		} else {
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(body)
+			req.Header.Set("X-BDR-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		}
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)

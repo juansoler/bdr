@@ -2,6 +2,68 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.17.1] — 2026-11-30
+
+### Añadido
+
+- **Verificabilidad criptográfica bit a bit (carpetas, imagen, VM y LXC)**:
+  - **Carpetas (`BACKUP_FILE` / `RESTORE_FILE`)**: nuevo paquete
+    `packages/integrity` que genera un manifiesto `manifest.json` (árbol
+    Merkle `RootSHA256`, symlinks y directorios vacíos) y un `SHA256SUMS`
+    estándar auditable con `sha256sum -c` / `shasum -a 256 -c`, custodiados
+    como snapshot compañero en Kopia (con detección de archivos mutados en
+    caliente vía `kopia show`). En cada restauración (activa por defecto,
+    desactivable en emergencias de RTO) el agente invalida la caché del SO y
+    relee físicamente del disco destino verificando SHA-256 bit a bit
+    (`E_RESTORE_VERIFY` ante cualquier discrepancia).
+  - **Imagen, Proxmox VM/LXC y bare-metal**: `Disk.SHA256` lineal completo,
+    `LXC.ArchiveSHA256` y manifiesto sellado (`Manifest.Seal()` /
+    `VerifyStructure()`). `RESTORE_VM`, `RESTORE_LXC`, `image-fetch` e
+    `image-write` validan el manifiesto y realizan relectura física sin caché
+    en disco destino (siempre antes de `qm start` / `pct start`).
+  - **Verificación en reposo multi-destino y panel web**: `POST
+    /api/v1/admin/restore-points/{id}/verify` unificado para `file` (repo
+    central y destinos Kopia dedicados), `image`, `vm` y `lxc` sobre S3,
+    filesystem local y SMB (`bit_exact_ok` al 100 %); nuevo endpoint `GET
+    /api/v1/admin/restore-points/{id}/sha256sums`; registro automático de
+    puntos de recuperación `image`; y controles de verificación en
+    `/restore-points`, `/proxmox` y detalle de jobs.
+
+## [0.17.0] — 2026-11-29
+
+### Añadido
+
+- **Retención automática del histórico de jobs**: `State.PruneJobs` purga
+  periódicamente (cada hora desde el programador) los jobs terminados que
+  superan la antigüedad máxima (`--job-retention`, por defecto 90 días) o el
+  límite por equipo (`--jobs-per-agent`, por defecto 500), conservando siempre
+  los jobs activos y el último resultado de cada combinación agente/plan/tipo,
+  y limpiando los `job_events` asociados.
+- **Tests y CI**: test unitario de validación de clave Ed25519 en
+  `packages/updatekey` y detector de carreras (`go test -race`) activado en
+  el workflow de CI.
+- **Cumplimiento real de RPO y modo mantenimiento**: `Plan.RPOHours` ahora se
+  evalúa en el resumen de protección (`agents_protected`, `rpo_breached`) y en
+  el programador (`evaluateRPOAlerts`, con auto-resolución al entrar un
+  snapshot válido). Nuevo modo mantenimiento por equipo o grupo
+  (`POST /api/v1/admin/agents/{id}/maintenance` y
+  `POST /api/v1/admin/groups/{id}/maintenance`) con herencia de grupo que
+  suprime alertas y ejecuciones automáticas durante la ventana.
+- **Notificaciones nativas**: `Settings.WebhookFormat` soporta `generic`,
+  `slack`, `discord`, `telegram`, `teams` y `ntfy`.
+- **Panel web — Sección Sistema (`/settings`)**: nueva vista para gestionar
+  ajustes/canales (con prueba de envío), consultar y verificar la cadena de
+  auditoría SHA-256, y exportar/restaurar la copia de configuración global.
+- **Kit DR cifrado del servidor (`bdr-control`)**: nuevos endpoints
+  `POST /api/v1/admin/system/dr-export` y
+  `POST /api/v1/admin/system/dr-restore` con cifrado Argon2id + AES-256-GCM
+  que incluyen el estado completo y el par de claves de la CA mTLS para
+  restaurar en un servidor limpio sin reenrolar agentes.
+- **Escudo Anti-Ransomware**: detección automática de anomalías en snapshots
+  (caída >40 % de archivos o salto >3x de tamaño respecto a la mediana de los
+  últimos puntos sanos) con alerta crítica `backup_anomaly` y bloqueo de
+  retención (`PinProtected`) sobre los últimos 5 snapshots sanos previos.
+
 ## [0.16.61] — 2026-11-29
 
 ### Corregido

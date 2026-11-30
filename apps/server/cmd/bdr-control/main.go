@@ -47,6 +47,8 @@ type controlOpts struct {
 	kopiaBinary    string
 	agentMTLS      bool
 	insecureAgents bool
+	jobRetention   time.Duration
+	jobsPerAgent   int
 	tlsCert        string
 	tlsKey         string
 	corsOrigins    string
@@ -71,6 +73,8 @@ func parseOpts() controlOpts {
 	flag.StringVar(&o.kopiaBinary, "kopia-binary", "kopia", "binario de Kopia para el plano de control")
 	flag.BoolVar(&o.agentMTLS, "agent-mtls", true, "exigir certificado de cliente en el listener de agentes (valor por defecto; deprecado como interruptor)")
 	flag.BoolVar(&o.insecureAgents, "insecure-agents", false, "transición: acepta agentes sin certificado de cliente en el listener TLS")
+	flag.DurationVar(&o.jobRetention, "job-retention", 90*24*time.Hour, "antigüedad máxima del histórico de jobs terminados (negativo = sin límite)")
+	flag.IntVar(&o.jobsPerAgent, "jobs-per-agent", 500, "máximo de jobs terminados conservados por equipo (negativo = sin límite)")
 	flag.StringVar(&o.tlsCert, "tls-cert", "", "certificado PEM para la API de administración (HTTPS); requiere --tls-key")
 	flag.StringVar(&o.tlsKey, "tls-key", "", "clave PEM de --tls-cert")
 	flag.StringVar(&o.corsOrigins, "cors-origins", "", "orígenes con permiso CORS para la API (solo desarrollo: http://localhost:3000)")
@@ -234,6 +238,8 @@ func runControl(ctx context.Context, o controlOpts) error {
 	api.Box = box
 	api.CA = ca
 	api.Kopia = kopia
+	api.JobRetention = o.jobRetention
+	api.JobsPerAgent = o.jobsPerAgent
 	api.PublicURL = strings.TrimRight(o.publicURL, "/")
 	api.AgentPublicURL = strings.TrimRight(o.agentPublicURL, "/")
 	if strings.TrimSpace(o.corsOrigins) != "" {

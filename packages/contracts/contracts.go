@@ -182,6 +182,10 @@ type AgentView struct {
 	// UpgradeRequestedAt marca «Forzar actualización» del operador pendiente
 	// de entregar en el próximo heartbeat (oferta con force).
 	UpgradeRequestedAt *time.Time `json:"upgrade_requested_at,omitempty"`
+	MaintenanceUntil   *time.Time `json:"maintenance_until,omitempty"`
+	MaintenanceReason  string     `json:"maintenance_reason,omitempty"`
+	InMaintenance      bool       `json:"in_maintenance,omitempty"`
+	RPOBreached        bool       `json:"rpo_breached,omitempty"`
 }
 
 // AgentList es la respuesta de GET /api/v1/admin/agents.
@@ -634,6 +638,7 @@ type RestoreVMJobPayload struct {
 	TargetName      string `json:"target_name,omitempty"`
 	TargetStorage   string `json:"target_storage,omitempty"` // p. ej. local-lvm
 	RetentionDays   int    `json:"retention_days,omitempty"`
+	Verify          *bool  `json:"verify,omitempty"` // nil o true = relectura bit a bit antes de arrancar
 }
 
 // BackupLXCJobPayload es el payload de un job BACKUP_LXC: archiva un
@@ -665,6 +670,7 @@ type RestoreLXCJobPayload struct {
 	TargetName      string `json:"target_name,omitempty"`
 	TargetStorage   string `json:"target_storage,omitempty"` // p. ej. local-lvm
 	RetentionDays   int    `json:"retention_days,omitempty"`
+	Verify          *bool  `json:"verify,omitempty"` // nil o true = verificar contenido antes de arrancar
 }
 
 // --- SQL Server (motor bdr-sql, RF-40/A-11) ---
@@ -1021,6 +1027,7 @@ type SQLPlanView struct {
 type ImageJobResult struct {
 	ManifestID      string            `json:"manifest_id"`
 	ManifestKey     string            `json:"manifest_key,omitempty"`
+	ManifestSHA256  string            `json:"manifest_sha256,omitempty"`
 	KopiaSnapshotID string            `json:"kopia_snapshot_id,omitempty"`
 	Disks           []ImageDiskResult `json:"disks"`
 	BytesTotal      int64             `json:"bytes_total"`
@@ -1038,23 +1045,27 @@ type ImageDiskResult struct {
 	Table      string `json:"table,omitempty"`
 	TotalBytes int64  `json:"total_bytes"`
 	Segments   int    `json:"segments"`
+	SHA256     string `json:"sha256,omitempty"`
 }
 
 // SnapshotSummary describe un snapshot de Kopia creado por el agente.
 type SnapshotSummary struct {
-	Path          string    `json:"path"`
-	ID            string    `json:"id"`
-	RootObjectID  string    `json:"root_object_id,omitempty"`
-	SourceHost    string    `json:"source_host,omitempty"`
-	SourceUser    string    `json:"source_user,omitempty"`
-	StartTime     time.Time `json:"start_time,omitempty"`
-	EndTime       time.Time `json:"end_time,omitempty"`
-	SizeBytes     int64     `json:"size_bytes"`
-	Files         int64     `json:"files"`
-	Dirs          int64     `json:"dirs"`
-	ErrorCount    int       `json:"error_count"`
-	ExcludedFiles int64     `json:"excluded_files,omitempty"`
-	ExcludedDirs  int64     `json:"excluded_dirs,omitempty"`
+	Path             string    `json:"path"`
+	ID               string    `json:"id"`
+	RootObjectID     string    `json:"root_object_id,omitempty"`
+	RootSHA256       string    `json:"root_sha256,omitempty"`
+	ManifestObjectID string    `json:"manifest_object_id,omitempty"`
+	HotFiles         int       `json:"hot_files,omitempty"`
+	SourceHost       string    `json:"source_host,omitempty"`
+	SourceUser       string    `json:"source_user,omitempty"`
+	StartTime        time.Time `json:"start_time,omitempty"`
+	EndTime          time.Time `json:"end_time,omitempty"`
+	SizeBytes        int64     `json:"size_bytes"`
+	Files            int64     `json:"files"`
+	Dirs             int64     `json:"dirs"`
+	ErrorCount       int       `json:"error_count"`
+	ExcludedFiles    int64     `json:"excluded_files,omitempty"`
+	ExcludedDirs     int64     `json:"excluded_dirs,omitempty"`
 }
 
 // BackupJobResult es el resultado de un job BACKUP_FILE.
@@ -1072,28 +1083,36 @@ type BackupJobResult struct {
 // restaura todo. Destination es una ruta absoluta en el equipo destino; si
 // InPlace es true se restaura sobre SourcePath y Destination se ignora.
 type RestoreJobPayload struct {
-	RestorePointID string   `json:"restore_point_id"`
-	SnapshotID     string   `json:"snapshot_id"`
-	RootObjectID   string   `json:"root_object_id,omitempty"`
-	SourcePath     string   `json:"source_path"`
-	Items          []string `json:"items,omitempty"`
-	Destination    string   `json:"destination,omitempty"`
-	InPlace        bool     `json:"in_place,omitempty"`
-	Overwrite      bool     `json:"overwrite"`
+	RestorePointID   string   `json:"restore_point_id"`
+	SnapshotID       string   `json:"snapshot_id"`
+	RootObjectID     string   `json:"root_object_id,omitempty"`
+	ManifestObjectID string   `json:"manifest_object_id,omitempty"`
+	SourcePath       string   `json:"source_path"`
+	Items            []string `json:"items,omitempty"`
+	Destination      string   `json:"destination,omitempty"`
+	InPlace          bool     `json:"in_place,omitempty"`
+	Overwrite        bool     `json:"overwrite"`
+	Verify           *bool    `json:"verify,omitempty"` // nil o true = verificar SHA-256 bit a bit tras restaurar
+	StorageTargetID  string   `json:"storage_target_id,omitempty"`
 }
 
 // RestoredItem describe un elemento restaurado.
 type RestoredItem struct {
-	Item        string `json:"item"`
-	Destination string `json:"destination"`
-	Files       int64  `json:"files"`
-	Dirs        int64  `json:"dirs"`
-	Bytes       int64  `json:"bytes"`
+	Item          string `json:"item"`
+	Destination   string `json:"destination"`
+	Files         int64  `json:"files"`
+	Dirs          int64  `json:"dirs"`
+	Bytes         int64  `json:"bytes"`
+	Verified      bool   `json:"verified"`
+	VerifiedFiles int64  `json:"verified_files,omitempty"`
+	VerifiedBytes int64  `json:"verified_bytes,omitempty"`
+	RootSHA256    string `json:"root_sha256,omitempty"`
 }
 
 // RestoreJobResult es el resultado de un job RESTORE_FILE.
 type RestoreJobResult struct {
 	Restored   []RestoredItem `json:"restored"`
+	Verified   bool           `json:"verified"`
 	DurationMS int64          `json:"duration_ms"`
 }
 

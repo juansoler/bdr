@@ -8,8 +8,12 @@
 package image
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -79,6 +83,10 @@ type Disk struct {
 	TotalBytes int64       `json:"total_bytes"`
 	Partitions []Partition `json:"partitions"`
 	DevicePath string      `json:"device_path,omitempty"`
+	// SHA256 es la huella criptográfica lineal de los TotalBytes completos
+	// del disco (incluyendo segmentos Zero), equivalente a sha256sum del
+	// dispositivo de bloque completo.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Stream es un segmento de captura (bloque de datos del disco).
@@ -143,11 +151,12 @@ type VM struct {
 // (pct config), para restaurarlo con pct restore con las mismas
 // características (hostname, memoria, red, rootfs y mount points).
 type LXC struct {
-	VMID         int               `json:"vmid"`
-	Name         string            `json:"name,omitempty"` // hostname
-	Node         string            `json:"node,omitempty"`
-	Unprivileged bool              `json:"unprivileged,omitempty"`
-	Config       map[string]string `json:"config"` // líneas crudas de pct config
+	VMID          int               `json:"vmid"`
+	Name          string            `json:"name,omitempty"` // hostname
+	Node          string            `json:"node,omitempty"`
+	Unprivileged  bool              `json:"unprivileged,omitempty"`
+	Config        map[string]string `json:"config"` // líneas crudas de pct config
+	ArchiveSHA256 string            `json:"archive_sha256,omitempty"`
 }
 
 // Manifest es el documento completo de imagen.
@@ -180,8 +189,10 @@ func (m *Manifest) Validate() error {
 	if m.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("schema_version %d ≠ %d", m.SchemaVersion, SchemaVersion)
 	}
-	if m.Kind != "image" {
-		return fmt.Errorf("kind debe ser \"image\", got %q", m.Kind)
+	switch m.Kind {
+	case "image", "vm", "lxc":
+	default:
+		return fmt.Errorf("kind debe ser \"image\", \"vm\" o \"lxc\", got %q", m.Kind)
 	}
 	if m.ManifestID == "" || m.RunID == "" || m.AgentID == "" {
 		return fmt.Errorf("manifest_id, run_id y agent_id son obligatorios")
@@ -218,4 +229,84 @@ func UnManifest(data []byte) (*Manifest, error) {
 		return nil, err
 	}
 	return &m, nil
+}
+
+// Seal calcula el SHA-256 canónico del manifiesto (con Tooling.ManifestSHA256
+// vacío), lo asigna a m.Tooling.ManifestSHA256 y devuelve el JSON indentado final.
+func (m *Manifest) Seal() ([]byte, error) {
+	m.Tooling.ManifestSHA256 = ""
+	canonical, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(canonical)
+	m.Tooling.ManifestSHA256 = hex.EncodeToString(sum[:])
+	return json.MarshalIndent(m, "", "  ")
+}
+
+// VerifyStructure comprueba el sello del manifiesto (si está presente) y
+// verifica que los streams cubren cada disco sin huecos ni solapamientos,
+// y que todo stream no nulo tiene blob y SHA-256 hexadecimal válido.
+func (m *Manifest) VerifyStructure() error {
+	if m == nil {
+		return fmt.Errorf("manifiesto nil")
+	}
+	if len(m.Streams) == 0 {
+		return fmt.Errorf("el manifiesto no tiene segmentos")
+	}
+	if want := strings.TrimSpace(m.Tooling.ManifestSHA256); want != "" {
+		cp := *m
+		cp.Tooling.ManifestSHA256 = ""
+		canonical, err := json.Marshal(&cp)
+		if err != nil {
+			return fmt.Errorf("serializar manifiesto para verificar sello: %w", err)
+		}
+		sum := sha256.Sum256(canonical)
+		got := hex.EncodeToString(sum[:])
+		if !strings.EqualFold(got, want) {
+			return fmt.Errorf("el manifiesto ha sido alterado (manifest_sha256 %s ≠ %s)", got, want)
+		}
+	}
+	byDisk := map[int][]Stream{}
+	for _, s := range m.Streams {
+		if s.Bytes <= 0 || s.Offset < 0 {
+			return fmt.Errorf("stream %s con rango inválido (offset=%d bytes=%d)", s.Name, s.Offset, s.Bytes)
+		}
+		if !s.Zero {
+			if !isHexSHA256(s.SHA256) {
+				return fmt.Errorf("stream %s sin SHA-256 válido", s.Name)
+			}
+		}
+		byDisk[s.Disk] = append(byDisk[s.Disk], s)
+	}
+	for _, d := range m.Disks {
+		streams := byDisk[d.Index]
+		sort.Slice(streams, func(i, j int) bool {
+			return streams[i].Offset < streams[j].Offset
+		})
+		var cursor int64
+		for _, s := range streams {
+			if s.Offset != cursor {
+				return fmt.Errorf("disco %d: hueco o solapamiento en offset %d (esperaba %d)", d.Index, s.Offset, cursor)
+			}
+			cursor += s.Bytes
+		}
+		if d.TotalBytes > 0 && m.Kind != "lxc" && cursor != d.TotalBytes {
+			return fmt.Errorf("disco %d: cobertura de streams %d ≠ total_bytes %d", d.Index, cursor, d.TotalBytes)
+		}
+	}
+	return nil
+}
+
+func isHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

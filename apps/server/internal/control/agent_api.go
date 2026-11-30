@@ -695,6 +695,9 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupFile {
 				s.recordRestorePoints(st, j, now)
 			}
+			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupImage {
+				s.recordImageRestorePoint(st, j, now)
+			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupVM {
 				s.recordVMRestorePoint(st, j, now)
 			}
@@ -768,11 +771,52 @@ func (s *Server) recordRestorePoints(st *store.State, j *store.Job, now time.Tim
 			SourcePath: sn.Path, SourceHost: sn.SourceHost, SourceUser: sn.SourceUser,
 			CreatedAt: now, StartTime: sn.StartTime, EndTime: sn.EndTime,
 			SizeBytes: sn.SizeBytes, Files: sn.Files, Dirs: sn.Dirs, ErrorCount: sn.ErrorCount,
-			VerifyState: contracts.VerifyNone,
-			TargetID:    tgID,
+			VerifyState:      contracts.VerifyNone,
+			TargetID:         tgID,
+			RootSHA256:       sn.RootSHA256,
+			ManifestObjectID: sn.ManifestObjectID,
 		}
 		st.RestorePoints[id] = rp
+		if notif := s.evaluateBackupAnomaly(st, rp, now); notif != nil && s.notify != nil {
+			s.notify.Enqueue(alertView(st.Alerts[st.AlertByKey(notif.Key).ID]))
+		}
 	}
+}
+
+// recordImageRestorePoint registra el punto de restauración de un backup de
+// imagen completa (BACKUP_IMAGE): SnapshotID = clave del manifiesto en el destino.
+func (s *Server) recordImageRestorePoint(st *store.State, j *store.Job, now time.Time) {
+	var payload contracts.ImageJobPayload
+	if err := json.Unmarshal(j.Payload, &payload); err != nil {
+		s.Logger.Warn("payload de BACKUP_IMAGE no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	var result contracts.ImageJobResult
+	if err := json.Unmarshal(j.Result, &result); err != nil {
+		s.Logger.Warn("resultado de BACKUP_IMAGE no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	if result.ManifestKey == "" {
+		s.Logger.Warn("BACKUP_IMAGE sin manifest_key", "job_id", j.ID)
+		return
+	}
+	rootSHA := result.ManifestSHA256
+	if len(result.Disks) > 0 && result.Disks[0].SHA256 != "" {
+		rootSHA = result.Disks[0].SHA256
+	}
+	id, _ := newID()
+	rp := &store.RestorePoint{
+		ID: id, AgentID: j.AgentID, PlanID: j.PlanID, JobID: j.ID,
+		Kind:       "image",
+		SnapshotID: result.ManifestKey, TargetID: payload.StorageTargetID,
+		SourcePath:  "image/" + orDefault(payload.PlanName, payload.PlanID),
+		CreatedAt:   now, StartTime: now, EndTime: now,
+		SizeBytes:   result.BytesTotal,
+		VerifyState: contracts.VerifyNone,
+		RootSHA256:  rootSHA,
+	}
+	st.RestorePoints[id] = rp
+	s.Logger.Info("punto de restauración de imagen registrado", "job_id", j.ID, "manifest", result.ManifestKey)
 }
 
 // recordVMRestorePoint registra el punto de restauración de un backup de VM
@@ -784,11 +828,13 @@ func (s *Server) recordVMRestorePoint(st *store.State, j *store.Job, now time.Ti
 		return
 	}
 	var result struct {
-		ManifestID  string `json:"manifest_id"`
-		ManifestKey string `json:"manifest_key"`
-		VMID        int    `json:"vmid"`
-		Name        string `json:"name"`
-		BytesTotal  int64  `json:"bytes_total"`
+		ManifestID     string                      `json:"manifest_id"`
+		ManifestKey    string                      `json:"manifest_key"`
+		ManifestSHA256 string                      `json:"manifest_sha256,omitempty"`
+		VMID           int                         `json:"vmid"`
+		Name           string                      `json:"name"`
+		Disks          []contracts.ImageDiskResult `json:"disks,omitempty"`
+		BytesTotal     int64                       `json:"bytes_total"`
 	}
 	if err := json.Unmarshal(j.Result, &result); err != nil {
 		s.Logger.Warn("resultado de BACKUP_VM no interpretable", "job_id", j.ID, "error", err.Error())
@@ -797,6 +843,10 @@ func (s *Server) recordVMRestorePoint(st *store.State, j *store.Job, now time.Ti
 	if result.ManifestKey == "" {
 		s.Logger.Warn("BACKUP_VM sin manifiesto", "job_id", j.ID)
 		return
+	}
+	rootSHA := result.ManifestSHA256
+	if len(result.Disks) > 0 && result.Disks[0].SHA256 != "" {
+		rootSHA = result.Disks[0].SHA256
 	}
 	id, _ := newID()
 	rp := &store.RestorePoint{
@@ -807,6 +857,7 @@ func (s *Server) recordVMRestorePoint(st *store.State, j *store.Job, now time.Ti
 		CreatedAt:  now, StartTime: now, EndTime: now,
 		SizeBytes:   result.BytesTotal,
 		VerifyState: contracts.VerifyNone,
+		RootSHA256:  rootSHA,
 	}
 	st.RestorePoints[id] = rp
 	s.Logger.Info("punto de restauración de VM registrado", "job_id", j.ID,
@@ -822,11 +873,13 @@ func (s *Server) recordLXCRestorePoint(st *store.State, j *store.Job, now time.T
 		return
 	}
 	var result struct {
-		ManifestID  string `json:"manifest_id"`
-		ManifestKey string `json:"manifest_key"`
-		VMID        int    `json:"vmid"`
-		Name        string `json:"name"`
-		BytesTotal  int64  `json:"bytes_total"`
+		ManifestID     string `json:"manifest_id"`
+		ManifestKey    string `json:"manifest_key"`
+		ManifestSHA256 string `json:"manifest_sha256,omitempty"`
+		ArchiveSHA256  string `json:"archive_sha256,omitempty"`
+		VMID           int    `json:"vmid"`
+		Name           string `json:"name"`
+		BytesTotal     int64  `json:"bytes_total"`
 	}
 	if err := json.Unmarshal(j.Result, &result); err != nil {
 		s.Logger.Warn("resultado de BACKUP_LXC no interpretable", "job_id", j.ID, "error", err.Error())
@@ -835,6 +888,10 @@ func (s *Server) recordLXCRestorePoint(st *store.State, j *store.Job, now time.T
 	if result.ManifestKey == "" {
 		s.Logger.Warn("BACKUP_LXC sin manifiesto", "job_id", j.ID)
 		return
+	}
+	rootSHA := result.ArchiveSHA256
+	if rootSHA == "" {
+		rootSHA = result.ManifestSHA256
 	}
 	id, _ := newID()
 	rp := &store.RestorePoint{
@@ -845,6 +902,7 @@ func (s *Server) recordLXCRestorePoint(st *store.State, j *store.Job, now time.T
 		CreatedAt:  now, StartTime: now, EndTime: now,
 		SizeBytes:   result.BytesTotal,
 		VerifyState: contracts.VerifyNone,
+		RootSHA256:  rootSHA,
 	}
 	st.RestorePoints[id] = rp
 	s.Logger.Info("punto de restauración de LXC registrado", "job_id", j.ID,

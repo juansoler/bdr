@@ -16,6 +16,7 @@
 package jobs
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
+	"github.com/juansoler/bdr/packages/integrity"
 	"github.com/juansoler/bdr/packages/version"
 
 	"github.com/klauspost/compress/zstd"
@@ -155,14 +157,16 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 	}
 	progress(100, fmt.Sprintf("archivo completo en el destino (%s)", out.manifestKey), bytesDone)
 	return json.Marshal(map[string]any{
-		"manifest_id":  manifest.ManifestID,
-		"manifest_key": out.manifestKey,
-		"vmid":         payload.VMID,
-		"name":         name,
-		"mode":         mode,
-		"segments":     segCount,
-		"bytes_total":  bytesDone,
-		"duration_ms":  time.Since(start).Milliseconds(),
+		"manifest_id":     manifest.ManifestID,
+		"manifest_key":    out.manifestKey,
+		"manifest_sha256": manifest.Tooling.ManifestSHA256,
+		"archive_sha256":  manifest.LXC.ArchiveSHA256,
+		"vmid":            payload.VMID,
+		"name":            name,
+		"mode":            mode,
+		"segments":        segCount,
+		"bytes_total":     bytesDone,
+		"duration_ms":     time.Since(start).Milliseconds(),
 	})
 }
 
@@ -209,6 +213,7 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 	var offset int64
 	var bytesDone int64
 	seg := 0
+	archiveHasher := sha256.New()
 
 	// Compresión en vuelo: vzdump --stdout emite tar sin comprimir; el
 	// agente comprime con zstd mientras segmenta (menos datos en el destino).
@@ -246,6 +251,7 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 			return seg, bytesDone, &CodeError{Code: "E_LXC_BACKUP", Message: "leer vzdump: " + rerr.Error()}
 		}
 		chunk := buf[:n]
+		archiveHasher.Write(chunk)
 		sum := sha256Hex(chunk)
 		name := fmt.Sprintf("ct%d-seg%04d", vmID, seg)
 		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, chunk, now)
@@ -276,6 +282,9 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 		}
 	}
 	_ = pr.Close()
+	if manifest.LXC != nil {
+		manifest.LXC.ArchiveSHA256 = hex.EncodeToString(archiveHasher.Sum(nil))
+	}
 	return seg, bytesDone, nil
 }
 
@@ -331,9 +340,8 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 	if manifest.LXC == nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de un contenedor LXC de Proxmox"}
 	}
-	if len(manifest.Streams) == 0 {
-		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "el manifiesto no tiene segmentos (captura vacía); usa un punto de restauración posterior"}
+	if err := manifest.VerifyStructure(); err != nil {
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto íntegro fallido: " + err.Error()}
 	}
 
 	mode := payload.Mode
@@ -457,6 +465,21 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 	if err := tmpFile.Sync(); err != nil {
 		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "no se pudo cerrar el archivo temporal: " + err.Error()}
 	}
+	if manifest.LXC.ArchiveSHA256 != "" {
+		if fi, serr := tmpFile.Stat(); serr == nil {
+			integrity.DropFileCache(tmpFile, 0, fi.Size())
+		}
+		if _, serr := tmpFile.Seek(0, io.SeekStart); serr == nil {
+			h := sha256.New()
+			if _, cerr := io.CopyBuffer(h, tmpFile, make([]byte, 256<<10)); cerr != nil {
+				return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "relectura del dump LXC: " + cerr.Error()}
+			}
+			if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, manifest.LXC.ArchiveSHA256) {
+				return nil, &CodeError{Code: "E_RESTORE_VERIFY",
+					Message: fmt.Sprintf("dump LXC corrupto en disco (%s ≠ %s)", got, manifest.LXC.ArchiveSHA256)}
+			}
+		}
+	}
 	_ = tmpFile.Close()
 
 	// pct restore solo descomprime una capa: si el dump llegó
@@ -522,6 +545,16 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 	if _, rerr := runProbe(1800, "pct", args...); rerr != nil {
 		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "pct restore: " + rerr.Error()}
 	}
+
+	verify := payload.Verify == nil || *payload.Verify
+	if verify {
+		progress(90, "verificando rootfs LXC bit a bit antes de arrancar", bytesDone)
+		if verr := r.verifyLXCRootfs(ctx, targetVMID, tmpPath, mode == "new" && hostname != ""); verr != nil {
+			return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "verificación bit a bit LXC fallida: " + verr.Error()}
+		}
+		r.Log.Info("verificación rootfs LXC bit a bit OK", "vmid", targetVMID)
+	}
+
 	if mode == "in_place" || manifest.LXC.Config["onboot"] == "1" || payload.TargetVMID > 0 && mode == "new" {
 		progress(95, "pct start "+strconv.Itoa(targetVMID), bytesDone)
 		if _, serr := runProbe(300, "pct", "start", strconv.Itoa(targetVMID)); serr != nil {
@@ -535,13 +568,109 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 	}
 	progress(100, "contenedor restaurado", bytesDone)
 	return json.Marshal(map[string]any{
-		"vmid":        targetVMID,
-		"mode":        mode,
-		"segments":    totalStreams,
-		"bytes":       bytesTotal,
-		"manifest_id": manifest.ManifestID,
-		"duration_ms": time.Since(start).Milliseconds(),
+		"vmid":            targetVMID,
+		"mode":            mode,
+		"segments":        totalStreams,
+		"bytes":           bytesTotal,
+		"manifest_id":     manifest.ManifestID,
+		"manifest_sha256": manifest.Tooling.ManifestSHA256,
+		"verified":        verify,
+		"duration_ms":     time.Since(start).Milliseconds(),
 	})
+}
+
+// verifyLXCRootfs monta temporalmente el CT recién restaurado con `pct mount`
+// (antes de arrancarlo) y compara cada archivo regular y symlink del tar.zst
+// contra lo escrito en el rootfs del contenedor.
+func (r *VMRunner) verifyLXCRootfs(ctx context.Context, vmid int, dumpPath string, hostnameChanged bool) error {
+	out, err := runProbe(60, "pct", "mount", strconv.Itoa(vmid))
+	if err != nil {
+		return fmt.Errorf("pct mount %d: %w", vmid, err)
+	}
+	defer func() {
+		_, _ = runProbe(60, "pct", "unmount", strconv.Itoa(vmid))
+	}()
+	// Salida típica: "mounted CT 100 in '/var/lib/lxc/100/rootfs'"
+	mountDir := ""
+	if i := strings.IndexByte(out, '\''); i >= 0 {
+		rest := out[i+1:]
+		if j := strings.IndexByte(rest, '\''); j > 0 {
+			mountDir = rest[:j]
+		}
+	}
+	if mountDir == "" {
+		mountDir = fmt.Sprintf("/var/lib/lxc/%d/rootfs", vmid)
+	}
+
+	f, err := os.Open(dumpPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zr, err := zstd.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	tr := tar.NewReader(zr)
+	buf := make([]byte, 256<<10)
+
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("leer tar del dump: %w", err)
+		}
+		clean := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		clean = strings.TrimPrefix(clean, "/")
+		if clean == "" || clean == "." {
+			continue
+		}
+		if strings.HasPrefix(clean, "etc/vzdump/") {
+			continue
+		}
+		if hostnameChanged && (clean == "etc/hostname" || clean == "etc/hosts") {
+			continue
+		}
+		target := filepath.Join(mountDir, filepath.FromSlash(clean))
+		switch hdr.Typeflag {
+		case tar.TypeReg, tar.TypeRegA:
+			hTar := sha256.New()
+			if _, cerr := io.CopyBuffer(hTar, tr, buf); cerr != nil {
+				return fmt.Errorf("hash tar %s: %w", clean, cerr)
+			}
+			tf, oerr := os.Open(target)
+			if oerr != nil {
+				return fmt.Errorf("archivo ausente en rootfs %s: %w", clean, oerr)
+			}
+			fi, serr := tf.Stat()
+			if serr != nil || fi.Size() != hdr.Size {
+				_ = tf.Close()
+				return fmt.Errorf("tamaño distinto en rootfs %s", clean)
+			}
+			integrity.DropFileCache(tf, 0, fi.Size())
+			hDisk := sha256.New()
+			_, derr := io.CopyBuffer(hDisk, tf, buf)
+			_ = tf.Close()
+			if derr != nil {
+				return fmt.Errorf("leer rootfs %s: %w", clean, derr)
+			}
+			if !bytes.Equal(hTar.Sum(nil), hDisk.Sum(nil)) {
+				return fmt.Errorf("SHA-256 no coincide en rootfs %s", clean)
+			}
+		case tar.TypeSymlink:
+			got, lerr := os.Readlink(target)
+			if lerr != nil || got != hdr.Linkname {
+				return fmt.Errorf("symlink distinto en rootfs %s", clean)
+			}
+		}
+	}
+	return nil
 }
 
 // zstdMagic es la firma de un frame zstd (0xFD2FB528 little-endian).

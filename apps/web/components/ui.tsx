@@ -164,6 +164,7 @@ export function VerifyBadge({ state }: { state: string }) {
     running: { tone: "ice", label: "Verificando", live: true },
     structural_ok: { tone: "signal", label: "Estructura OK" },
     content_ok: { tone: "signal", label: "Contenido OK" },
+    bit_exact_ok: { tone: "signal", label: "Bit a bit OK" },
     failed: { tone: "danger", label: "Verificación fallida" },
   };
   const item = map[state] ?? { tone: "neutral" as Tone, label: state };

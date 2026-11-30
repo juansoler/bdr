@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/juansoler/bdr/apps/agent/internal/image"
 	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/juansoler/bdr/packages/logging"
@@ -339,7 +340,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 			return nil, cerr
 		}
 		result.Disks = append(result.Disks, contracts.ImageDiskResult{
-			Index: i, Device: d.Volid, TotalBytes: disk.TotalBytes, Segments: stats.Streams,
+			Index: i, Device: d.Volid, TotalBytes: disk.TotalBytes, Segments: stats.Streams, SHA256: stats.DiskSHA256,
 		})
 		result.BytesTotal += disk.TotalBytes
 		result.BytesUploaded += stats.BytesUploaded
@@ -360,6 +361,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 	return json.Marshal(map[string]any{
 		"manifest_id":       result.ManifestID,
 		"manifest_key":      result.ManifestKey,
+		"manifest_sha256":   manifest.Tooling.ManifestSHA256,
 		"vmid":              payload.VMID,
 		"name":              name,
 		"disks":             result.Disks,
@@ -392,9 +394,8 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	if manifest.VM == nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de una VM de Proxmox"}
 	}
-	if len(manifest.Streams) == 0 {
-		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "el manifiesto no tiene segmentos (captura vacía); usa un punto de restauración posterior"}
+	if err := manifest.VerifyStructure(); err != nil {
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto íntegro fallido: " + err.Error()}
 	}
 
 	targetVMID := payload.TargetVMID
@@ -623,12 +624,24 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 					progress(10, warn, bytesWritten)
 					r.Log.Warn(warn)
 				})
-			_ = dst.Close()
 			_ = dst.Sync()
-			cleanup()
+			_ = dst.Close()
 			if werr != nil {
+				cleanup()
 				return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: werr.Error()}
 			}
+			verify := payload.Verify == nil || *payload.Verify
+			if verify {
+				progress(90, fmt.Sprintf("verificando bit a bit %s (%s) antes de arrancar", volid, origKey), bytesWritten)
+				_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
+				if verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, nil); verr != nil {
+					cleanup()
+					return nil, &CodeError{Code: "E_RESTORE_VERIFY",
+						Message: fmt.Sprintf("verificación física fallida en %s: %v", volid, verr)}
+				}
+				r.Log.Info("verificación física bit a bit OK", "volid", volid, "disk", origKey)
+			}
+			cleanup()
 		}
 
 		if payload.Mode == "new" && (payload.TargetName != "" || manifest.VM.Config["onboot"] == "1") {
@@ -638,12 +651,15 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		// in_place porque la detuvimos para escribir).
 		_, _ = runProbe(300, "qm", "start", strconv.Itoa(targetVMID))
 
+		verify := payload.Verify == nil || *payload.Verify
 		return json.Marshal(map[string]any{
-			"vmid":        targetVMID,
-			"mode":        payload.Mode,
-			"segments":    totalStreams,
-			"bytes":       bytesWritten,
-			"manifest_id": manifest.ManifestID,
+			"vmid":            targetVMID,
+			"mode":            payload.Mode,
+			"segments":        totalStreams,
+			"bytes":           bytesWritten,
+			"manifest_id":     manifest.ManifestID,
+			"manifest_sha256": manifest.Tooling.ManifestSHA256,
+			"verified":        verify,
 		})
 	}
 

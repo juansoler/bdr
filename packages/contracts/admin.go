@@ -132,14 +132,24 @@ type GroupRequest struct {
 
 // GroupView es un grupo de equipos.
 type GroupView struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	ParentID    string    `json:"parent_id,omitempty"`
-	MemberIDs   []string  `json:"member_ids"`
-	PlanIDs     []string  `json:"plan_ids"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	Description       string     `json:"description,omitempty"`
+	ParentID          string     `json:"parent_id,omitempty"`
+	MemberIDs         []string   `json:"member_ids"`
+	PlanIDs           []string   `json:"plan_ids"`
+	MaintenanceUntil  *time.Time `json:"maintenance_until,omitempty"`
+	MaintenanceReason string     `json:"maintenance_reason,omitempty"`
+	InMaintenance     bool       `json:"in_maintenance,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+// MaintenanceRequest activa (DurationMinutes > 0) o limpia (<= 0) el modo
+// mantenimiento sobre un equipo o un grupo.
+type MaintenanceRequest struct {
+	DurationMinutes int    `json:"duration_minutes"`
+	Reason          string `json:"reason,omitempty"`
 }
 
 // GroupList es la respuesta de GET /api/v1/admin/groups.
@@ -156,11 +166,12 @@ type GroupMemberRequest struct {
 
 // Estados de verificación de un punto de recuperación.
 const (
-	VerifyNone    = "unverified"
-	VerifyRunning = "running"
-	VerifyOK      = "structural_ok" // kopia snapshot verify sin errores
-	VerifyContent = "content_ok"    // lectura de contenido (porcentaje > 0) sin errores
-	VerifyFailed  = "failed"
+	VerifyNone     = "unverified"
+	VerifyRunning  = "running"
+	VerifyOK       = "structural_ok" // kopia snapshot verify / presencia de segmentos sin errores
+	VerifyContent  = "content_ok"    // lectura de muestra de contenido (porcentaje > 0) sin errores
+	VerifyBitExact = "bit_exact_ok"  // verificación completa 100% SHA-256 bit a bit
+	VerifyFailed   = "failed"
 )
 
 // RestorePointView es un punto de recuperación (snapshot de una ruta).
@@ -191,8 +202,11 @@ type RestorePointView struct {
 	VerifyState  string     `json:"verify_state"`
 	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
 	VerifyDetail string     `json:"verify_detail,omitempty"`
-	ExpiredAt    *time.Time `json:"expired_at,omitempty"`
-	Browsable    bool       `json:"browsable"`
+	ExpiredAt        *time.Time `json:"expired_at,omitempty"`
+	Browsable        bool       `json:"browsable"`
+	Verifiable       bool       `json:"verifiable"`
+	RootSHA256       string     `json:"root_sha256,omitempty"`
+	ManifestObjectID string     `json:"manifest_object_id,omitempty"`
 	// SQL: metadatos del motor SQL Server (Kind "sql"); nil en el resto.
 	SQL *RestorePointSQLView `json:"sql,omitempty"`
 	// PG: metadatos del motor PostgreSQL (Kind "pg"); nil en el resto.
@@ -428,6 +442,7 @@ type FileRestoreRequest struct {
 	Destination    string   `json:"destination,omitempty"`
 	InPlace        bool     `json:"in_place,omitempty"`
 	Overwrite      bool     `json:"overwrite,omitempty"`
+	Verify         *bool    `json:"verify,omitempty"` // nil o true = verificar SHA-256 tras restaurar
 }
 
 // RestoreResponse es la respuesta 202 de una restauración.
@@ -529,6 +544,7 @@ type Settings struct {
 	AlertMinSeverity    string   `json:"alert_min_severity"`
 	AlertRenotifyHours  int      `json:"alert_renotify_hours"`
 	WebhookURL          string   `json:"webhook_url"`
+	WebhookFormat       string   `json:"webhook_format,omitempty"` // generic | slack | discord | telegram | teams | ntfy
 	WebhookSecret       string   `json:"webhook_secret,omitempty"`
 	WebhookConfigured   bool     `json:"webhook_secret_configured"`
 	SMTPHost            string   `json:"smtp_host"`
@@ -592,6 +608,8 @@ type Summary struct {
 	AgentsOnline      int            `json:"agents_online"`
 	AgentsProtected   int            `json:"agents_protected"` // con plan y RP correcto dentro del RPO
 	AgentsRevoked     int            `json:"agents_revoked"`
+	AgentsMaintenance int            `json:"agents_maintenance,omitempty"`
+	RPOBreached       int            `json:"rpo_breached,omitempty"`
 	PlansTotal        int            `json:"plans_total"`
 	JobsActive        int            `json:"jobs_active"`
 	Success24h        Ratio          `json:"success_24h"`
@@ -679,6 +697,7 @@ type RestoreVMRequest struct {
 	TargetVMID       int    `json:"target_vmid"`
 	TargetName       string `json:"target_name,omitempty"`
 	TargetStorage    string `json:"target_storage,omitempty"`
+	Verify           *bool  `json:"verify,omitempty"` // nil o true = verificar bit a bit antes de arrancar
 }
 
 // --- Copia de seguridad y restauración de configuración (migración) ---

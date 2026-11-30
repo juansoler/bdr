@@ -22,6 +22,7 @@ export type VerifyState =
   | "running"
   | "structural_ok"
   | "content_ok"
+  | "bit_exact_ok"
   | "failed";
 
 export type AlertSeverity = "critical" | "high" | "medium" | "low";
@@ -253,6 +254,10 @@ export interface RestoredItem {
   files: number;
   dirs: number;
   bytes: number;
+  verified?: boolean;
+  verified_files?: number;
+  verified_bytes?: number;
+  root_sha256?: string;
 }
 
 // contracts.Result es json.RawMessage: puede ser BackupJobResult o RestoreJobResult.
@@ -263,6 +268,8 @@ export interface JobResult {
   kopia_version?: string;
   retention_note?: string;
   restored?: RestoredItem[];
+  verified?: boolean;
+  manifest_sha256?: string;
   // Fallo de backup (0.16.33+): prefijo del destino con objetos a medias.
   dest_prefix?: string;
   cleaned?: boolean;
@@ -346,6 +353,9 @@ export interface RestorePoint {
   verify_detail?: string;
   expired_at?: string;
   browsable: boolean;
+  verifiable?: boolean;
+  root_sha256?: string;
+  manifest_object_id?: string;
 }
 
 export interface RestorePointList {

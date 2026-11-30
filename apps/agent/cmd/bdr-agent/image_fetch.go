@@ -80,6 +80,10 @@ func cmdImageFetch(args []string) {
 		os.Exit(1)
 	}
 	_ = obj.Close()
+	if err := manifest.VerifyStructure(); err != nil {
+		log.Error("manifiesto íntegro fallido", "error", err.Error())
+		os.Exit(1)
+	}
 	mb, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := os.WriteFile(filepath.Join(*dir, "manifest.json"), mb, 0o644); err != nil {
 		log.Error("manifiesto", "error", err.Error())
@@ -112,6 +116,16 @@ func cmdImageFetch(args []string) {
 		if err := mc.FGetObject(ctx, *bucket, s.Blob, local, minio.GetObjectOptions{}); err != nil {
 			log.Error("segmento", "blob", s.Blob, "error", err.Error())
 			os.Exit(1)
+		}
+		if data, rerr := os.ReadFile(local); rerr != nil || int64(len(data)) != s.Bytes {
+			log.Error("segmento descargado con tamaño inesperado", "blob", s.Blob)
+			os.Exit(1)
+		} else {
+			sum := sha256.Sum256(data)
+			if !strings.EqualFold(hex.EncodeToString(sum[:]), s.SHA256) {
+				log.Error("segmento descargado corrupto (SHA-256 no coincide)", "blob", s.Blob)
+				os.Exit(1)
+			}
 		}
 		done++
 		if done%20 == 0 || done == total {

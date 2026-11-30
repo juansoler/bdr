@@ -92,6 +92,14 @@ func (s *Server) agentView(st *store.State, a *store.Agent, now time.Time) contr
 		CertExpiresAt:      a.CertNotAfter,
 		UpgradeRequestedAt: a.UpgradeRequestedAt,
 	}
+	if inMaint, until, reason := s.agentInMaintenance(st, a.ID, now); inMaint {
+		v.InMaintenance = true
+		v.MaintenanceUntil = until
+		v.MaintenanceReason = reason
+	}
+	if _, breached := s.agentRPOStatus(st, a, now); len(breached) > 0 {
+		v.RPOBreached = true
+	}
 	if len(a.Inventory) > 0 {
 		v.Inventory = json.RawMessage(a.Inventory)
 	}
@@ -156,6 +164,8 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 		s.agentDetail(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "upgrade":
 		s.agentForceUpgrade(w, r, agentID)
+	case len(parts) == 2 && parts[1] == "maintenance":
+		s.agentMaintenance(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "reconnect-token":
 		s.agentReconnectToken(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "backup":
@@ -870,10 +880,17 @@ func groupCycle(st *store.State, parent, childID string) bool {
 }
 
 func (s *Server) groupView(st *store.State, g *store.Group) contracts.GroupView {
+	now := s.Now().UTC()
 	v := contracts.GroupView{
 		ID: g.ID, Name: g.Name, Description: g.Description, ParentID: g.ParentID,
 		MemberIDs: append([]string(nil), g.MemberIDs...),
 		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
+	}
+	if g.MaintenanceUntil != nil && now.Before(*g.MaintenanceUntil) {
+		v.InMaintenance = true
+		t := *g.MaintenanceUntil
+		v.MaintenanceUntil = &t
+		v.MaintenanceReason = g.MaintenanceReason
 	}
 	for _, a := range st.Assignments {
 		if a.TargetType == contracts.TargetGroup && a.TargetID == g.ID && a.Enabled {
@@ -897,6 +914,10 @@ func (s *Server) handleGroupAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 2 && parts[1] == "members" {
 		s.groupMembers(w, r, id)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "maintenance" {
+		s.groupMaintenance(w, r, id)
 		return
 	}
 	if len(parts) == 3 && parts[1] == "members" {

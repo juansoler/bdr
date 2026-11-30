@@ -18,6 +18,7 @@ const NAV = [
   { href: "/storage", index: "08", label: "Almacenamiento", hint: "S3 y rutas físicas" },
   { href: "/sql", index: "09", label: "SQL Server", hint: "Backups, planes y PITR" },
   { href: "/pg", index: "10", label: "PostgreSQL", hint: "pg_dump y restauración" },
+  { href: "/settings", index: "11", label: "Sistema", hint: "Alertas, auditoría y config" },
 ] as const;
 
 function Brand({ compact = false }: { compact?: boolean }) {

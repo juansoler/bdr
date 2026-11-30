@@ -217,7 +217,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		out := contracts.Settings{
 			EnvironmentName: st2.EnvironmentName, AgentOfflineMinutes: st2.AgentOfflineMinutes,
 			AlertMinSeverity: st2.AlertMinSeverity, AlertRenotifyHours: st2.AlertRenotifyHours,
-			WebhookURL: st2.WebhookURL, WebhookConfigured: st2.WebhookSecretEnc != "",
+			WebhookURL: st2.WebhookURL, WebhookFormat: orDefault(st2.WebhookFormat, "generic"),
+			WebhookConfigured: st2.WebhookSecretEnc != "",
 			SMTPHost: st2.SMTPHost, SMTPPort: st2.SMTPPort, SMTPUsername: st2.SMTPUsername,
 			SMTPConfigured: st2.SMTPPasswordEnc != "", SMTPFrom: st2.SMTPFrom,
 			SMTPTo: st2.SMTPTo, SMTPStartTLS: st2.SMTPStartTLS, SessionHours: st2.SessionHours,
@@ -235,6 +236,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "alert_min_severity inválida")
 			return
 		}
+		if req.WebhookFormat != "" && !validWebhookFormat(req.WebhookFormat) {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "webhook_format inválido (usa generic, slack, discord, telegram, teams o ntfy)")
+			return
+		}
 		err := s.Store.Update(r.Context(), func(st *store.State) error {
 			cfg := st.Settings
 			cfg.EnvironmentName = orDefault(req.EnvironmentName, cfg.EnvironmentName)
@@ -248,6 +253,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				cfg.AlertRenotifyHours = req.AlertRenotifyHours
 			}
 			cfg.WebhookURL = req.WebhookURL
+			if req.WebhookFormat != "" {
+				cfg.WebhookFormat = req.WebhookFormat
+			} else if cfg.WebhookFormat == "" {
+				cfg.WebhookFormat = "generic"
+			}
 			if req.WebhookSecret != "" {
 				cfg.WebhookSecretEnc = s.Box.MustSeal(req.WebhookSecret)
 			} else if req.WebhookURL == "" {
@@ -360,7 +370,6 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	err := s.Store.View(r.Context(), func(st *store.State) error {
 		out.AgentsTotal = len(st.Agents)
 		offline := s.offlineThreshold(st)
-		rpoOK := map[string]bool{}
 		for _, a := range st.Agents {
 			switch {
 			case a.RevokedAt != nil:
@@ -426,14 +435,20 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 			}
 			out.RestorePoints++
 			out.LogicalBytes += rp.SizeBytes
-			if rp.ErrorCount == 0 {
-				// Protegido: RP correcto. El RPO se valida con el plan.
-				rpoOK[rp.AgentID] = true
-			}
 		}
 		for _, a := range st.Agents {
-			if a.RevokedAt == nil && rpoOK[a.ID] {
+			if a.RevokedAt != nil {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, a.ID, now); inMaint {
+				out.AgentsMaintenance++
+			}
+			prot, breached := s.agentRPOStatus(st, a, now)
+			if prot {
 				out.AgentsProtected++
+			}
+			if len(breached) > 0 {
+				out.RPOBreached++
 			}
 		}
 		for _, al := range st.Alerts {

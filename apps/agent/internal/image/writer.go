@@ -9,6 +9,7 @@
 package image
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,8 +43,8 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 	if err := json.Unmarshal(mb, &manifest); err != nil {
 		return manifest, fmt.Errorf("manifiesto inválido: %w", err)
 	}
-	if len(manifest.Streams) == 0 {
-		return manifest, fmt.Errorf("el manifiesto no tiene segmentos")
+	if err := manifest.VerifyStructure(); err != nil {
+		return manifest, fmt.Errorf("manifiesto inválido: %w", err)
 	}
 
 	// Orden determinista: disco, luego offset.
@@ -129,6 +130,18 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 	// Sincroniza antes de devolver el control (el destino suele ser un disco).
 	if err := dst.Sync(); err != nil {
 		return manifest, err
+	}
+	if opts.Verify {
+		seenDisks := map[int]bool{}
+		for _, s := range streams {
+			if seenDisks[s.Disk] {
+				continue
+			}
+			seenDisks[s.Disk] = true
+			if err := VerifyTargetDisk(context.Background(), opts.Target, manifest, s.Disk, 0, nil); err != nil {
+				return manifest, err
+			}
+		}
 	}
 	return manifest, nil
 }

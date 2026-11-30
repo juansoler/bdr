@@ -101,6 +101,11 @@ type Server struct {
 	binarySHA      *shaCache
 	lastTick       time.Time
 	SchedulerEvery time.Duration
+	// JobRetention y JobsPerAgent acotan el histórico de jobs terminados
+	// (0 = valor por defecto: 90 días / 500 por agente; negativo = sin límite).
+	JobRetention time.Duration
+	JobsPerAgent int
+	lastJobPrune time.Time
 
 	// RemoteAccess es el gestor de sesiones de terminal remota
 	// (subsistema independiente; comparte RBAC, mTLS y auditoría).
@@ -281,6 +286,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/admin/system/update", s.handleSystemUpdate)
 	mux.HandleFunc("/api/v1/admin/system/update/check", s.handleSystemUpdateCheck)
 	mux.HandleFunc("/api/v1/admin/system/update/install", s.handleSystemUpdateInstall)
+	mux.HandleFunc("POST /api/v1/admin/system/dr-export", s.handleDRExport)
+	mux.HandleFunc("POST /api/v1/admin/system/dr-restore", s.handleDRRestore)
 
 	// Agentes.
 	mux.HandleFunc("/api/v1/agent/enroll", s.handleAgentEnroll)

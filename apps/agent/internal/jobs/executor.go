@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
+	"github.com/juansoler/bdr/packages/integrity"
 	"github.com/juansoler/bdr/packages/logging"
 )
 
@@ -84,6 +85,21 @@ type RestoreResult struct {
 	Dirs         int64
 	Bytes        int64
 	KopiaVersion string
+}
+
+// VerifyRestoreSpec configura la verificación bit a bit tras restaurar.
+type VerifyRestoreSpec struct {
+	Source           string // RootObjectID o SnapshotID
+	ManifestObjectID string
+	Items            []string
+	Destination      string
+	Credentials      *contracts.RepositoryCredentials
+}
+
+// RestoreVerifier es implementado por runners capaces de releer el destino
+// restaurado y verificar su SHA-256 bit a bit contra el snapshot/manifiesto.
+type RestoreVerifier interface {
+	VerifyRestored(ctx context.Context, spec VerifyRestoreSpec) (*integrity.VerifyReport, error)
 }
 
 // Runner abstrae el motor de backup (Kopia en producción, fake en tests).
@@ -572,6 +588,8 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 	}
 
 	start := time.Now()
+	verify := payload.Verify == nil || *payload.Verify
+	allVerified := true
 	result := contracts.RestoreJobResult{Restored: make([]contracts.RestoredItem, 0, len(items))}
 	for i, item := range items {
 		if err := ctx.Err(); err != nil {
@@ -616,17 +634,53 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 			}
 			return nil, normalizeRunnerError(err)
 		}
-		result.Restored = append(result.Restored, contracts.RestoredItem{
+
+		ri := contracts.RestoredItem{
 			Item:        item,
 			Destination: dest,
 			Files:       res.Files,
 			Dirs:        res.Dirs,
 			Bytes:       res.Bytes,
-		})
+		}
+		if verify {
+			if rv, ok := e.Runner.(RestoreVerifier); ok {
+				e.progress(opts, Progress{Percent: ((i*100)+75)/len(items), Message: "verificando SHA-256 bit a bit en " + dest})
+				e.log(opts, "info", "verificando integridad bit a bit en "+dest)
+				var itemsArg []string
+				if item != "" {
+					itemsArg = []string{item}
+				}
+				rep, verr := rv.VerifyRestored(ctx, VerifyRestoreSpec{
+					Source:           sourceID,
+					ManifestObjectID: payload.ManifestObjectID,
+					Items:            itemsArg,
+					Destination:      dest,
+					Credentials:      opts.Credentials,
+				})
+				if verr != nil {
+					if ctx.Err() != nil {
+						return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
+					}
+					return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "verificación bit a bit fallida: " + verr.Error()}
+				}
+				ri.Verified = true
+				ri.VerifiedFiles = rep.FilesChecked
+				ri.VerifiedBytes = rep.BytesChecked
+				ri.RootSHA256 = rep.RootSHA256
+				e.log(opts, "info", fmt.Sprintf("verificación bit a bit OK en %s (%d archivos, %d bytes)", dest, rep.FilesChecked, rep.BytesChecked))
+			} else {
+				allVerified = false
+			}
+		} else {
+			allVerified = false
+		}
+
+		result.Restored = append(result.Restored, ri)
 		e.progress(opts, Progress{Percent: ((i + 1) * 100) / len(items), Message: "restaurado " + dest})
 		e.log(opts, "info", fmt.Sprintf("restauración completada en %s (%d archivos)", dest, res.Files))
 	}
 
+	result.Verified = verify && allVerified
 	result.DurationMS = time.Since(start).Milliseconds()
 	out, err := json.Marshal(result)
 	if err != nil {

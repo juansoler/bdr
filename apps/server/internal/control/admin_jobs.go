@@ -533,6 +533,18 @@ func (s *Server) restorePointView(st *store.State, rp *store.RestorePoint) contr
 	}
 	v.Destination = "NAS"
 	v.Browsable = s.Kopia != nil && s.Kopia.ServerSide() && rp.Kind == "file"
+	v.RootSHA256 = rp.RootSHA256
+	v.ManifestObjectID = rp.ManifestObjectID
+	switch rp.Kind {
+	case "file":
+		if rp.TargetID == "" {
+			v.Verifiable = s.Kopia != nil && s.Kopia.ServerSide()
+		} else if tg := st.Storage[rp.TargetID]; tg != nil && !tg.IsSMB() {
+			v.Verifiable = s.Kopia != nil && s.Kopia.ServerSide()
+		}
+	case "image", "vm", "lxc":
+		v.Verifiable = rp.TargetID != "" && st.Storage[rp.TargetID] != nil
+	}
 	if v.VerifyState == "" {
 		v.VerifyState = contracts.VerifyNone
 	}
@@ -611,6 +623,8 @@ func (s *Server) handleRestorePointAction(w http.ResponseWriter, r *http.Request
 		}
 	case len(parts) == 2 && parts[1] == "verify":
 		s.restorePointVerify(w, r, id)
+	case len(parts) == 2 && parts[1] == "sha256sums":
+		s.restorePointSHA256Sums(w, r, id)
 	case len(parts) == 3 && parts[1] == "files" && parts[2] == "content":
 		s.restorePointFiles(w, r, id, "content")
 	case len(parts) == 3 && parts[1] == "files" && parts[2] == "search":
@@ -649,84 +663,7 @@ func (s *Server) restorePointDetail(w http.ResponseWriter, r *http.Request, id s
 	writeJSON(w, http.StatusOK, *out)
 }
 
-// restorePointVerify lanza la verificación de Kopia en segundo plano.
-func (s *Server) restorePointVerify(w http.ResponseWriter, r *http.Request, id string) {
-	if !allowMethod(w, r, http.MethodPost) {
-		return
-	}
-	r, a, ok := s.authorize(w, r, "operate")
-	if !ok {
-		return
-	}
-	var req contracts.VerifyRequest
-	if !decodeJSON(w, r, &req, maxBodyAdmin) {
-		return
-	}
-	if req.FilesPercent < 0 || req.FilesPercent > 100 {
-		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "files_percent debe estar entre 0 y 100")
-		return
-	}
-	var rp *store.RestorePoint
-	_ = s.Store.View(r.Context(), func(st *store.State) error {
-		if x := st.RestorePoints[id]; x != nil {
-			c := *x
-			rp = &c
-		}
-		return nil
-	})
-	if rp == nil {
-		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Punto de recuperación no encontrado")
-		return
-	}
-	if s.Kopia == nil || !s.Kopia.ServerSide() {
-		s.problem(w, r, http.StatusConflict, "E_REPO_UNCONFIGURED",
-			"El plano de control no tiene acceso directo al repositorio; la verificación no está disponible")
-		return
-	}
-	_ = s.Store.Update(r.Context(), func(st *store.State) error {
-		if x := st.RestorePoints[id]; x != nil {
-			x.VerifyState = contracts.VerifyRunning
-		}
-		return nil
-	})
-	s.audit(r, a, "restore_point.verify_started", "restore_point", id, "ok",
-		map[string]string{"files_percent": fmt.Sprint(req.FilesPercent)})
-	go s.verifyRestorePoint(rp, req.FilesPercent)
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// verifyRestorePoint ejecuta kopia snapshot verify y guarda el resultado.
-func (s *Server) verifyRestorePoint(rp *store.RestorePoint, filesPercent int) {
-	ctx, cancel := contextWithTimeout(15 * time.Minute)
-	defer cancel()
-	detail, err := s.Kopia.VerifySnapshot(ctx, rp.SnapshotID, filesPercent)
-	now := s.Now().UTC()
-	state := contracts.VerifyOK
-	if filesPercent > 0 {
-		state = contracts.VerifyContent
-	}
-	if err != nil {
-		state = contracts.VerifyFailed
-		if detail == "" {
-			detail = err.Error()
-		}
-	}
-	_ = s.Store.Update(context.Background(), func(st *store.State) error {
-		if x := st.RestorePoints[rp.ID]; x != nil {
-			x.VerifyState = state
-			x.VerifiedAt = &now
-			x.VerifyDetail = detail
-		}
-		return nil
-	})
-	s.Logger.Info("verificación de restore point", "rp", rp.ID, "state", state, "detail", detail)
-	if state == contracts.VerifyFailed {
-		s.raiseAlert(notifPayload{
-			Key: "verify:" + rp.ID, Kind: "verify_failed", Severity: contracts.SeverityHigh,
-			Title: "Verificación fallida", Detail: detail, AgentID: rp.AgentID, PlanID: rp.PlanID,
-		})
-	}
-}
+// Eliminamos restorePointVerify y verifyRestorePoint de admin_jobs.go; ahora viven en admin_verify.go.
 
 // restorePointFiles navega un directorio del snapshot (streaming desde Kopia).
 func (s *Server) restorePointFiles(w http.ResponseWriter, r *http.Request, id, action string) {
@@ -872,8 +809,10 @@ func (s *Server) handleRestoreFiles(w http.ResponseWriter, r *http.Request) {
 			}
 			payload, _ := json.Marshal(contracts.RestoreJobPayload{
 				RestorePointID: rp.ID, SnapshotID: rp.SnapshotID, RootObjectID: rp.RootObjectID,
-				SourcePath: rp.SourcePath, Items: req.Items,
+				ManifestObjectID: rp.ManifestObjectID,
+				SourcePath:       rp.SourcePath, Items: req.Items,
 				Destination: req.Destination, InPlace: req.InPlace, Overwrite: req.Overwrite,
+				Verify: req.Verify, StorageTargetID: rp.TargetID,
 			})
 			id, _ := newID()
 			j := &store.Job{

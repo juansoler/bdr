@@ -41,6 +41,7 @@ export default function ProxmoxPage() {
   const [restoreFor, setRestoreFor] = useState<{ rp: string; vmid: number; kind: string } | null>(null);
   const [restoreMode, setRestoreMode] = useState<"in_place" | "new">("in_place");
   const [restoreTargetInstance, setRestoreTargetInstance] = useState("");
+  const [restoreVerify, setRestoreVerify] = useState(true);
   const [restoreName, setRestoreName] = useState("");
   const [restoreVMID, setRestoreVMID] = useState("");
 
@@ -184,6 +185,7 @@ export default function ProxmoxPage() {
           mode,
           target_vmid: mode === "in_place" ? vmid : (Number(restoreVMID) || 0),
           target_name: mode === "new" ? restoreName : undefined,
+          verify: restoreVerify,
         }),
       });
       setNotice(`Restauración en marcha (job ${out.job_id.slice(0, 8)}). Consulta su progreso en Jobs.`);
@@ -500,6 +502,15 @@ export default function ProxmoxPage() {
                       discos del manifiesto.</>
                     )}
                   </p>
+                  <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={restoreVerify}
+                      onChange={(e) => setRestoreVerify(e.target.checked)}
+                      className="accent-signal"
+                    />
+                    Verificar discos bit a bit antes de arrancar (SHA-256 en disco destino)
+                  </label>
                   <div className="mt-3 flex justify-end gap-2">
                     <Button variant="ghost" onClick={() => setRestoreFor(null)}>Cerrar</Button>
                     <Button loading={busy === `rs-${restoreFor.rp}`}

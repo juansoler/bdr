@@ -138,11 +138,21 @@ export function JobDetailModal({
                 <div className="mt-3 space-y-1 border border-ink-700 bg-ink-950/60 p-3">
                   {job.result.restored.map((r) => (
                     <p key={`${r.item}-${r.destination}`} className="font-mono text-[10px] text-slate-400">
-                      <span className="text-ice">{r.item}</span> → {r.destination} ·{" "}
+                      <span className="text-ice">{r.item || "/"}</span> → {r.destination} ·{" "}
                       {formatBytes(r.bytes)} · {r.files} archivos
+                      {r.verified ? (
+                        <span className="text-signal">
+                          {" "}· SHA-256 bit a bit OK ({r.verified_files ?? r.files} arch.)
+                        </span>
+                      ) : null}
                     </p>
                   ))}
                 </div>
+              ) : null}
+              {job.result?.verified && (!job.result.restored || job.result.restored.length === 0) ? (
+                <p className="mt-2 font-mono text-[10px] text-signal">
+                  Verificación física bit a bit (SHA-256) completada antes del arranque.
+                </p>
               ) : null}
             </div>
 

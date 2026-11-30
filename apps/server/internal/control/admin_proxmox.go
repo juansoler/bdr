@@ -558,6 +558,7 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 				StorageTargetID: rp.TargetID,
 				Mode:            mode, TargetVMID: req.TargetVMID,
 				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
+				Verify: req.Verify,
 			})
 		case "lxc":
 			jobType = contracts.JobTypeRestoreLXC
@@ -566,6 +567,7 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 				StorageTargetID: rp.TargetID,
 				Mode:            mode, TargetVMID: req.TargetVMID,
 				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
+				Verify: req.Verify,
 			})
 		default:
 			return fmt.Errorf("el punto de restauración no es de una VM o contenedor de Proxmox")

@@ -127,7 +127,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		}
 		result.Disks = append(result.Disks, contracts.ImageDiskResult{
 			Index: d.Index, Device: d.DevicePath, Table: d.Table,
-			TotalBytes: d.TotalBytes, Segments: stats.Streams,
+			TotalBytes: d.TotalBytes, Segments: stats.Streams, SHA256: stats.DiskSHA256,
 		})
 		result.BytesTotal += d.TotalBytes
 		result.BytesUploaded += stats.BytesUploaded
@@ -139,8 +139,9 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 	}
 	result.ManifestID = manifest.ManifestID
 	result.ManifestKey = out.manifestKey
+	result.ManifestSHA256 = manifest.Tooling.ManifestSHA256
 	result.DurationMS = time.Since(start).Milliseconds()
-	return out.result, nil
+	return json.Marshal(result)
 }
 
 // filterImageDisks aplica el filtro de índices del payload de imagen
@@ -177,6 +178,8 @@ type captureStats struct {
 	// los huecos a cero no se suben y los runs dispersos se suben a su
 	// tamaño real.
 	BytesUploaded int64
+	// DiskSHA256 es el hash SHA-256 lineal completo del disco capturado.
+	DiskSHA256 string
 }
 
 // captureSource captura un origen de disco (dispositivo físico o volumen
@@ -195,11 +198,13 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 	manifest *pkgimg.Manifest,
 	progress func(done, total int64, msg string), bytesDone *int64) (captureStats, error) {
 
+	diskPos := len(manifest.Disks)
 	manifest.Disks = append(manifest.Disks, disk)
 	total := disk.TotalBytes
 	idx := disk.Index
 	buf := make([]byte, imageSegmentSize)
 	var stats captureStats
+	diskHasher := sha256.New()
 	now := time.Now().UTC()
 	for seg := 0; ; seg++ {
 		if err := ctx.Err(); err != nil {
@@ -237,6 +242,7 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 				Message: fmt.Sprintf("disco %d seg %d: lectura corta en offset %d de %d (¿dispositivo no listo?)", idx, seg, offset, total)}
 		}
 		chunk := buf[:n]
+		diskHasher.Write(chunk)
 		stats.BytesRead += int64(n)
 		*bytesDone += int64(n)
 		if err := emitSegmentStreams(ctx, dest, idx, seg, offset, chunk, now, manifest, &stats); err != nil {
@@ -250,6 +256,9 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 			break
 		}
 	}
+	stats.DiskSHA256 = hex.EncodeToString(diskHasher.Sum(nil))
+	manifest.Disks[diskPos].TotalBytes = stats.BytesRead
+	manifest.Disks[diskPos].SHA256 = stats.DiskSHA256
 	return stats, nil
 }
 
@@ -359,11 +368,11 @@ type captureResult struct {
 	result      []byte
 }
 
-// finishCapture sube el manifiesto como objeto y serializa el resultado.
+// finishCapture sella el manifiesto (Tooling.ManifestSHA256), lo sube como objeto y serializa el resultado.
 func finishCapture(ctx context.Context, dest uploadDest, manifest *pkgimg.Manifest,
 	ns string, progress func(percent int, msg string, bytesDone int64), bytesDone int64) (captureResult, error) {
 
-	mb, err := json.MarshalIndent(manifest, "", "  ")
+	mb, err := manifest.Seal()
 	if err != nil {
 		return captureResult{}, &CodeError{Code: "E_INTERNAL", Message: "manifiesto: " + err.Error()}
 	}

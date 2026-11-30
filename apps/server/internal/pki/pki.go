@@ -282,3 +282,43 @@ func writeKey(path string, key *ecdsa.PrivateKey) error {
 	}
 	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600)
 }
+
+// Dir devuelve el directorio de la CA (puede estar vacío en memoria).
+func (c *CA) Dir() string { return c.dir }
+
+// ExportPEM devuelve el certificado y la clave privada de la CA en formato PEM.
+func (c *CA) ExportPEM() (certPEM, keyPEM []byte, err error) {
+	if c == nil || c.key == nil {
+		return nil, nil, errors.New("CA no inicializada")
+	}
+	der, err := x509.MarshalECPrivateKey(c.key)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
+	return append([]byte(nil), c.CertPEM...), keyPEM, nil
+}
+
+// RestoreFromPEM reconstruye la CA desde PEM y, si dir != "", la persiste en disco.
+func RestoreFromPEM(dir string, certPEM, keyPEM []byte) (*CA, error) {
+	cert, err := parseCert(certPEM)
+	if err != nil {
+		return nil, err
+	}
+	key, err := parseKey(keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ca.crt"), certPEM, 0o644); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ca.key"), keyPEM, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return &CA{Cert: cert, CertPEM: append([]byte(nil), certPEM...), key: key, dir: dir}, nil
+}

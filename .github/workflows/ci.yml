@@ -27,7 +27,7 @@ jobs:
       - name: Avisos de terceros (sin deriva)
         run: ./scripts/check-third-party-notices.sh
       - name: go test
-        run: go test -count=1 ./...
+        run: go test -race -count=1 ./...
 
   panel:
     name: Panel — typecheck y export estático

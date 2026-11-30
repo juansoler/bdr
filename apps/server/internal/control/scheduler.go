@@ -64,9 +64,12 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 			}
 		}
 
-		// 2. Agentes sin contacto → alerta.
+		// 2. Agentes sin contacto → alerta (salvo en modo mantenimiento).
 		for _, a := range st.Agents {
 			if a.RevokedAt != nil || a.LastSeenAt == nil {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, a.ID, now); inMaint {
 				continue
 			}
 			if now.Sub(*a.LastSeenAt) > offline && now.Sub(*a.LastSeenAt) < offline*2 {
@@ -90,6 +93,9 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].NextRunAt.Before(entries[j].NextRunAt) })
 		for _, se := range entries {
 			if !planEnabled(st, se.PlanID) || !agentActive(st, se.AgentID) {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, se.AgentID, now); inMaint {
 				continue
 			}
 			if se.NextRunAt.IsZero() || se.NextRunAt.After(now) {
@@ -124,6 +130,9 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 			if !p.Enabled || !agentActive(st, p.AgentID) {
 				continue
 			}
+			if inMaint, _, _ := s.agentInMaintenance(st, p.AgentID, now); inMaint {
+				continue
+			}
 			if p.NextRunAt.IsZero() || p.NextRunAt.After(now) {
 				continue
 			}
@@ -140,6 +149,9 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		// periódico del último backup del plan contra el destino.
 		for _, p := range st.SQLPlans {
 			if !p.Enabled || p.VerifyCron == "" || !agentActive(st, p.AgentID) {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, p.AgentID, now); inMaint {
 				continue
 			}
 			if p.NextVerifyAt.IsZero() || p.NextVerifyAt.After(now) {
@@ -191,6 +203,8 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		s.maybeAutoRetry(ctx, id)
 	}
 
+	s.maybePruneJobs(ctx, now)
+
 	// Lanzar los vencidos (uno a uno, cada uno en su Update).
 	for _, d := range due {
 		s.launchScheduled(ctx, d.planID, d.agentID, now)
@@ -211,8 +225,11 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		s.raiseAlert(p)
 	}
 
-	// Resolver alertas de offline de agentes que volvieron.
+	// Resolver alertas de offline de agentes que volvieron o entraron en mantenimiento.
 	s.resolveOfflineAlerts(ctx, now)
+
+	// Evaluar cumplimiento RPO de planes activos y auto-resolver si se recuperó.
+	s.evaluateRPOAlerts(ctx, now)
 }
 
 func planEnabled(st *store.State, planID string) bool {
@@ -425,7 +442,12 @@ func (s *Server) resolveOfflineAlerts(ctx context.Context, now time.Time) {
 			if al.Kind != "agent_offline" || al.State == contracts.AlertResolved {
 				continue
 			}
-			if a := st.Agents[al.AgentID]; a != nil && a.LastSeenAt != nil && now.Sub(*a.LastSeenAt) < offline {
+			a := st.Agents[al.AgentID]
+			if a == nil {
+				continue
+			}
+			inMaint, _, _ := s.agentInMaintenance(st, a.ID, now)
+			if inMaint || (a.LastSeenAt != nil && now.Sub(*a.LastSeenAt) < offline) {
 				toResolve = append(toResolve, res{al.Key, al.ID})
 			}
 		}

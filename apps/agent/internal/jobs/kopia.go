@@ -8,14 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
+	"github.com/juansoler/bdr/packages/integrity"
 	"github.com/juansoler/bdr/packages/kopiacli"
 	"github.com/juansoler/bdr/packages/logging"
 )
@@ -80,6 +83,9 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 		return SnapshotResult{}, err
 	}
 
+	ignoreFn := buildIgnoreMatcher(req.Path, req.Excludes)
+	preStamps, _ := integrity.PreScanTree(req.Path, ignoreFn)
+
 	args := []string{"snapshot", "create", req.Path, "--json"}
 	desc := "bdr:job=" + req.JobID
 	if req.PlanID != "" {
@@ -122,6 +128,15 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 		ExcludedFiles: stats.ExcludedFileCount,
 		ExcludedDirs:  stats.ExcludedDirCount,
 	}
+
+	if rootSHA, manObjID, hotFiles, ierr := r.captureIntegrityManifest(ctx, req, snap, ignoreFn, preStamps); ierr == nil {
+		summary.RootSHA256 = rootSHA
+		summary.ManifestObjectID = manObjID
+		summary.HotFiles = hotFiles
+	} else if r.log != nil {
+		r.log.Warn("no se pudo generar el manifiesto SHA-256 de integridad", "path", req.Path, "error", ierr.Error())
+	}
+
 	return SnapshotResult{
 		Summary:      summary,
 		KopiaVersion: r.Version(ctx),
@@ -634,4 +649,326 @@ func parseSnapshotJSON(data []byte) (kopiaSnapshotJSON, error) {
 		return out, errors.New("falta el campo id")
 	}
 	return out, nil
+}
+
+// --- Integridad bit a bit (SHA256SUMS + manifest.json + verificación post-restore) ---
+
+func (r *KopiaRunner) captureIntegrityManifest(
+	ctx context.Context,
+	req SnapshotRequest,
+	snap kopiaSnapshotJSON,
+	ignoreFn func(rel string, isDir bool) bool,
+	pre map[string]integrity.FileStamp,
+) (rootSHA, manifestObjID string, hotFiles int, err error) {
+	rootObj := snap.RootEntry.Obj
+	if rootObj == "" {
+		rootObj = snap.ID
+	}
+	fallback := func(rel string) (io.ReadCloser, error) {
+		objPath := rootObj
+		if rel != "" && rel != filepath.Base(req.Path) {
+			objPath = rootObj + "/" + strings.TrimPrefix(rel, "/")
+		}
+		return r.openShowStream(ctx, req.Credentials, objPath)
+	}
+	fm, sums, err := integrity.BuildManifest(ctx, req.Path, pre, ignoreFn, fallback)
+	if err != nil {
+		return "", "", 0, err
+	}
+	mb, err := fm.Marshal()
+	if err != nil {
+		return "", "", 0, err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "bdr-integrity-*")
+	if err != nil {
+		return "", "", 0, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "manifest.json"), mb, 0o600); err != nil {
+		return "", "", 0, err
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "SHA256SUMS"), sums, 0o600); err != nil {
+		return "", "", 0, err
+	}
+
+	args := []string{
+		"snapshot", "create", tmpDir, "--json",
+		"--tags=bdr:kind=integrity",
+		"--tags=bdr:for=" + snap.ID,
+		"--description=bdr:integrity=" + snap.ID,
+	}
+	args = append(args, r.commandArgs(req.Credentials)...)
+	out, stderr, err := r.runConnected(ctx, req.Credentials, args)
+	if err != nil {
+		return "", "", 0, r.classify(ctx, err, stderr, req.Credentials, "guardar manifiesto de integridad")
+	}
+	intSnap, err := parseSnapshotJSON(out)
+	if err != nil {
+		return "", "", 0, err
+	}
+	objID := intSnap.RootEntry.Obj
+	if objID == "" {
+		objID = intSnap.ID
+	}
+	return fm.RootSHA256, objID, fm.HotFilesCount, nil
+}
+
+func (r *KopiaRunner) openShowStream(ctx context.Context, creds *contracts.RepositoryCredentials, objPath string) (io.ReadCloser, error) {
+	if err := r.ensureConnected(ctx, creds); err != nil {
+		return nil, err
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	args := append([]string{"show", objPath}, r.commandArgs(creds)...)
+	cmd := exec.CommandContext(cctx, r.binary, args...)
+	cmd.Env = kopiaEnv(creds)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	return &cmdReadCloser{ReadCloser: stdout, cancel: cancel, cmd: cmd}, nil
+}
+
+type cmdReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+	cmd    *exec.Cmd
+}
+
+func (c *cmdReadCloser) Close() error {
+	err := c.ReadCloser.Close()
+	werr := c.cmd.Wait()
+	c.cancel()
+	if err != nil {
+		return err
+	}
+	return werr
+}
+
+func (r *KopiaRunner) readObject(ctx context.Context, creds *contracts.RepositoryCredentials, objPath string) ([]byte, error) {
+	rc, err := r.openShowStream(ctx, creds, objPath)
+	if err != nil {
+		return nil, err
+	}
+	data, rerr := io.ReadAll(rc)
+	cerr := rc.Close()
+	if rerr != nil {
+		return nil, rerr
+	}
+	if cerr != nil {
+		return nil, cerr
+	}
+	return data, nil
+}
+
+// VerifyRestored relee el destino restaurado desde disco y verifica su
+// integridad bit a bit contra el manifiesto de integridad (o contra los
+// objetos del snapshot en puntos antiguos sin manifiesto).
+func (r *KopiaRunner) VerifyRestored(ctx context.Context, spec VerifyRestoreSpec) (*integrity.VerifyReport, error) {
+	if spec.ManifestObjectID != "" {
+		raw, err := r.readObject(ctx, spec.Credentials, spec.ManifestObjectID+"/manifest.json")
+		if err != nil {
+			return nil, fmt.Errorf("leer manifiesto de integridad (%s): %w", spec.ManifestObjectID, err)
+		}
+		fm, err := integrity.UnmarshalFileManifest(raw)
+		if err != nil {
+			return nil, fmt.Errorf("manifiesto de integridad inválido: %w", err)
+		}
+		// Si se restauró un item concreto en dest = baseDest/<item>, el
+		// caller pasa Destination = baseDest/<item> cuando len(Items)==1, o
+		// baseDest cuando Items está vacío.
+		verifyRoot := spec.Destination
+		var filter []string
+		if len(spec.Items) == 1 && spec.Items[0] != "" {
+			// Cuando executor restaura 1 item, dest es baseDest/item.
+			// Verificamos ese subárbol comparando contra las entradas bajo item.
+			itemClean := strings.Trim(filepath.ToSlash(spec.Items[0]), "/")
+			filter = []string{itemClean}
+			// Si dest termina en /item, subimos al padre virtual usando
+			// prefijo relativo.
+			sub := *fm
+			sub.Entries = nil
+			for _, e := range fm.Entries {
+				if e.Path == itemClean {
+					cp := e
+					cp.Path = filepath.Base(verifyRoot)
+					sub.Entries = append(sub.Entries, cp)
+				} else if strings.HasPrefix(e.Path, itemClean+"/") {
+					cp := e
+					cp.Path = strings.TrimPrefix(e.Path, itemClean+"/")
+					sub.Entries = append(sub.Entries, cp)
+				}
+			}
+			return integrity.VerifyDirectory(ctx, verifyRoot, &sub, nil, nil)
+		}
+		return integrity.VerifyDirectory(ctx, verifyRoot, fm, filter, nil)
+	}
+
+	// Fallback para snapshots históricos sin manifest_object_id: compara
+	// cada objeto del snapshot en Kopia contra lo escrito en disco.
+	return r.verifyAgainstKopiaTree(ctx, spec)
+}
+
+func (r *KopiaRunner) resolveSnapshotRootObj(ctx context.Context, creds *contracts.RepositoryCredentials, idOrObj string) string {
+	args := append([]string{"snapshot", "list", "--all", "--json"}, r.commandArgs(creds)...)
+	out, _, err := r.runConnected(ctx, creds, args)
+	if err != nil {
+		return idOrObj
+	}
+	var list []kopiaSnapshotJSON
+	if err := json.Unmarshal(out, &list); err != nil {
+		return idOrObj
+	}
+	for _, s := range list {
+		if s.ID == idOrObj && s.RootEntry.Obj != "" {
+			return s.RootEntry.Obj
+		}
+	}
+	return idOrObj
+}
+
+func (r *KopiaRunner) verifyAgainstKopiaTree(ctx context.Context, spec VerifyRestoreSpec) (*integrity.VerifyReport, error) {
+	rep := &integrity.VerifyReport{}
+	rootObj := r.resolveSnapshotRootObj(ctx, spec.Credentials, spec.Source)
+	if len(spec.Items) == 1 && spec.Items[0] != "" {
+		rootObj = rootObj + "/" + strings.Trim(filepath.ToSlash(spec.Items[0]), "/")
+	}
+	var walk func(objPath, diskPath string) error
+	walk = func(objPath, diskPath string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		raw, err := r.readObject(ctx, spec.Credentials, objPath)
+		if err != nil {
+			return err
+		}
+		var dir struct {
+			Stream  string `json:"stream"`
+			Entries []struct {
+				Name string `json:"name"`
+				Type string `json:"type"`
+				Size int64  `json:"size"`
+			} `json:"entries"`
+		}
+		if json.Unmarshal(raw, &dir) == nil && dir.Stream == "kopia:directory" {
+			fi, serr := os.Lstat(diskPath)
+			if serr != nil || !fi.IsDir() {
+				return fmt.Errorf("directorio ausente o inválido en destino: %s", diskPath)
+			}
+			rep.DirsChecked++
+			for _, e := range dir.Entries {
+				childObj := objPath + "/" + e.Name
+				childDisk := filepath.Join(diskPath, e.Name)
+				switch e.Type {
+				case "d":
+					if err := walk(childObj, childDisk); err != nil {
+						return err
+					}
+				case "f":
+					if err := r.verifyFileAgainstKopia(ctx, spec.Credentials, childObj, childDisk, e.Size); err != nil {
+						return err
+					}
+					rep.FilesChecked++
+					rep.BytesChecked += e.Size
+				}
+			}
+			return nil
+		}
+		// Es un único archivo.
+		fi, serr := os.Lstat(diskPath)
+		if serr != nil {
+			return fmt.Errorf("archivo ausente tras restaurar: %s", diskPath)
+		}
+		if err := r.verifyFileAgainstKopia(ctx, spec.Credentials, objPath, diskPath, fi.Size()); err != nil {
+			return err
+		}
+		rep.FilesChecked++
+		rep.BytesChecked += fi.Size()
+		return nil
+	}
+	if err := walk(rootObj, spec.Destination); err != nil {
+		return rep, err
+	}
+	return rep, nil
+}
+
+func (r *KopiaRunner) verifyFileAgainstKopia(ctx context.Context, creds *contracts.RepositoryCredentials, objPath, diskPath string, expectedSize int64) error {
+	f, err := os.Open(diskPath)
+	if err != nil {
+		return fmt.Errorf("abrir %s: %w", diskPath, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if fi.Size() != expectedSize {
+		return fmt.Errorf("tamaño distinto en %s: %d ≠ %d", diskPath, fi.Size(), expectedSize)
+	}
+	integrity.DropFileCache(f, 0, fi.Size())
+	hDisk := sha256.New()
+	if _, err := io.CopyBuffer(hDisk, f, make([]byte, 256<<10)); err != nil {
+		return err
+	}
+	rc, err := r.openShowStream(ctx, creds, objPath)
+	if err != nil {
+		return err
+	}
+	hSnap := sha256.New()
+	_, cerr := io.CopyBuffer(hSnap, rc, make([]byte, 256<<10))
+	closeErr := rc.Close()
+	if cerr != nil {
+		return cerr
+	}
+	if closeErr != nil {
+		return fmt.Errorf("leer objeto del snapshot %s: %w", objPath, closeErr)
+	}
+	if !bytes.Equal(hDisk.Sum(nil), hSnap.Sum(nil)) {
+		return fmt.Errorf("SHA-256 no coincide en %s", diskPath)
+	}
+	return nil
+}
+
+func buildIgnoreMatcher(root string, excludes []string) func(rel string, isDir bool) bool {
+	if len(excludes) == 0 {
+		return nil
+	}
+	var patterns []string
+	for _, ex := range excludes {
+		if p, ok := IgnorePattern(ex, root); ok {
+			patterns = append(patterns, p)
+		}
+	}
+	if len(patterns) == 0 {
+		return nil
+	}
+	return func(rel string, isDir bool) bool {
+		rel = strings.TrimPrefix(filepath.ToSlash(rel), "/")
+		base := path.Base(rel)
+		for _, p := range patterns {
+			if strings.HasPrefix(p, "/") {
+				anc := strings.TrimPrefix(p, "/")
+				if rel == anc || strings.HasPrefix(rel, anc+"/") {
+					return true
+				}
+				if ok, _ := path.Match(anc, rel); ok {
+					return true
+				}
+				continue
+			}
+			if ok, _ := path.Match(p, base); ok {
+				return true
+			}
+			if ok, _ := path.Match(p, rel); ok {
+				return true
+			}
+		}
+		return false
+	}
 }

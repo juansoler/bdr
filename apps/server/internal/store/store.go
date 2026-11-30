@@ -77,6 +77,8 @@ type Agent struct {
 	// actualización del agente (POST /admin/agents/{id}/upgrade); se limpia
 	// al entregar la oferta por heartbeat.
 	UpgradeRequestedAt *time.Time `json:"UpgradeRequestedAt,omitempty"`
+	MaintenanceUntil   *time.Time `json:"MaintenanceUntil,omitempty"`
+	MaintenanceReason  string     `json:"MaintenanceReason,omitempty"`
 }
 
 // Plan es un plan de protección.
@@ -116,13 +118,15 @@ type Assignment struct {
 
 // Group es un grupo de equipos con jerarquía opcional.
 type Group struct {
-	ID          string    `json:"ID"`
-	Name        string    `json:"Name"`
-	Description string    `json:"Description,omitempty"`
-	ParentID    string    `json:"ParentID,omitempty"`
-	MemberIDs   []string  `json:"MemberIDs"`
-	CreatedAt   time.Time `json:"CreatedAt"`
-	UpdatedAt   time.Time `json:"UpdatedAt"`
+	ID                string     `json:"ID"`
+	Name              string     `json:"Name"`
+	Description       string     `json:"Description,omitempty"`
+	ParentID          string     `json:"ParentID,omitempty"`
+	MemberIDs         []string   `json:"MemberIDs"`
+	MaintenanceUntil  *time.Time `json:"MaintenanceUntil,omitempty"`
+	MaintenanceReason string     `json:"MaintenanceReason,omitempty"`
+	CreatedAt         time.Time  `json:"CreatedAt"`
+	UpdatedAt         time.Time  `json:"UpdatedAt"`
 }
 
 // Estados de un job (alias de contracts).
@@ -189,10 +193,13 @@ type RestorePoint struct {
 	VerifiedAt   *time.Time `json:"VerifiedAt,omitempty"`
 	VerifyDetail string     `json:"VerifyDetail,omitempty"`
 	ExpiredAt    *time.Time `json:"ExpiredAt,omitempty"`
+	PinProtected bool       `json:"PinProtected,omitempty"`
 	// TargetID: destino de almacenamiento donde vive este punto (objetos de
 	// imagen/VM o repo Kopia del destino en backups de archivo); vacío en
 	// puntos del repo central.
-	TargetID string `json:"TargetID,omitempty"`
+	TargetID         string `json:"TargetID,omitempty"`
+	RootSHA256       string `json:"RootSHA256,omitempty"`
+	ManifestObjectID string `json:"ManifestObjectID,omitempty"`
 
 	// SQL: metadatos del motor SQL Server (Kind "sql"); nil en el resto.
 	SQL *SQLBackupMeta `json:"SQL,omitempty"`
@@ -429,6 +436,7 @@ type Settings struct {
 	AlertMinSeverity    string   `json:"AlertMinSeverity"`
 	AlertRenotifyHours  int      `json:"AlertRenotifyHours"`
 	WebhookURL          string   `json:"WebhookURL"`
+	WebhookFormat       string   `json:"WebhookFormat,omitempty"`
 	WebhookSecretEnc    string   `json:"WebhookSecretEnc,omitempty"`
 	SMTPHost            string   `json:"SMTPHost"`
 	SMTPPort            int      `json:"SMTPPort"`

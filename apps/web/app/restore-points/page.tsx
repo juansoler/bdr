@@ -225,32 +225,56 @@ export default function RestorePointsPage() {
                               {timeAgo(rp.verified_at)}
                             </span>
                           ) : null}
+                          {rp.root_sha256 ? (
+                            <span className="font-mono text-[9px] text-slate-500" title={`SHA-256: ${rp.root_sha256}`}>
+                              sha256:{rp.root_sha256.slice(0, 12)}
+                            </span>
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-col items-end gap-1.5">
-                          <div className="flex justify-end gap-1.5">
+                          <div className="flex flex-wrap justify-end gap-1.5">
                             {rp.browsable ? (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => setExplore(rp)}
-                                >
-                                  Explorar
-                                </Button>
-                                <Button size="sm" variant="secondary" onClick={() => setVerify(rp)}>
-                                  Verificar
-                                </Button>
-                              </>
-                            ) : (
-                              <span
-                                className="max-w-[210px] font-mono text-[9px] leading-relaxed text-slate-600"
-                                title={BROWSE_NOTICE}
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setExplore(rp)}
                               >
-                                navegación no disponible
-                              </span>
-                            )}
+                                Explorar
+                              </Button>
+                            ) : null}
+                            {rp.verifiable || rp.browsable ? (
+                              <Button size="sm" variant="secondary" onClick={() => setVerify(rp)}>
+                                Verificar
+                              </Button>
+                            ) : null}
+                            {rp.kind === "file" && rp.manifest_object_id ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={async () => {
+                                  try {
+                                    const blob = await apiDownload(
+                                      `/api/v1/admin/restore-points/${rp.id}/sha256sums`,
+                                      token,
+                                    );
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement("a");
+                                    a.href = url;
+                                    a.download = `SHA256SUMS-${shortId(rp.id)}.txt`;
+                                    document.body.appendChild(a);
+                                    a.click();
+                                    a.remove();
+                                    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                                  } catch (err) {
+                                    setError(err instanceof Error ? err.message : "No se pudo descargar SHA256SUMS.");
+                                  }
+                                }}
+                              >
+                                SHA256SUMS
+                              </Button>
+                            ) : null}
                             {rp.kind === "sql" ? (
                               <Link
                                 href="/sql"
@@ -467,13 +491,17 @@ function VerifyModal({
           <>
             <Field
               label="Profundidad de la verificación"
-              hint="0 % = solo estructura del snapshot. 100 % lee el contenido de todos los archivos (más lento)."
+              hint={
+                rp.kind === "file"
+                  ? "0 % = solo estructura del snapshot. 100 % lee el contenido de todos los archivos (más lento)."
+                  : "0 % = integridad del manifiesto y presencia/tamaño de todos los segmentos. 100 % = lectura y comprobación SHA-256 bit a bit de todos los segmentos en el destino."
+              }
             >
               <Select value={String(percent)} onChange={(e) => setPercent(Number(e.target.value))}>
-                <option value="0">0 % · solo estructura</option>
-                <option value="5">5 % · muestra rápida</option>
-                <option value="25">25 % · muestreo medio</option>
-                <option value="100">100 % · contenido completo</option>
+                <option value="0">0 % · estructura y presencia</option>
+                <option value="5">5 % · muestra rápida SHA-256</option>
+                <option value="25">25 % · muestreo medio SHA-256</option>
+                <option value="100">100 % · verificación bit a bit completa</option>
               </Select>
             </Field>
             {error ? <ErrorBox message={error} /> : null}
@@ -543,6 +571,7 @@ function RestoreModal({
   const [items, setItems] = useState("");
   const [inPlace, setInPlace] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
+  const [verify, setVerify] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RestoreResponse | null>(null);
@@ -569,6 +598,7 @@ function RestoreModal({
           destination: inPlace ? undefined : destination.trim(),
           in_place: inPlace,
           overwrite,
+          verify,
         }),
       });
       setResult(out);
@@ -675,6 +705,17 @@ function RestoreModal({
                 checked={overwrite}
                 onChange={setOverwrite}
               />
+              <Check
+                label="Verificar integridad bit a bit tras restaurar (SHA-256)"
+                hint="Relee los archivos escritos en disco y verifica su SHA-256 contra el backup."
+                checked={verify}
+                onChange={setVerify}
+              />
+              {!verify ? (
+                <p className="border border-alert/30 bg-alert/5 px-3 py-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
+                  Modo emergencia RTO: se omitirá la comprobación SHA-256 tras escribir en disco
+                </p>
+              ) : null}
             </div>
 
             {error ? <ErrorBox message={error} /> : null}
