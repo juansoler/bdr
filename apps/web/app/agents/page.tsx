@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AgentDetailView } from "./AgentDetailView";
 import { EnrollmentModal } from "@/components/EnrollmentModal";
+import { RescueMediaModal } from "@/components/RescueMediaModal";
 import { JobDetailModal } from "@/components/JobDetailModal";
 import { RevokeModal } from "@/components/RevokeModal";
 import { DeleteAgentModal } from "@/components/DeleteAgentModal";
@@ -42,6 +43,7 @@ function AgentsList() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showEnroll, setShowEnroll] = useState(false);
+  const [showRescueISO, setShowRescueISO] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Agent | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
   const [detailJob, setDetailJob] = useState<Job | null>(null);
@@ -116,6 +118,9 @@ function AgentsList() {
           <>
             <Button variant="secondary" onClick={load} loading={loading}>
               Actualizar
+            </Button>
+            <Button variant="secondary" onClick={() => setShowRescueISO(true)}>
+              Medio de rescate (ISO)
             </Button>
             <Button onClick={() => setShowEnroll(true)}>Instalar agente</Button>
           </>
@@ -359,6 +364,9 @@ function AgentsList() {
       ) : null}
       {detailJob ? (
         <JobDetailModal token={token} jobId={detailJob.id} onClose={() => setDetailJob(null)} />
+      ) : null}
+      {showRescueISO ? (
+        <RescueMediaModal token={token} onClose={() => setShowRescueISO(false)} />
       ) : null}
     </div>
   );

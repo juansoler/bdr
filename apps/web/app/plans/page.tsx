@@ -326,9 +326,9 @@ export default function PlansPage() {
                 vuelven a subir). Incluye tabla de particiones, ESP, sistema y datos. En Windows usa
                 instantáneas <strong className="text-slate-200">VSS</strong> consistentes y omite automáticamente{" "}
                 <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> y el espacio
-                libre NTFS. El despliegue en otro equipo se hace con{" "}
-                <code className="text-signal">bdr-agent image-fetch</code> +{" "}
-                <code className="text-signal">image-write</code> o restauración de VM en Proxmox.
+                libre NTFS. El despliegue en otro equipo se hace arrancando con la{" "}
+                <strong className="text-signal">ISO de rescate BDR Rescue</strong> (descargable en Equipos,
+                Sistema o Puntos de recuperación) o restaurando como VM en Proxmox.
               </div>
               <Field
                 label="Discos a capturar (opcional)"

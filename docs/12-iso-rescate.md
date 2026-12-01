@@ -1,9 +1,9 @@
 # ISO de rescate
 
 **Documento:** 12-iso-rescate  
-**Versión:** 1.0  
+**Versión:** 1.1 (Implementado en 0.18.0)  
 **Requisitos:** RF-18, RF-23  
-**Función:** restauración bare-metal, P2V asistido y break-glass sin control plane.
+**Función:** restauración bare-metal en streaming, modo asistido con código de un solo uso y break-glass sin control plane.
 
 ---
 

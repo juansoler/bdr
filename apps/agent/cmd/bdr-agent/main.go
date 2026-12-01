@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/juansoler/bdr/apps/agent/internal/image"
 	"github.com/juansoler/bdr/apps/agent/internal/inventory"
 	"github.com/juansoler/bdr/apps/agent/internal/jobs"
+	"github.com/juansoler/bdr/apps/agent/internal/rescue"
 	"github.com/juansoler/bdr/packages/contracts"
 	"github.com/juansoler/bdr/packages/logging"
 	"github.com/juansoler/bdr/packages/version"
@@ -47,6 +49,8 @@ func main() {
 		cmdServiceRestart(os.Args[2:])
 	case "image-fetch":
 		cmdImageFetch(os.Args[2:])
+	case "rescue":
+		cmdRescue(os.Args[2:])
 	case "version", "--version", "-version":
 		fmt.Println(version.Version)
 	case "help", "-h", "--help":
@@ -68,9 +72,11 @@ Uso:
                 [--job-interval 15s] [--kopia-binary PATH] [--kopia-config FILE] [--once]
   bdr-agent renew-cert [--data-dir DIR]
   bdr-agent status [--data-dir DIR]
+  bdr-agent rescue [--server URL --code BDR-XXXX-XXXX-XXXX] [--disk-map 0=/dev/nvme0n1]
+                   [--insecure-tls] [--yes] [--no-verify]
   bdr-agent image-fetch --endpoint E --bucket B --access-key A --secret-key S
                        [--prefix P] [--no-tls] --manifest KEY --dir DIR
-  bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--yes] [--no-verify]
+  bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--disk N] [--yes] [--no-verify]
   bdr-agent version
 `, version.Version)
 }
@@ -278,6 +284,7 @@ func cmdImageWrite(args []string) {
 	fs := flag.NewFlagSet("image-write", flag.ExitOnError)
 	segmentsDir := fs.String("segments-dir", "", "directorio con manifest.json y los segmentos (staging restaurado)")
 	target := fs.String("target", "", "disco destino (p. ej. /dev/sda o \\\\.\\PhysicalDrive1)")
+	diskIdx := fs.Int("disk", -1, "índice del disco a escribir cuando el manifiesto tiene varios discos (ej. 0)")
 	yes := fs.Bool("yes", false, "confirma la escritura destructiva")
 	verify := fs.Bool("no-verify", false, "omite la verificación SHA-256 (no recomendado)")
 	_ = fs.Parse(args)
@@ -291,12 +298,18 @@ func cmdImageWrite(args []string) {
 		fmt.Fprintf(os.Stderr, "PELIGRO: se escribirá %s sobre %s (DESTROY todo su contenido).\nRepite el comando con --yes para confirmar.\n", *segmentsDir, *target)
 		os.Exit(2)
 	}
+	var diskFilter *int
+	if *diskIdx >= 0 {
+		v := *diskIdx
+		diskFilter = &v
+	}
 	log := logging.New("info")
 	start := time.Now()
 	log.Info("escribiendo imagen", "target", *target, "segments", *segmentsDir)
 	manifest, err := image.WriteImage(image.WriteOptions{
 		SegmentsDir: *segmentsDir,
 		Target:      *target,
+		DiskIndex:   diskFilter,
 		Verify:      !*verify,
 		Progress: func(done, total int, bytesDone int64) {
 			log.Info("progreso", "segmento", fmt.Sprintf("%d/%d", done, total), "bytes", bytesDone)
@@ -311,6 +324,39 @@ func cmdImageWrite(args []string) {
 	}
 	log.Info("imagen escrita", "disks", len(manifest.Disks), "duracion_ms", time.Since(start).Milliseconds())
 	fmt.Println("despliegue completado: reinicia el equipo y comprueba que arranca")
+}
+
+// cmdRescue inicia el asistente interactivo (o automatizado) de recuperación
+// bare-metal en streaming directo al disco. Devuelve código 10 si el operador
+// solicita salir al shell de diagnóstico en la ISO.
+func cmdRescue(args []string) {
+	fs := flag.NewFlagSet("rescue", flag.ExitOnError)
+	server := fs.String("server", "", "URL del servidor BDR (ej. https://bdr.empresa.local)")
+	code := fs.String("code", "", "código de rescate de un solo uso (BDR-XXXX-XXXX-XXXX)")
+	diskMap := fs.String("disk-map", "", "mapeo de discos (ej. 0=/dev/nvme0n1,1=/dev/sda)")
+	insecureTLS := fs.Bool("insecure-tls", false, "omitir verificación de CA TLS en redes aisladas")
+	yes := fs.Bool("yes", false, "confirmar restauración destructiva sin preguntar (requiere --disk-map)")
+	noVerify := fs.Bool("no-verify", false, "omitir relectura física SHA-256 tras escribir")
+	_ = fs.Parse(args)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err := rescue.Run(ctx, rescue.Options{
+		ServerURL:   *server,
+		Code:        *code,
+		DiskMap:     *diskMap,
+		InsecureTLS: *insecureTLS,
+		Yes:         *yes,
+		NoVerify:    *noVerify,
+	})
+	if errors.Is(err, rescue.ErrDropToShell) {
+		os.Exit(10)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\n  [ERROR] %v\n", err)
+		os.Exit(1)
+	}
 }
 
 // cmdRenewCert renueva el certificado mTLS bajo demanda: CSR con la clave

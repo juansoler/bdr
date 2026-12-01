@@ -393,6 +393,25 @@ export interface RestoreResponse {
   state: string;
 }
 
+export interface BareMetalTokenResponse {
+  id: string;
+  code: string;
+  server_url: string;
+  restore_point_id: string;
+  source_host?: string;
+  expires_at: string;
+}
+
+export interface RescueISOInfo {
+  version: string;
+  arch: string;
+  filename: string;
+  download_url: string;
+  source: "local" | "github_release" | string;
+  sha256?: string;
+  size_bytes?: number;
+}
+
 // --- Alertas (admin.AlertView) ---
 
 export interface Alert {

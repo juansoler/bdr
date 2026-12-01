@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,8 @@ type uploadDest interface {
 	getManifest(ctx context.Context, key string) ([]byte, error)
 	// openObject abre un objeto para lectura (restauración).
 	openObject(ctx context.Context, key string) (io.ReadCloser, error)
+	// listManifestKeys lista todas las claves manifest-*.json disponibles en el destino (modo Break-Glass).
+	listManifestKeys(ctx context.Context) ([]string, error)
 }
 
 // newUploadDest prepara el destino para un namespace ("image" | "vm" | "lxc")
@@ -225,11 +228,32 @@ func (u *fsUploadDest) openObject(ctx context.Context, key string) (io.ReadClose
 	return os.Open(p)
 }
 
+func (u *fsUploadDest) listManifestKeys(ctx context.Context) ([]string, error) {
+	keys, err := listFSKeys(u.root)
+	if err != nil {
+		return nil, err
+	}
+	return filterManifestKeys(keys), nil
+}
+
+func filterManifestKeys(keys map[string]bool) []string {
+	var out []string
+	for k := range keys {
+		base := path.Base(k)
+		if strings.HasPrefix(base, "manifest-") && strings.HasSuffix(base, ".json") {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // --- Destino S3 (minio-go) ---
 
 type s3UploadDest struct {
 	mc         *minio.Client
 	bucket     string
+	rootPrefix string // prefijo raíz del destino (sin /image/)
 	prefix     string // con barra final
 	retain     bool
 	retainDays int
@@ -408,7 +432,7 @@ func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino: " + err.Error()}
 	}
 	return &s3UploadDest{
-		mc: mc, bucket: creds.Bucket, prefix: prefix,
+		mc: mc, bucket: creds.Bucket, rootPrefix: strings.Trim(creds.Prefix, "/"), prefix: prefix,
 		retain: retentionDays > 0, retainDays: retentionDays, existing: existing,
 		newClient: clientFactory, rec: rec,
 	}, nil
@@ -732,6 +756,18 @@ func (u *s3UploadDest) openObject(ctx context.Context, key string) (io.ReadClose
 	return u.mc.GetObject(ctx, u.bucket, key, minio.GetObjectOptions{})
 }
 
+func (u *s3UploadDest) listManifestKeys(ctx context.Context) ([]string, error) {
+	pfx := u.rootPrefix
+	if pfx != "" {
+		pfx += "/"
+	}
+	keys, err := listKeys(ctx, u.mc, u.bucket, pfx)
+	if err != nil {
+		return nil, err
+	}
+	return filterManifestKeys(keys), nil
+}
+
 // --- Destino SMB (recurso compartido, cliente nativo sin montaje) ---
 
 type smbUploadDest struct {
@@ -932,6 +968,14 @@ func (u *smbUploadDest) openObject(ctx context.Context, key string) (io.ReadClos
 		return nil, err
 	}
 	return u.share.Open(obj)
+}
+
+func (u *smbUploadDest) listManifestKeys(ctx context.Context) ([]string, error) {
+	keys, err := listSMBKeys(u.share, u.root)
+	if err != nil {
+		return nil, err
+	}
+	return filterManifestKeys(keys), nil
 }
 
 // backupRoot es el primer componente de la estructura de backups: los

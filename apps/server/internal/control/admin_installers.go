@@ -37,6 +37,10 @@ func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request) {
 		s.downloadAgentBinary(w, r, parts[1])
 	case len(parts) == 3 && parts[0] == "installer":
 		s.downloadInstaller(w, r, parts[1], parts[2])
+	case len(parts) == 1 && parts[0] == "rescue-iso":
+		s.downloadRescueISO(w, r, "amd64")
+	case len(parts) == 2 && parts[0] == "rescue-iso":
+		s.downloadRescueISO(w, r, parts[1])
 	default:
 		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta de descarga no válida")
 	}

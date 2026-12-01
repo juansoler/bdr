@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Modal } from "@/components/Modal";
+import { RescueMediaPanel, copyTextSafe } from "@/components/RescueMediaModal";
 import {
   Button,
   Card,
@@ -22,6 +23,7 @@ import {
   api,
   apiDownload,
   type AgentList,
+  type BareMetalTokenResponse,
   type FileEntry,
   type FileListing,
   type FileSearchResult,
@@ -282,9 +284,23 @@ export default function RestorePointsPage() {
                               >
                                 restaurar en SQL Server →
                               </Link>
+                            ) : rp.kind === "pg" ? (
+                              <Link
+                                href="/pg"
+                                className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
+                              >
+                                restaurar en PostgreSQL →
+                              </Link>
+                            ) : rp.kind === "vm" || rp.kind === "lxc" ? (
+                              <Link
+                                href="/proxmox"
+                                className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
+                              >
+                                restaurar en Proxmox →
+                              </Link>
                             ) : (
                               <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
-                                Restaurar
+                                {rp.kind === "image" ? "Restaurar equipo" : "Restaurar"}
                               </Button>
                             )}
                             <Button size="sm" variant="danger" onClick={() => setDeleting(rp)}>
@@ -328,12 +344,20 @@ export default function RestorePointsPage() {
         />
       ) : null}
       {restore ? (
-        <RestoreModal
-          token={token}
-          rp={restore}
-          agents={agents}
-          onClose={() => setRestore(null)}
-        />
+        restore.kind === "image" ? (
+          <BareMetalRestoreModal
+            token={token}
+            rp={restore}
+            onClose={() => setRestore(null)}
+          />
+        ) : (
+          <RestoreModal
+            token={token}
+            rp={restore}
+            agents={agents}
+            onClose={() => setRestore(null)}
+          />
+        )
       ) : null}
       {deleting ? (
         <DeleteModal
@@ -549,6 +573,195 @@ function VerifyModal({
             </div>
           </>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+// Restauración de máquina completa (Bare-Metal): descarga de ISO oficial + código de un solo uso.
+function BareMetalRestoreModal({
+  token,
+  rp,
+  onClose,
+}: {
+  token: string;
+  rp: RestorePoint;
+  onClose: () => void;
+}) {
+  const [ttlMinutes, setTtlMinutes] = useState(120);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [generated, setGenerated] = useState<BareMetalTokenResponse | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  async function generateCode() {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api<BareMetalTokenResponse>(
+        "/api/v1/admin/restores/bare-metal/tokens",
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            restore_point_id: rp.id,
+            ttl_minutes: ttlMinutes,
+          }),
+        },
+      );
+      setGenerated(out);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo generar el código de rescate.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyField(key: string, val: string) {
+    if (await copyTextSafe(val)) {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    }
+  }
+
+  const fallbackServer =
+    generated?.server_url ||
+    (typeof window !== "undefined" ? window.location.origin : "https://bdr.empresa.local");
+  const liveOneLiner = generated
+    ? `curl -fsSL "${fallbackServer}/api/v1/download/agent/linux-amd64" -o /tmp/bdr-agent && chmod 0755 /tmp/bdr-agent && sudo /tmp/bdr-agent rescue --server "${fallbackServer}" --code "${generated.code}"`
+    : "";
+
+  return (
+    <Modal
+      kicker="Recuperación Bare-Metal · Imagen completa"
+      title={`Restaurar equipo ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`}
+      onClose={onClose}
+      wide
+    >
+      <div className="mt-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-ink-700 p-4 font-mono text-[11px]">
+          <div>
+            <p className="text-slate-200">
+              {rp.hostname || rp.source_host || shortId(rp.agent_id)} · {formatBytes(rp.size_bytes)}
+            </p>
+            <p className="mt-1 text-slate-500">
+              captura {formatDateTime(rp.created_at)} · manifiesto {shortId(rp.snapshot_id)}
+            </p>
+          </div>
+          <Link
+            href="/proxmox"
+            className="text-[10px] uppercase tracking-widest2 text-ice hover:text-signal"
+          >
+            ¿Restaurar como VM en Proxmox (P2V)? →
+          </Link>
+        </div>
+
+        <div className="space-y-2">
+          <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
+            Paso 1 · Obtén la ISO de arranque BDR Rescue y arranca el equipo nuevo
+          </p>
+          <RescueMediaPanel token={token} compact />
+        </div>
+
+        <div className="space-y-3 border border-ink-700 p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-300">
+                Paso 2 · Genera un código de rescate de un solo uso
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Introdúcelo junto con la URL del servidor en la pantalla del asistente{" "}
+                <code className="text-signal">BDR Rescue</code>: no tendrás que teclear claves S3 ni
+                SMB en el equipo físico.
+              </p>
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="w-36">
+                <Field label="Validez">
+                  <Select
+                    value={String(ttlMinutes)}
+                    onChange={(e) => setTtlMinutes(Number(e.target.value))}
+                    className="py-2 text-xs"
+                  >
+                    <option value="60">1 hora</option>
+                    <option value="120">2 horas</option>
+                    <option value="480">8 horas</option>
+                    <option value="1440">24 horas</option>
+                  </Select>
+                </Field>
+              </div>
+              <Button onClick={generateCode} loading={busy}>
+                {generated ? "Generar nuevo código" : "Generar código de rescate"}
+              </Button>
+            </div>
+          </div>
+
+          {generated ? (
+            <div className="mt-3 space-y-3 border border-signal/30 bg-signal/5 p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
+                    URL del servidor BDR
+                  </span>
+                  <div className="mt-1 flex items-center justify-between gap-2 border border-ink-700 bg-ink-950 px-3 py-2 font-mono text-xs text-slate-200">
+                    <span className="truncate">{generated.server_url}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyField("url", generated.server_url)}
+                      className="shrink-0 text-[10px] uppercase tracking-widest2 text-signal hover:underline"
+                    >
+                      {copiedKey === "url" ? "Copiado" : "Copiar"}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
+                    Código de rescate (1 solo uso · expira {formatDateTime(generated.expires_at)})
+                  </span>
+                  <div className="mt-1 flex items-center justify-between gap-2 border border-signal/50 bg-ink-950 px-3 py-2 font-mono text-sm font-bold tracking-wider text-signal">
+                    <span>{generated.code}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyField("code", generated.code)}
+                      className="shrink-0 text-[10px] font-normal uppercase tracking-widest2 text-slate-200 hover:text-signal"
+                    >
+                      {copiedKey === "code" ? "Copiado" : "Copiar"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <details className="text-xs text-slate-400">
+                <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-widest2 text-slate-400 hover:text-slate-200">
+                  Alternativa: ejecutar desde cualquier otro Linux Live USB por SSH
+                </summary>
+                <div className="mt-2 space-y-1.5">
+                  <pre className="overflow-x-auto border border-ink-800 bg-ink-950 p-2.5 font-mono text-[10px] text-slate-300">
+                    {liveOneLiner}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => copyField("cmd", liveOneLiner)}
+                    className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:underline"
+                  >
+                    {copiedKey === "cmd" ? "Comando copiado" : "Copiar comando"}
+                  </button>
+                </div>
+              </details>
+            </div>
+          ) : null}
+        </div>
+
+        {error ? <ErrorBox message={error} /> : null}
+
+        <div className="flex items-center justify-between border-t border-ink-700 pt-4">
+          <span className="font-mono text-[10px] text-slate-500">
+            El disco físico del equipo destino debe tener al menos {formatBytes(rp.size_bytes)}.
+          </span>
+          <Button variant="secondary" onClick={onClose}>
+            Cerrar
+          </Button>
+        </div>
       </div>
     </Modal>
   );

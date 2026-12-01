@@ -62,11 +62,16 @@ func (s *State) PruneJobs(now time.Time, maxAge time.Duration, maxPerAgent int) 
 			removed++
 		}
 	}
-	// Eventos huérfanos (de jobs ya inexistentes).
+	// Eventos huérfanos (de jobs ya inexistentes) y tokens bare-metal antiguos (>7 días).
 	defer func() {
 		for id := range s.JobEvents {
 			if s.Jobs[id] == nil {
 				delete(s.JobEvents, id)
+			}
+		}
+		for id, tok := range s.BareMetalTokens {
+			if tok == nil || now.Sub(tok.ExpiresAt) > 7*24*time.Hour {
+				delete(s.BareMetalTokens, id)
 			}
 		}
 	}()

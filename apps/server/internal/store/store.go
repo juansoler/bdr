@@ -591,6 +591,21 @@ const MaxJobEvents = 300
 // MaxInventoryHistory es el máximo de versiones de inventario por agente.
 const MaxInventoryHistory = 30
 
+// BareMetalToken autoriza una sesión de restauración bare-metal desde la ISO
+// de rescate para un punto de recuperación de imagen concreto (un solo canje).
+type BareMetalToken struct {
+	ID               string     `json:"ID"`
+	CodeHash         string     `json:"CodeHash"`
+	SessionTokenHash string     `json:"SessionTokenHash,omitempty"`
+	RestorePointID   string     `json:"RestorePointID"`
+	CreatedBy        string     `json:"CreatedBy,omitempty"`
+	CreatedAt        time.Time  `json:"CreatedAt"`
+	ExpiresAt        time.Time  `json:"ExpiresAt"`
+	UsedAt           *time.Time `json:"UsedAt,omitempty"`
+	CompletedAt      *time.Time `json:"CompletedAt,omitempty"`
+	RevokedAt        *time.Time `json:"RevokedAt,omitempty"`
+}
+
 // State es el documento completo del plano de control.
 type State struct {
 	Meta             Meta                             `json:"meta"`
@@ -618,6 +633,7 @@ type State struct {
 	SQLPlans         map[string]*SQLPlan              `json:"sql_plans,omitempty"`
 	SQLCerts         map[string]*SQLCertificate       `json:"sql_certificates,omitempty"`
 	SQLInventories   map[string]*SQLInventorySnapshot `json:"sql_inventories,omitempty"`
+	BareMetalTokens  map[string]*BareMetalToken       `json:"baremetal_tokens,omitempty"`
 }
 
 // NewState crea un estado vacío.
@@ -700,6 +716,9 @@ func (s *State) ensureMaps() {
 	if s.SQLInventories == nil {
 		s.SQLInventories = map[string]*SQLInventorySnapshot{}
 	}
+	if s.BareMetalTokens == nil {
+		s.BareMetalTokens = map[string]*BareMetalToken{}
+	}
 }
 
 // normalize completa campos tras cargar estados antiguos.
@@ -757,6 +776,29 @@ func (s *State) AgentByAPIKeyHash(hash string) *Agent {
 func (s *State) TokenByHash(hash string) *EnrollmentToken {
 	for _, t := range s.Tokens {
 		if t.TokenHash == hash {
+			return t
+		}
+	}
+	return nil
+}
+
+// BareMetalTokenByCodeHash busca un código de rescate bare-metal por su hash.
+func (s *State) BareMetalTokenByCodeHash(hash string) *BareMetalToken {
+	for _, t := range s.BareMetalTokens {
+		if t.CodeHash == hash {
+			return t
+		}
+	}
+	return nil
+}
+
+// BareMetalTokenBySessionHash busca una sesión activa de rescate bare-metal.
+func (s *State) BareMetalTokenBySessionHash(hash string) *BareMetalToken {
+	if hash == "" {
+		return nil
+	}
+	for _, t := range s.BareMetalTokens {
+		if t.SessionTokenHash == hash {
 			return t
 		}
 	}

@@ -1,104 +1,141 @@
-# Recuperación bare-metal: desplegar una imagen en otro equipo
+# Recuperación bare-metal: desplegar una imagen en un equipo nuevo
 
 Guía operativa para el ciclo completo: capturar el equipo íntegro (particiones
-de arranque incluidas) → custodiar la imagen → desplegarla en un equipo
-(distinto) y que arranque con la misma información y configuración.
+de arranque incluidas) → custodiar la imagen → arrancar el equipo nuevo con la
+**ISO oficial `bdr-rescue-amd64.iso`** → restaurar en streaming directo a disco
+y arrancar con la misma información y configuración.
+
+---
 
 ## 1. Captura (equipo origen)
 
-1. Instala el agente 0.6.0+ en el equipo («Añadir equipo» en el panel).
-2. **Planes → Crear plan → Tipo: Imagen completa**. Captura todos los discos
-   fijos (tabla de particiones, ESP, sistema y datos). Opcionalmente indica:
-   - **Discos a capturar** (índices separados por comas, p. ej. `0` o `0, 2`)
-     para limitar la imagen a esos discos (vacío = todos).
-   - **Carpetas excluidas** (rutas absolutas por línea, p. ej. `C:\DATA`): en
-     Windows el agente usa instantáneas **VSS** (`vss_volumes`), omite de la
-     subida los bloques de esas carpetas (además de `pagefile.sys`,
-     `hiberfil.sys`, `swapfile.sys` y el espacio libre NTFS) y al restaurar
-     conserva la carpeta raíz vacía con sus permisos originales.
+1. Instala el agente en el equipo («Instalar agente» en **Equipos**).
+2. **Planes → Crear plan → Tipo: Imagen completa** y elige un destino de
+   almacenamiento (**S3**, **SMB** o **ruta física/NAS**):
+   - **Discos a capturar** (opcional, p. ej. `0` o `0, 1`; vacío = todos los discos fijos).
+   - **Carpetas excluidas** (opcional, p. ej. `C:\DATA`): en Windows el agente
+     captura mediante instantáneas **VSS** (`vss_volumes`), convierte en ceros
+     `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, el espacio libre NTFS y las
+     carpetas excluidas, y tras restaurar conserva la carpeta raíz vacía con sus
+     permisos originales.
 3. Asigna el plan al equipo y lanza el backup (manual o programado).
 
-Qué hace el agente:
+---
 
-- Enumera los discos fijos (`lsblk` en Linux, `Get-Disk/Get-Partition` en
-  Windows) y construye el **manifiesto v1**: tabla de particiones, roles
-  (ESP, MSR, recuperación), modo de arranque y hints de restauración.
-- Lee cada disco **entero en bloques de 64 MiB** (coherencia ante caídas,
-  tipo crash-consistent: sin desmontar ni suspender servicios) y **sube cada
-  segmento directamente al bucket del destino** (minio-go): el equipo origen
-  solo necesita el journal, no espacio para la imagen. Los objetos se nombran
-  con el SHA-256 del segmento → reanudación incremental entre ejecuciones
-  (los segmentos cuyo objeto ya existe no se vuelven a subir) y salto de
-  segmentos enteramente a cero. Si el destino tiene Object Lock, los
-  segmentos quedan inmutables (GOVERNANCE).
-- El manifiesto v1 se sube como objeto (`manifest-<id>.json`) con la tabla
-  de particiones, roles (ESP, recuperación), firmware y el SHA-256 de cada
-  segmento. Su clave aparece en el resultado del job (`manifest_key`).
+## 2. Dónde obtiene o descarga el usuario la ISO de rescate
 
-Nota Windows: la lectura de `\\.\PhysicalDriveN` con el sistema en marcha
-produce imágenes crash-consistent (equivalente a arrancar tras un corte de
-luz). Para coherencia de aplicación (VSS) se planifica como mejora del
-motor; ESP y particiones de recuperación se capturan igualmente.
+La imagen híbrida **BIOS + UEFI** (`bdr-rescue-amd64.iso`, ~230 MB) es universal
+(una misma ISO sirve para restaurar equipos Windows y Linux) y puede descargarse
+en cualquier momento desde tres sitios del panel web o desde el canal oficial:
 
-## 2. Custodiar la imagen
+1. **Al restaurar una imagen**: **Puntos de recuperación (`/restore-points`)** →
+   pulsa **«Restaurar equipo»** en el punto de imagen → **Paso 1: Descargar ISO de rescate**.
+2. **Para preparar un pendrive USB con antelación**:
+   - **Equipos (`/agents`)** → botón superior **«Medio de rescate (ISO)»**.
+   - **Sistema (`/settings` → Copia)** → sección **«Medio de arranque Bare-Metal»**.
+3. **Redes cerradas (*air-gapped*)**: si el administrador deposita
+   `bdr-rescue-amd64.iso` dentro del directorio `--downloads-dir` del servidor
+   (por defecto `/opt/bdr/agents/bdr-rescue-amd64.iso`), `bdr-control` la sirve
+   directamente en LAN con soporte de reanudación HTTP `Range`. Si no está en
+   local, `/api/v1/download/rescue-iso` redirige automáticamente a la release
+   oficial de GitHub de la misma versión.
+4. **Descarga directa desde GitHub Releases**:
+   `https://github.com/juansoler/bdr/releases/latest/download/bdr-rescue-amd64.iso`
+   (verificable con `SHA256SUMS` y `latest.json` firmado con Ed25519).
 
-El snapshot vive en el repositorio Kopia (y se replica a los destinos S3 de
-la sección Almacenamiento). Localiza el snapshot ID en el resultado del job
-(`kopia_snapshot_id`) o con:
+### Preparar el medio de arranque
+
+- **Equipo físico (USB de 1 GB o más)**: grábala con **Balena Etcher**,
+  **Ventoy**, **Rufus** (eligiendo *modo DD*) o desde Linux/macOS:
+  ```sh
+  sudo dd if=bdr-rescue-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+  ```
+- **Servidor con gestión fuera de banda o máquina virtual**: monta
+  `bdr-rescue-amd64.iso` como CD/DVD virtual en **iDRAC, iLO, IPMI, Proxmox VE,
+  VMware o Hyper-V** y arranca desde ella.
+
+---
+
+## 3. Restauración en el equipo nuevo
+
+Al encender el equipo destino desde `bdr-rescue-amd64.iso`, el sistema configura
+la red automáticamente por DHCP y abre en `tty1` el asistente **`BDR Rescue`**
+(`bdr-agent rescue`). Elige uno de los dos modos:
+
+### Opción A — Modo Asistido con código del panel (Recomendado)
+
+No necesitas copiar claves de S3 ni de SMB en la consola del equipo nuevo:
+
+1. En el panel web (**Puntos de recuperación → Restaurar equipo**), pulsa
+   **«Generar código de rescate»**. Obtendrás un código de un solo uso con
+   formato `BDR-XXXX-XXXX-XXXX` (válido por defecto 2 horas).
+2. En la pantalla del equipo nuevo, elige **[1] Con código de rescate del panel BDR**,
+   introduce la **URL del servidor BDR** y el código **`BDR-XXXX-XXXX-XXXX`**.
+3. Revisa el resumen del equipo origen (discos, tamaño y modo de arranque
+   `UEFI`/`BIOS`), asigna cada disco del backup al disco físico destino (el USB
+   de rescate aparece protegido para evitar sobrescribirlo) y confirma
+   escribiendo `RESTAURAR`.
+
+### Opción B — Modo Autónomo Break-Glass (sin servidor BDR)
+
+Si el servidor `bdr-control` tampoco estuviera disponible ante un desastre total:
+
+1. En el asistente de la ISO, elige **[2] Modo autónomo Break-Glass**.
+2. Selecciona el tipo de destino donde residen las copias (**S3**, **SMB
+   `//servidor/recurso`** o **carpeta/USB local**), introduce las credenciales y
+   el asistente escaneará automáticamente todos los manifiestos `manifest-*.json`
+   disponibles ordenados por fecha.
+3. Elige el equipo y punto de recuperación deseado, mapea los discos físicos y
+   escribe `RESTAURAR`.
+
+### Qué hace el motor durante la restauración
+
+- **Streaming directo sin espacio intermedio**: descarga cada segmento de 64 MiB
+  (con 7 reintentos automáticos ante cortes de red) y lo escribe en su offset
+  exacto del disco físico destino; las regiones marcadas `Zero` se escriben a
+  cero localmente sin transferir datos.
+- **Verificación física bit a bit (`VerifyTargetDisk`)**: descarta la caché de
+  páginas del kernel, relee físicamente los sectores escritos y comprueba el
+  `SHA-256` de cada segmento y el `Disk.SHA256` lineal completo.
+- **Poda segura y reparación de arranque**: limpia el interior de las carpetas
+  excluidas (`PruneExcludedPaths`), reubica la cabecera GPT secundaria al final
+  del disco si el nuevo disco es de mayor tamaño (`sgdisk -e`) y verifica la
+  entrada de arranque UEFI (`efibootmgr`).
+- **Auditoría**: en modo asistido, notifica al servidor el resultado final, que
+  queda registrado en la cadena de auditoría como `baremetal.restored`.
+
+---
+
+## 4. Automatización CLI / PXE y comandos manuales
+
+El asistente admite parámetros por línea de comandos del kernel (`bdr.server=...`,
+`bdr.code=...`, `bdr.disk_map=0=/dev/nvme0n1`, `bdr.yes=1`) o invocación directa
+desde cualquier entorno Linux Live:
 
 ```sh
-kopia snapshot list --all
+curl -fsSL "https://bdr.empresa.local/api/v1/download/agent/linux-amd64" -o /tmp/bdr-agent
+chmod 0755 /tmp/bdr-agent
+sudo /tmp/bdr-agent rescue \
+  --server "https://bdr.empresa.local" \
+  --code "BDR-XXXX-XXXX-XXXX" \
+  --disk-map "0=/dev/nvme0n1" --yes
 ```
 
-## 3. Despliegue en otro equipo (equipo destino)
+Para flujos desconectados con descarga previa a disco intermedio siguen
+disponibles `bdr-agent image-fetch` y `bdr-agent image-write --segments-dir DIR
+--target /dev/sda [--disk 0] --yes`.
 
-Requisitos: equipo destino arrancado con un **entorno live** (Linux live USB
-sirve; para Windows destino, cualquier live con `bdr-agent` copiable), disco
-destino de tamaño ≥ al original y credenciales del bucket del destino (las
-mismas del target; `mc` de MinIO también vale).
+---
 
-```sh
-# 3.1 Descargar la imagen (manifiesto + segmentos) al disco local/USB
-bdr-agent image-fetch \
-  --endpoint 203.0.113.5:9000 --bucket bdr-repo \
-  --access-key ... --secret-key ... --no-tls \
-  --manifest image/manifest-<id>.json --dir /mnt/staging
+## 5. Primer arranque y consideraciones
 
-# 3.2 Identificar el disco destino (¡verifica dos veces!)
-lsblk
-
-# 3.3 Escribir la imagen completa (DESTRUCTIVO, requiere --yes)
-bdr-agent image-write --segments-dir /mnt/staging --target /dev/sda --yes
-```
-
-`image-write` repone byte a byte el disco: tabla de particiones, ESP, sistema
-y datos, **verificando el SHA-256 de cada segmento** contra el manifiesto.
-Los segmentos marcados como cero en el manifiesto se escriben como ceros sin
-descargar.
-
-## 4. Primer arranque
-
-- **UEFI + firmware similar**: el equipo arranca directamente — el ESP
-  restaurado contiene el cargador original. En UEFI nuevos, si no aparece la
-  entrada, regístrala desde el setup (o `efibootmgr` desde live).
-- **Windows**: si el hardware cambia sustancialmente, puede pedir
-  reparación de arranque automática en el primer boot (normal; no toca los
-  datos). Si requieres migración a hardware muy distinto, considera
-  `sysprep` antes de la captura.
-- **Linux**: si el initramfs no tiene drivers del nuevo hardware, chroot +
-  `update-initramfs -u` / `dracut -f`; en migraciones a otros controladores
-  SATA/NVMe añade el driver al initramfs.
-- **Proxmox (P2V)**: crea la VM con UEFI (OVMF) y TPM si el origen lo tenía;
-  importa el disco restaurado como disco RAW y marca `efidisk`/`tpmstate`
-  como copias completas (hallazgo G0.5: recrearlos hace fallar el arranque).
-
-## Limitaciones actuales (0.6.0)
-
-- Coherencia crash-consistent (no VSS/LVM snapshots todavía).
-- Los planes de imagen requieren destino S3 propio (los segmentos se suben
-  en streaming al bucket; el repo central queda para backups de archivos).
-- La primera captura sube todo lo no-cero; las siguientes solo los segmentos
-  cuyo SHA cambió (reanudación incremental por objeto).
-- `image-write` exige disco destino de tamaño ≥ origen.
-- Sin arrastre de BitLocker/LUKS: captura los bytes cifrados; para arrancar
-  en el destino hace falta la clave original (fuera de alcance de 0.6).
+- **Retira el USB o desmonta la ISO virtual** antes de reiniciar.
+- **Coincidencia BIOS / UEFI**: arranca el equipo nuevo en el mismo modo de
+  firmware (`UEFI` o `BIOS`) que tenía el equipo origen (el asistente avisa en
+  pantalla si difieren).
+- **Tamaño de disco**: cada disco físico destino debe tener capacidad `>=` al
+  disco original capturado. Si es mayor, el sistema arrancará con el tamaño de
+  partición original y puedes extender el volumen desde Windows (`diskpart` /
+  Administración de discos) o Linux (`growpart` + `resize2fs`/`xfs_growfs`).
+- **BitLocker / LUKS**: la captura a nivel de bloque conserva los sectores
+  cifrados; al arrancar en hardware distinto ten a mano la clave de recuperación.

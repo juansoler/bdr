@@ -25,11 +25,27 @@ import (
 
 // WriteOptions configura una escritura de imagen.
 type WriteOptions struct {
-	SegmentsDir string // directorio con manifest.json y diskN-segNNNN
+	SegmentsDir string // directorio con manifest.json y diskN-segNNNN (o blobs SHA-256)
 	Target      string // dispositivo o fichero destino
+	DiskIndex   *int   // índice de disco a escribir (nil = único disco del manifiesto)
 	Verify      bool   // verifica SHA-256 de cada segmento (por defecto true)
 	Progress    func(segment, total int, bytesDone int64)
 	Warn        func(msg string)
+}
+
+// resolveSegmentPath localiza el fichero de un segmento admitiendo tanto la
+// clave relativa completa (p. ej. backup/.../image/<sha>) como el nombre base
+// plano producido por `bdr-agent image-fetch`.
+func resolveSegmentPath(segmentsDir, name string) string {
+	full := filepath.Join(segmentsDir, filepath.FromSlash(name))
+	if _, err := os.Stat(full); err == nil {
+		return full
+	}
+	flat := filepath.Join(segmentsDir, filepath.Base(filepath.FromSlash(name)))
+	if _, err := os.Stat(flat); err == nil {
+		return flat
+	}
+	return full
 }
 
 // WriteImage escribe la imagen completa en el destino, en orden de offset,
@@ -48,8 +64,25 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 		return manifest, fmt.Errorf("manifiesto inválido: %w", err)
 	}
 
+	// Filtrado opcional por disco; si el manifiesto contiene múltiples discos y
+	// no se especificó --disk, rechazar antes de machacar varios discos sobre un único destino.
+	var streams []pkgimg.Stream
+	disksPresent := map[int]bool{}
+	for _, s := range manifest.Streams {
+		disksPresent[s.Disk] = true
+		if opts.DiskIndex != nil && s.Disk != *opts.DiskIndex {
+			continue
+		}
+		streams = append(streams, s)
+	}
+	if opts.DiskIndex == nil && len(disksPresent) > 1 {
+		return manifest, fmt.Errorf("el manifiesto contiene %d discos; indica --disk <índice> o usa 'bdr-agent rescue' para mapear cada disco", len(disksPresent))
+	}
+	if len(streams) == 0 {
+		return manifest, fmt.Errorf("no hay segmentos para el disco solicitado")
+	}
+
 	// Orden determinista: disco, luego offset.
-	streams := append([]pkgimg.Stream(nil), manifest.Streams...)
 	sort.Slice(streams, func(i, j int) bool {
 		if streams[i].Disk != streams[j].Disk {
 			return streams[i].Disk < streams[j].Disk
@@ -90,7 +123,7 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 		if name == "" {
 			name = s.Name
 		}
-		path := filepath.Join(opts.SegmentsDir, name)
+		path := resolveSegmentPath(opts.SegmentsDir, name)
 		f, err := os.Open(path)
 		if err != nil {
 			return manifest, fmt.Errorf("segmento %s: %w", name, err)

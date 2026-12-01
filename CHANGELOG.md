@@ -2,6 +2,50 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.18.0] — 2026-12-01
+
+### Añadido
+
+- **ISO oficial de rescate bare-metal (`bdr-rescue-amd64.iso`, RF-18 / RF-23)**:
+  - **Medio arrancable híbrido BIOS + UEFI**: nuevo constructor reproducible
+    `scripts/build-rescue-iso.sh` basado en Alpine Linux Standard 3.21.3
+    (`linux-lts` con soporte NVMe, SATA, RAID, VirtIO y NICs físicas, más
+    `lsblk`, `sgdisk`, `efibootmgr`, `ntfs-3g` y `parted`) que arranca
+    directamente el asistente interactivo `BDR Rescue` en `tty1`. Se publica en
+    GitHub Releases, se incluye en `SHA256SUMS` y `latest.json` firmado con
+    Ed25519 (`rescue_iso`), y puede servirse en red local desde
+    `--downloads-dir` (`/api/v1/download/rescue-iso` con soporte `HTTP Range` y
+    redirección automática 302 a la release oficial cuando no reside en disco).
+  - **Códigos de rescate de un solo uso y auditoría (`bdr-control`)**: nuevos
+    endpoints `POST /api/v1/admin/restores/bare-metal/tokens`,
+    `POST /api/v1/rescue/session`, `POST /api/v1/rescue/complete` y
+    `GET /api/v1/admin/rescue-iso/info`. Emiten códigos legibles
+    `BDR-XXXX-XXXX-XXXX` (Crockford Base32 sin caracteres ambiguos, caducidad
+    configurable y un solo canje) que entregan el manifiesto sellado y
+    credenciales efímeras del destino sin teclear secretos S3/SMB en consola,
+    registrando el resultado en la auditoría encadenada (`baremetal.restored`).
+  - **Motor bare-metal en streaming multi-disco y modo Break-Glass (`bdr-agent rescue`)**:
+    subcomando interactivo y automatizable (también por parámetros de kernel
+    `bdr.server`, `bdr.code`, `bdr.disk_map`) que restaura directamente desde
+    S3, SMB2 o carpeta/USB local a uno o varios discos físicos sin necesitar
+    directorio de staging intermedio, protege los discos montados / medio de
+    rescate, ejecuta relectura física `SHA-256` sin caché (`VerifyTargetDisk`),
+    poda carpetas excluidas (`PruneExcludedPaths`), reubica cabeceras GPT
+    secundarias en discos mayores (`sgdisk -e`) y ofrece modo autónomo
+    *Break-Glass* escaneando `manifest-*.json` sin plano de control.
+  - **Panel web (`/restore-points`, `/agents` y `/settings`)**: nuevo modal de
+    restauración de equipo completo para puntos `kind=image` (descarga de ISO +
+    generación del código de rescate + enlaces directos para puntos `pg`, `vm` y
+    `lxc`), botón **«Medio de rescate (ISO)»** en Equipos y tarjeta fija en
+    Sistema → Copia para preparar el USB de emergencia con antelación.
+
+### Corregido
+
+- **`bdr-agent image-write`**: resuelve tanto claves relativas completas de
+  segmentos como nombres planos descargados por `image-fetch` e incorpora
+  `--disk` para manifiestos con múltiples discos, evitando volcar más de un
+  disco sobre un único dispositivo destino.
+
 ## [0.17.2] — 2026-12-01
 
 ### Añadido

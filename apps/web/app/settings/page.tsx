@@ -11,6 +11,7 @@ import {
   Select,
   cx,
 } from "@/components/ui";
+import { RescueMediaPanel } from "@/components/RescueMediaModal";
 import { useAuth } from "@/lib/auth";
 import {
   api,
@@ -488,29 +489,43 @@ export default function SettingsPage() {
       ) : null}
 
       {tab === "backup" ? (
-        <Card className="space-y-4">
-          <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-            Copia de seguridad y migración del plano de control
-          </h2>
-          <p className="text-sm text-slate-400">
-            Exporta la configuración operativa (ajustes, equipos, planes, grupos, destinos S3/SMB,
-            credenciales de repo y planes SQL) en formato JSON portable para migrar o restaurar.
-          </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <Button variant="primary" loading={backupBusy} onClick={downloadConfigBackup}>
-              Exportar configuración (JSON)
-            </Button>
-            <label className="cursor-pointer border border-ink-600 px-3 py-2 font-mono text-xs uppercase tracking-widest2 text-slate-300 hover:border-signal hover:text-signal">
-              Restaurar desde JSON
-              <input
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={handleRestoreFile}
-              />
-            </label>
-          </div>
-        </Card>
+        <div className="space-y-6">
+          <Card className="space-y-4">
+            <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
+              Copia de seguridad y migración del plano de control
+            </h2>
+            <p className="text-sm text-slate-400">
+              Exporta la configuración operativa (ajustes, equipos, planes, grupos, destinos S3/SMB,
+              credenciales de repo y planes SQL) en formato JSON portable para migrar o restaurar.
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <Button variant="primary" loading={backupBusy} onClick={downloadConfigBackup}>
+                Exportar configuración (JSON)
+              </Button>
+              <label className="cursor-pointer border border-ink-600 px-3 py-2 font-mono text-xs uppercase tracking-widest2 text-slate-300 hover:border-signal hover:text-signal">
+                Restaurar desde JSON
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={handleRestoreFile}
+                />
+              </label>
+            </div>
+          </Card>
+
+          <Card className="space-y-4">
+            <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
+              Medio de arranque Bare-Metal (ISO de rescate)
+            </h2>
+            <p className="text-sm text-slate-400">
+              Descarga la imagen oficial <code className="text-signal">bdr-rescue-amd64.iso</code>{" "}
+              para tener preparado un pendrive USB de contingencia antes de cualquier incidencia de
+              hardware.
+            </p>
+            <RescueMediaPanel token={token} />
+          </Card>
+        </div>
       ) : null}
     </div>
   );

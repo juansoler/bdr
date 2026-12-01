@@ -45,6 +45,7 @@ type Manifest struct {
 	NotesURL   string           `json:"notes_url,omitempty"`
 	Server     map[string]Asset `json:"server"`
 	Agents     map[string]Asset `json:"agents,omitempty"`
+	RescueISO  map[string]Asset `json:"rescue_iso,omitempty"`
 	MinFrom    string           `json:"min_upgradable_from,omitempty"`
 }
 

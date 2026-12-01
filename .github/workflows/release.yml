@@ -84,6 +84,13 @@ jobs:
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-windows-amd64.exe ./cmd/bdr-sql
 
+      - name: Construir ISO oficial de rescate (bdr-rescue-amd64.iso)
+        timeout-minutes: 15
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso
+          ./scripts/build-rescue-iso.sh "${GITHUB_REF_NAME#v}" dist/bdr-agent-linux-amd64 dist/bdr-rescue-amd64.iso
+
       - name: Clave privada del canal (secreto del entorno)
         run: echo "${BDR_RELEASE_KEY}" > "$RUNNER_TEMP/release.private.pem"
         env:
@@ -108,6 +115,7 @@ jobs:
             dist/bdr-control-*
             dist/bdr-agent-*
             dist/bdr-sql-*
+            dist/bdr-rescue-*.iso
             dist/uninstall-*
             dist/latest.json
             dist/latest.json.sig
@@ -121,6 +129,7 @@ jobs:
             dist/bdr-control-*
             dist/bdr-agent-*
             dist/bdr-sql-*
+            dist/bdr-rescue-*.iso
             dist/uninstall-*
             dist/install-*
             dist/LICENSE

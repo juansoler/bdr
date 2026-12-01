@@ -28,6 +28,18 @@ contiene los textos completos de las licencias aplicables.
   fichero `NOTICE`, por lo que la obligación se satisface con la copia de la
   licencia.
 
+### Medio de arranque independiente (`bdr-rescue-amd64.iso`)
+
+- Proyecto base: Alpine Linux (`alpine-standard-3.21.3-x86_64.iso`) · <https://alpinelinux.org>
+- Repositorio oficial de paquetes y código fuente: <https://dl-cdn.alpinelinux.org/alpine/v3.21/> · <https://gitlab.alpinelinux.org/alpine/aports>
+- Se publica como artefacto independiente opcional para arranque *bare-metal*
+  (mera agregación en un medio de almacenamiento arrancable junto al binario
+  independiente `bdr-agent`). Los paquetes del sistema operativo vivo sin
+  modificar (Linux kernel, BusyBox, musl, OpenRC, Syslinux, GRUB, util-linux,
+  gptfdisk, efibootmgr, ntfs-3g y parted) conservan sus respectivas licencias
+  originales (GPL-2.0, GPL-3.0, LGPL-2.1, MIT y BSD) detalladas en los paquetes
+  oficiales de Alpine Linux.
+
 ---
 
 ## 2. Runtime de Go

@@ -144,6 +144,28 @@ for f in sorted(os.listdir(out)):
         plat = plat[:-4] if plat.endswith(".exe") else plat
         h = hashlib.sha256(open(os.path.join(out, f), "rb").read()).hexdigest()
         agents[plat] = {"url": f"{repo}/{f}", "sha256": h}
+
+def sha256_stream(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(4 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+rescue_iso = {}
+for f in sorted(os.listdir(out)):
+    if f.startswith("bdr-rescue-") and f.endswith(".iso"):
+        arch = f[len("bdr-rescue-"):-len(".iso")]
+        full = os.path.join(out, f)
+        rescue_iso[arch] = {
+            "url": f"{repo}/{f}",
+            "sha256": sha256_stream(full),
+            "size": os.path.getsize(full),
+        }
+
 manifest = {
     "version": version.removeprefix("v"),
     "channel": "stable",
@@ -152,6 +174,8 @@ manifest = {
     "server": server,
     "agents": agents,
 }
+if rescue_iso:
+    manifest["rescue_iso"] = rescue_iso
 with open(os.path.join(out, "latest.json"), "w") as fh:
     json.dump(manifest, fh, indent=2)
     fh.write("\n")
@@ -167,6 +191,12 @@ done
 
 # CLI del motor SQL Server (bdr-sql) también verificable.
 for f in "$OUT"/bdr-sql-*; do
+  [[ -f "$f" ]] || continue
+  (cd "$OUT" && shasum -a 256 "$(basename "$f")" >> SHA256SUMS)
+done
+
+# ISO de rescate oficial bare-metal (si se construyó para esta release).
+for f in "$OUT"/bdr-rescue-*.iso; do
   [[ -f "$f" ]] || continue
   (cd "$OUT" && shasum -a 256 "$(basename "$f")" >> SHA256SUMS)
 done

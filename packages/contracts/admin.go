@@ -868,3 +868,63 @@ type ConfigBackup struct {
 	SQLCerts        []ConfigBackupSQLCert        `json:"sql_certs"`
 	SQLInventories  []ConfigBackupSQLInventory   `json:"sql_inventories"`
 }
+
+// --- Restauración bare-metal e ISO de rescate ---
+
+// BareMetalTokenRequest crea un código de rescate de un solo uso para un
+// punto de recuperación de imagen (POST /api/v1/admin/restores/bare-metal/tokens).
+type BareMetalTokenRequest struct {
+	RestorePointID string `json:"restore_point_id"`
+	TTLMinutes     int    `json:"ttl_minutes,omitempty"` // defecto 120 (máx 1440)
+}
+
+// BareMetalTokenResponse devuelve el código legible de un solo uso para
+// introducirlo en el asistente de la ISO bdr-rescue.
+type BareMetalTokenResponse struct {
+	ID             string    `json:"id"`
+	Code           string    `json:"code"` // p. ej. BDR-XXXX-XXXX-XXXX
+	ServerURL      string    `json:"server_url"`
+	RestorePointID string    `json:"restore_point_id"`
+	SourceHost     string    `json:"source_host,omitempty"`
+	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+// RescueSessionRequest canjea el código de rescate desde la ISO o un entorno live
+// (POST /api/v1/rescue/session).
+type RescueSessionRequest struct {
+	Code     string `json:"code"`
+	Hostname string `json:"hostname,omitempty"`
+}
+
+// RescueSessionResponse entrega al asistente de rescate el manifiesto sellado
+// y credenciales temporales del destino de almacenamiento.
+type RescueSessionResponse struct {
+	SessionToken   string                `json:"session_token"`
+	RestorePointID string                `json:"restore_point_id"`
+	SourceHost     string                `json:"source_host"`
+	CreatedAt      time.Time             `json:"created_at"`
+	ManifestKey    string                `json:"manifest_key"`
+	ManifestRaw    json.RawMessage       `json:"manifest"`
+	Credentials    RepositoryCredentials `json:"credentials"`
+}
+
+// RescueCompleteRequest notifica al plano de control el resultado de una
+// restauración bare-metal (POST /api/v1/rescue/complete).
+type RescueCompleteRequest struct {
+	Status       string   `json:"status"` // "succeeded" | "failed"
+	TargetDisks  []string `json:"target_disks,omitempty"`
+	DurationSecs int64    `json:"duration_secs,omitempty"`
+	ErrorMessage string   `json:"error_message,omitempty"`
+}
+
+// RescueISOInfo describe dónde y cómo se sirve la ISO de rescate oficial
+// (GET /api/v1/admin/rescue-iso/info).
+type RescueISOInfo struct {
+	Version     string `json:"version"`
+	Arch        string `json:"arch"`
+	Filename    string `json:"filename"`
+	DownloadURL string `json:"download_url"`
+	Source      string `json:"source"` // "local" | "github_release"
+	SHA256      string `json:"sha256,omitempty"`
+	SizeBytes   int64  `json:"size_bytes,omitempty"`
+}
