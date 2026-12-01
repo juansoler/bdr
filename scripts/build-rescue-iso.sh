@@ -5,9 +5,11 @@
 # Extrae alpine-standard-3.21.3-x86_64.iso (verificada por SHA-256), genera un
 # overlay bdr-rescue.apkovl.tar.gz con bdr-agent y herramientas auxiliares
 # aisladas en /opt/bdr (sin colisionar con alpine-base durante apk add),
-# actualiza syslinux.cfg (BIOS) y grub.cfg (UEFI) conservando el Volume ID que
-# busca bootx64.efi, y empaqueta una imagen ISO9660 híbrida de SESIÓN ÚNICA
-# (MBR isohybrid + El Torito BIOS + El Torito/GPT EFI).
+# añade el cliente NetBird (binario oficial estático + openresolv) para unir
+# el entorno live a una malla con setup key, actualiza syslinux.cfg (BIOS) y
+# grub.cfg (UEFI) conservando el Volume ID que busca bootx64.efi, y empaqueta
+# una imagen ISO9660 híbrida de SESIÓN ÚNICA (MBR isohybrid + El Torito BIOS +
+# El Torito/GPT EFI).
 #
 # Uso:
 #   ./scripts/build-rescue-iso.sh <version> <ruta-bdr-agent-linux-amd64> <salida.iso>
@@ -36,9 +38,20 @@ ALPINE_ISO_URL="https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/releases/
 ALPINE_ISO_SHA256="e5a5b9f57e9c258b69f9e3eecf10a169f7186cb1520c14fc955115099bea2a50"
 ALPINE_MIRROR="https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}"
 
+# Cliente NetBird: no está en los repositorios de Alpine 3.21, así que se
+# incluye el binario oficial (Go estático, funciona en musl) con versión y
+# SHA-256 fijados. Su única dependencia en runtime es openresolv (paquete
+# Alpine), que se instala con sus rutas canónicas porque sus scripts se buscan
+# entre sí en /usr/lib/resolvconf.
+NETBIRD_VER="0.84.1"
+NETBIRD_SHA256="f15fa32026307d58e41f8a7905d5f5448f902b3cb9af912f807fcc90aba18ded"
+NETBIRD_URL="https://github.com/netbirdio/netbird/releases/download/v${NETBIRD_VER}/netbird_${NETBIRD_VER}_linux_amd64.tar.gz"
+NETBIRD_TARBALL="netbird_${NETBIRD_VER}_linux_amd64.tar.gz"
+
 CACHE_DIR="${BDR_ISO_CACHE_DIR:-${TMPDIR:-/tmp}/bdr-iso-cache}"
 mkdir -p "$CACHE_DIR"
 BASE_ISO="$CACHE_DIR/$ALPINE_ISO_NAME"
+NETBIRD_TGZ="$CACHE_DIR/$NETBIRD_TARBALL"
 
 verify_sha256() {
   local file="$1"
@@ -63,7 +76,7 @@ if [[ -f "$BASE_ISO" ]]; then
 fi
 
 if [[ ! -f "$BASE_ISO" ]]; then
-  echo "== descargando $ALPINE_ISO_NAME…"
+  echo "== descargando ${ALPINE_ISO_NAME}…"
   curl -fsSL "$ALPINE_ISO_URL" -o "$BASE_ISO.part"
   if ! verify_sha256 "$BASE_ISO.part" "$ALPINE_ISO_SHA256"; then
     rm -f "$BASE_ISO.part"
@@ -71,6 +84,23 @@ if [[ ! -f "$BASE_ISO" ]]; then
     exit 1
   fi
   mv "$BASE_ISO.part" "$BASE_ISO"
+fi
+
+if [[ -f "$NETBIRD_TGZ" ]]; then
+  if ! verify_sha256 "$NETBIRD_TGZ" "$NETBIRD_SHA256"; then
+    echo "caché de NetBird corrupta; volviendo a descargar…" >&2
+    rm -f "$NETBIRD_TGZ"
+  fi
+fi
+if [[ ! -f "$NETBIRD_TGZ" ]]; then
+  echo "== descargando NetBird v${NETBIRD_VER}…"
+  curl -fsSL "$NETBIRD_URL" -o "$NETBIRD_TGZ.part"
+  if ! verify_sha256 "$NETBIRD_TGZ.part" "$NETBIRD_SHA256"; then
+    rm -f "$NETBIRD_TGZ.part"
+    echo "error: SHA-256 de $NETBIRD_TARBALL no coincide con el valor fijado" >&2
+    exit 1
+  fi
+  mv "$NETBIRD_TGZ.part" "$NETBIRD_TGZ"
 fi
 
 # Leer el Volume ID exacto del PVD de la ISO base: bootx64.efi en efi.img hace
@@ -110,19 +140,24 @@ rm -f "$ISO_ROOT"/*.apkovl.tar.gz
 #    para no chocar con los ficheros gestionados por apk durante el arranque diskless.
 OVL="$WORK/ovl"
 APK_DL="$WORK/apks"
+# openresolv se desempaqueta aparte, con sus rutas canónicas, en el overlay.
+APK_DL_TREE="$WORK/apks_tree"
 mkdir -p "$OVL/opt/bdr/bin" "$OVL/opt/bdr/lib" "$OVL/usr/local/bin" \
          "$OVL/etc/local.d" "$OVL/etc/profile.d" \
          "$OVL/etc/runlevels/sysinit" "$OVL/etc/runlevels/boot" \
          "$OVL/etc/runlevels/default" "$OVL/etc/runlevels/shutdown" \
-         "$OVL/root" "$APK_DL"
+         "$OVL/root" "$APK_DL" "$APK_DL_TREE"
 
 echo "== resolviendo herramientas auxiliares Alpine ($ALPINE_BRANCH)…"
-python3 - "$ALPINE_MIRROR" "$APK_DL" <<'PY'
+python3 - "$ALPINE_MIRROR" "$APK_DL" "$APK_DL_TREE" <<'PY'
 import io, os, sys, tarfile, urllib.request
 
-mirror, out_dir = sys.argv[1], sys.argv[2]
+mirror, out_dir, tree_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 repos = ["main", "community"]
-wanted_roots = ["lsblk", "sgdisk", "gptfdisk", "efibootmgr", "ntfs-3g", "parted"]
+wanted_roots = ["lsblk", "sgdisk", "gptfdisk", "efibootmgr", "ntfs-3g", "parted", "openresolv"]
+# Paquetes que van al overlay tal cual (rutas canónicas) en vez de aislados
+# en /opt/bdr: openresolv hardcodea LIBEXECDIR=/usr/lib/resolvconf.
+tree_pkgs = {"openresolv"}
 skip_base = {
     "musl", "busybox", "busybox-binsh", "alpine-baselayout", "alpine-baselayout-data",
     "openrc", "apk-tools", "libc-utils", "scanelf", "ssl_client",
@@ -187,7 +222,7 @@ while queue:
 for rec in resolved:
     fname = f"{rec['name']}-{rec['ver']}.apk"
     url = f"{mirror}/{rec['repo']}/x86_64/{fname}"
-    dst = os.path.join(out_dir, fname)
+    dst = os.path.join(tree_dir if rec["name"] in tree_pkgs else out_dir, fname)
     with urllib.request.urlopen(url, timeout=60) as r, open(dst, "wb") as fh:
         fh.write(r.read())
     print(f"  + {fname}")
@@ -199,13 +234,16 @@ mkdir -p "$APK_UNPACK"
 # Un .apk v2 concatena varios miembros gzip independientes (.SIGN + .PKGINFO + data);
 # un `tar -xf -` estándar se detiene tras el bloque EOF del primer miembro (.SIGN).
 # Descomprimimos cada miembro gzip por separado con zlib.decompressobj.
-python3 - "$APK_DL" "$APK_UNPACK" <<'PY'
+# Cada argumento <dir-apks>=<dir-destino> desempaqueta los .apk del primer
+# directorio en el segundo: las herramientas auxiliares van a un directorio
+# intermedio (luego se reubican en /opt/bdr) y openresolv va directo al
+# overlay con sus rutas canónicas.
+python3 - "$APK_DL=$APK_UNPACK" "$APK_DL_TREE=$OVL" <<'PY'
 import glob, io, os, shutil, sys, tarfile, zlib
 
-apk_dir, unpack_dir = sys.argv[1], sys.argv[2]
 skip_meta = (".PKGINFO", ".SIGN", ".trigger", ".pre-", ".post-")
 
-for apk_path in sorted(glob.glob(os.path.join(apk_dir, "*.apk"))):
+def unpack_apk(apk_path, unpack_dir):
     data = open(apk_path, "rb").read()
     while data:
         dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -239,6 +277,11 @@ for apk_path in sorted(glob.glob(os.path.join(apk_dir, "*.apk"))):
                         with open(target, "wb") as out:
                             shutil.copyfileobj(src, out)
                         os.chmod(target, m.mode & 0o777)
+
+for pair in sys.argv[1:]:
+    apk_dir, unpack_dir = pair.split("=", 1)
+    for apk_path in sorted(glob.glob(os.path.join(apk_dir, "*.apk"))):
+        unpack_apk(apk_path, unpack_dir)
 PY
 
 # Reubicar ejecutables y librerías compartidas en /opt/bdr/{bin,lib} (preservando enlaces relativos).
@@ -288,6 +331,34 @@ PY
 cp "$AGENT_BIN" "$OVL/opt/bdr/bin/bdr-agent"
 chmod 0755 "$OVL/opt/bdr/bin/bdr-agent"
 ln -sf /opt/bdr/bin/bdr-agent "$OVL/usr/local/bin/bdr-agent"
+
+# Cliente NetBird: solo el binario (el tarball trae además licencias y
+# changelog; su licencia se referencia en THIRD_PARTY_NOTICES.md). Va
+# aislado como el resto de utilidades y se arranca bajo demanda desde el
+# asistente (`netbird service run`), nunca en el boot.
+echo "== incluyendo NetBird v${NETBIRD_VER}…"
+tar -xzf "$NETBIRD_TGZ" -C "$WORK" netbird
+cp "$WORK/netbird" "$OVL/opt/bdr/bin/netbird"
+chmod 0755 "$OVL/opt/bdr/bin/netbird"
+
+cat > "$OVL/opt/bdr/bin/bdr-netbird-log" <<'SH'
+#!/bin/sh
+# Salida reciente del daemon y del cliente NetBird (diagnóstico de la opción 4
+# del asistente cuando la unión a la malla falla).
+found=0
+for f in /var/log/netbird/daemon.log /var/log/netbird/client.log; do
+  if [ -f "$f" ]; then
+    found=1
+    echo "=== $f (últimas 80 líneas) ==="
+    tail -n 80 "$f"
+    echo
+  fi
+done
+if [ "$found" -eq 0 ]; then
+  echo "Sin logs de NetBird: el daemon aún no se ha arrancado (asistente, opción 4)."
+fi
+SH
+chmod 0755 "$OVL/opt/bdr/bin/bdr-netbird-log"
 
 cat > "$OVL/etc/profile.d/bdr.sh" <<'SH'
 export PATH="/opt/bdr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -352,6 +423,38 @@ exit 0
 SH
 chmod 0755 "$OVL/etc/local.d/10-bdr-net.start"
 
+# Reloj: la ISO no trae cliente de hora y el RTC puede venir sin poner (VM
+# nueva, pila agotada). S3 firma con la hora local y rechaza desfases >15 min.
+# Se sincroniza en segundo plano (no retrasa el arranque ni el banner) contra
+# bdr.ntp= o pool.ntp.org, reintentando mientras DHCP/resolv.conf arrancan.
+cat > "$OVL/etc/local.d/11-bdr-clock.start" <<'SH'
+#!/bin/sh
+srv=""
+for tok in $(cat /proc/cmdline 2>/dev/null); do
+  case "$tok" in
+    bdr.ntp=*) srv=${tok#bdr.ntp=} ;;
+    bdr.ntp_server=*) srv=${tok#bdr.ntp_server=} ;;
+    bdr.ntpserver=*) srv=${tok#bdr.ntpserver=} ;;
+  esac
+done
+if [ -z "$srv" ]; then srv=pool.ntp.org; fi
+if ! command -v ntpd >/dev/null 2>&1; then exit 0; fi
+(
+  i=0
+  while [ "$i" -lt 15 ]; do
+    if ntpd -n -q -p "$srv" >/dev/null 2>&1; then
+      echo "bdr-clock: reloj sincronizado con $srv" > /dev/ttyS0 2>/dev/null || true
+      exit 0
+    fi
+    i=$((i+1))
+    sleep 2
+  done
+  echo "bdr-clock: sin NTP alcanzable ($srv); usa la opcion 5 del asistente" > /dev/ttyS0 2>/dev/null || true
+) &
+exit 0
+SH
+chmod 0755 "$OVL/etc/local.d/11-bdr-clock.start"
+
 # Señal de verificación automática de arranque para tests en QEMU (puerto serie ttyS0).
 cat > "$OVL/etc/local.d/99-bdr-ready.start" <<'SH'
 #!/bin/sh
@@ -363,7 +466,15 @@ if [ -c /dev/ttyS0 ]; then
   sgd=$(sgdisk --version 2>&1 | head -n 1 || echo "ERR")
   efi=$(efibootmgr --version 2>&1 || echo "ERR")
   ntf=$(ntfs-3g --version 2>&1 | head -n 1 || echo "ERR")
-  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s\n" "$ver" "$lsb" "$sgd" "$efi" "$ntf" > /dev/ttyS0 2>/dev/null || true
+  # NetBird (opción 4 del asistente): binario, su dependencia openresolv y
+  # los módulos del kernel que necesita (túnel wireguard y firewall nftables
+  # por netlink; sin nf_tables `netbird up` falla al no haber iptables).
+  nbv=$(/opt/bdr/bin/netbird version 2>&1 || echo "ERR")
+  rsv=$(resolvconf --version 2>&1 | head -n 1 || echo "ERR")
+  if modprobe wireguard >/dev/null 2>&1; then wg=ok; else wg=ERR; fi
+  if modprobe nf_tables >/dev/null 2>&1; then nft=ok; else nft=ERR; fi
+  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s | netbird=%s | resolvconf=%s | wireguard=%s | nf_tables=%s\n" \
+    "$ver" "$lsb" "$sgd" "$efi" "$ntf" "$nbv" "$rsv" "$wg" "$nft" > /dev/ttyS0 2>/dev/null || true
 fi
 exit 0
 SH
@@ -386,6 +497,8 @@ Comandos principales:
   bdr-agent rescue       Abre el asistente guiado (con codigo BDR o modo Break-Glass)
   lsblk                  Lista los discos fisicos detectados
   ip addr                Muestra las tarjetas de red e IPs asignadas
+  netbird status         Estado de la malla NetBird (union por setup key: opcion 4 del asistente)
+  bdr-netbird-log        Salida del daemon NetBird para diagnostico
 
 Consolas disponibles:
   Alt+F1 (tty1)          Asistente interactivo BDR Rescue
@@ -480,6 +593,13 @@ Graba esta imagen en un pendrive USB (Balena Etcher, Ventoy, Rufus en modo DD o 
 o montala como unidad virtual en iDRAC / iLO / IPMI / Proxmox / VMware / VirtualBox.
 
 Al arrancar se iniciara automaticamente el asistente de restauracion bare-metal.
+
+Servidor solo alcanzable por NetBird: opcion 4 del asistente (setup key) o parametro
+de kernel bdr.netbird_key=<clave> para unirse a la malla antes de canjear el codigo.
+
+Reloj desviado (S3 rechaza con "difference between the request time"): opcion 5 del
+asistente, o parametro de kernel bdr.ntp=<servidor NTP>. La ISO intenta pool.ntp.org
+al arrancar y, antes de canjear el codigo, ajusta el reloj con la hora del servidor BDR.
 EOF
 
 mkdir -p "$(dirname "$OUT_ISO")"

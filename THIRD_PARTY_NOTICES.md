@@ -40,6 +40,23 @@ contiene los textos completos de las licencias aplicables.
   originales (GPL-2.0, GPL-3.0, LGPL-2.1, MIT y BSD) detalladas en los paquetes
   oficiales de Alpine Linux.
 
+### NetBird (cliente de malla WireGuard de la ISO)
+
+- Proyecto: <https://netbird.io> · <https://github.com/netbirdio/netbird>
+- Versión fijada en `scripts/build-rescue-iso.sh` (`NETBIRD_VER`, actualmente
+  0.84.1), con SHA-256 verificado antes de empaquetar.
+- Copyright 2021-2026 NetBird GmbH.
+- Licencia: **BSD-3-Clause**. Se redistribuye únicamente el binario estático
+  oficial dentro de `bdr-rescue-amd64.iso` para la opción 4 del asistente.
+
+### openresolv (dependencia de ejecución de NetBird en la ISO)
+
+- Proyecto: <https://roy.marples.name/projects/openresolv>
+- Versión de Alpine 3.21 (`openresolv` 3.13.2), instalada sin modificar en las
+  rutas canónicas (`/usr/sbin/resolvconf`, `/usr/lib/resolvconf/*`).
+- Copyright 2007-2026 Roy Marples.
+- Licencia: **ISC**.
+
 ---
 
 ## 2. Runtime de Go

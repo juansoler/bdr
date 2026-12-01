@@ -34,6 +34,8 @@ type Options struct {
 	ServerURL   string
 	Code        string
 	DiskMap     string // formato: 0=/dev/nvme0n1,1=/dev/sda
+	NetBirdKey  string // setup key de NetBird: une el live a la malla antes de canjear
+	NTPServer   string // servidor NTP (bdr.ntp=): sincroniza el reloj antes de operar
 	InsecureTLS bool
 	Yes         bool
 	NoVerify    bool
@@ -74,9 +76,53 @@ func Run(ctx context.Context, opts Options) error {
 	if !opts.Yes && kparams.AutoConfirm {
 		opts.Yes = true
 	}
+	if opts.NetBirdKey == "" {
+		opts.NetBirdKey = kparams.NetBirdKey
+	}
+	if opts.NTPServer == "" {
+		opts.NTPServer = kparams.NTPServer
+	}
 
 	reader := bufio.NewReader(opts.In)
 	printBanner(opts.Out)
+
+	// Reloj: S3 rechaza las peticiones con más de 15 min de desfase. Con
+	// bdr.ntp= se sincroniza aquí; sin él, si el RTC está sin poner se
+	// intenta el pool público, y en todo caso antes de canjear el código se
+	// sincroniza con la hora del propio servidor BDR (redes sin NTP).
+	if opts.NTPServer != "" {
+		if err := SyncClockFromNTP(ctx, opts.NTPServer, opts.Out); err != nil {
+			fmt.Fprintf(opts.Out, "  [!] NTP (%s): %v\n", opts.NTPServer, err)
+		}
+	} else if st := ClockNow(); st.Implausible {
+		if err := SyncClockFromNTP(ctx, ntpDefaultPool, opts.Out); err != nil {
+			fmt.Fprintf(opts.Out, "  [!] Reloj sin ajustar (%s) y sin NTP alcanzable: %v\n", st.Now.UTC().Format("2006-01-02 15:04:05"), err)
+		}
+	}
+
+	// Con setup key (opción 4 del menú o bdr.netbird_key= en la cmdline) el
+	// live se une a la malla ANTES de canjear: así bdr.server puede ser el
+	// nombre NetBird del servidor, que solo resuelve dentro de la malla.
+	if opts.NetBirdKey != "" {
+		st, nbErr := JoinNetBird(ctx, opts.NetBirdKey, opts.Out)
+		switch {
+		case nbErr != nil && opts.Yes:
+			return fmt.Errorf("unirse a NetBird: %w", nbErr)
+		case nbErr != nil:
+			fmt.Fprintf(opts.Out, "\n  [ERROR] unirse a NetBird: %v\n\n", nbErr)
+		default:
+			printNetBirdStatus(opts.Out, st)
+		}
+	}
+	if st, err := QueryNetBird(ctx); err == nil && st.Connected() {
+		// Tras unirse, el daemon de NetBird tarda unos segundos en refrescar
+		// el resolver: sin esperar, el primer intento falla por DNS en frío.
+		if host := hostOfURL(opts.ServerURL); host != "" {
+			if werr := waitResolvable(ctx, host, netbirdDNSWait); werr != nil && opts.Yes {
+				return werr
+			}
+		}
+	}
 
 	var rdata *rescueContextData
 	var err error
@@ -201,6 +247,10 @@ func printBanner(out io.Writer) {
 	fmt.Fprintln(out, "  ╚══════════════════════════════════════════════════════════════════╝")
 	fmt.Fprintf(out, "  Firmware actual : %s\n", fw)
 	fmt.Fprintf(out, "  Red detectada   : %s\n", netLine)
+	fmt.Fprintf(out, "  Hora (UTC)      : %s\n", clockSummary())
+	if NetBirdAvailable() {
+		fmt.Fprintf(out, "  NetBird         : %s\n", netbirdSummary())
+	}
 	fmt.Fprintln(out, "")
 }
 
@@ -210,7 +260,9 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 		fmt.Fprintln(out, "    [1] Con código de rescate del panel BDR (Recomendado)")
 		fmt.Fprintln(out, "    [2] Modo autónomo Break-Glass (Conectar directo a S3 / SMB / USB sin servidor)")
 		fmt.Fprintln(out, "    [3] Configurar interfaz de red (DHCP / IP estática)")
-		fmt.Fprintln(out, "    [4] Abrir consola de diagnóstico (shell root)")
+		fmt.Fprintln(out, "    [4] Conectar a NetBird con setup key (servidor solo alcanzable por la malla)")
+		fmt.Fprintln(out, "    [5] Sincronizar reloj (NTP · hora del servidor BDR · manual)")
+		fmt.Fprintln(out, "    [6] Abrir consola de diagnóstico (shell root)")
 		choice := strings.TrimSpace(promptLine(reader, out, "\n  Opción [1]: "))
 		if choice == "" {
 			choice = "1"
@@ -227,6 +279,14 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 			}
 			if !strings.Contains(srv, "://") {
 				srv = "https://" + srv
+			}
+			// Un nombre *.netbird.cloud solo resuelve dentro de la malla:
+			// avisar antes de quemar el intento (el canje no consume el
+			// código si no llega al servidor, pero es un viaje inútil).
+			if strings.HasSuffix(strings.ToLower(hostOfURL(srv)), ".netbird.cloud") {
+				if st, err := QueryNetBird(ctx); err != nil || !st.Connected() {
+					fmt.Fprintln(out, "  [!] Ese servidor se resuelve por NetBird: conéctate primero con la opción 4.")
+				}
 			}
 			code := opts.Code
 			if code == "" {
@@ -256,7 +316,15 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 			interactiveNetworkSetup(reader, out)
 			printBanner(out)
 
-		case "4", "q", "exit", "shell":
+		case "4":
+			interactiveNetBirdSetup(ctx, reader, out)
+			printBanner(out)
+
+		case "5":
+			interactiveClockSetup(ctx, reader, out, opts)
+			printBanner(out)
+
+		case "6", "q", "exit", "shell":
 			return nil, ErrDropToShell
 
 		default:
@@ -278,6 +346,13 @@ func redeemAssistedSession(
 		Code:     code,
 		Hostname: hostname,
 	})
+
+	// S3 firma las peticiones con la hora local y rechaza desfases > 15 min:
+	// antes de nada se ajusta el reloj con la Date del servidor (en redes sin
+	// NTP es la única fuente fiable, y el servidor tiene que ser alcanzable
+	// de todos modos). Un fallo aquí no bloquea: el canje dará su propio
+	// error si el servidor no responde.
+	_, _ = SyncClockFromHTTP(ctx, base, out)
 
 	doReq := func(skipVerify bool) (*http.Response, error) {
 		tr := &http.Transport{
@@ -487,6 +562,41 @@ func interactiveNetworkSetup(reader *bufio.Reader, out io.Writer) {
 		_ = exec.Command("ip", "route", "replace", "default", "via", gw).Run()
 	}
 	_ = os.WriteFile("/etc/resolv.conf", []byte("nameserver "+dns+"\n"), 0o644)
+}
+
+// interactiveNetBirdSetup une el entorno live a la malla NetBird con una
+// setup key (opción 4). La clave se teclea en consola y solo viaja al proceso
+// `netbird up` por su entorno.
+func interactiveNetBirdSetup(ctx context.Context, reader *bufio.Reader, out io.Writer) {
+	if !NetBirdAvailable() {
+		fmt.Fprintf(out, "  [!] %v.\n", errNetBirdUnavailable)
+		return
+	}
+	if st, err := QueryNetBird(ctx); err == nil && st.Connected() {
+		fmt.Fprintf(out, "  Ya conectado a NetBird: %s", st.IP)
+		if st.FQDN != "" {
+			fmt.Fprintf(out, " (%s)", st.FQDN)
+		}
+		fmt.Fprintln(out)
+		return
+	}
+	fmt.Fprintln(out, "\n  ── Conectar a NetBird (setup key) ──")
+	fmt.Fprintln(out, "    Crea la clave en app.netbird.io → Setup Keys (mejor de un solo uso y con caducidad corta).")
+	fmt.Fprintln(out, "    Si usas IP estática, configúrala antes (opción 3): NetBird gestiona el DNS del sistema.")
+	key := strings.TrimSpace(promptLine(reader, out, "  Setup key de NetBird: "))
+	if key == "" {
+		fmt.Fprintln(out, "  [!] Sin setup key no se puede unir a la malla.")
+		return
+	}
+	st, err := JoinNetBird(ctx, key, out)
+	if err != nil {
+		fmt.Fprintf(out, "\n  [ERROR] %v\n", err)
+		if strings.Contains(err.Error(), netbirdLog) {
+			fmt.Fprintln(out, "         Consola (opción 6): bdr-netbird-log para ver la salida del daemon.")
+		}
+		return
+	}
+	printNetBirdStatus(out, st)
 }
 
 func printManifestSummary(out io.Writer, r *rescueContextData) {

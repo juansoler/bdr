@@ -79,13 +79,17 @@ func ActiveNetworkSummary() []string {
 }
 
 // KernelCmdlineParams recoge parámetros opcionales inyectados por arranque PXE/VM
-// (bdr.server=..., bdr.code=..., bdr.disk_map=..., bdr.insecure=1).
+// (bdr.server=..., bdr.code=..., bdr.disk_map=..., bdr.insecure=1,
+// bdr.netbird_key=... para unirse a la malla NetBird antes de canjear,
+// bdr.ntp=... para sincronizar el reloj de un entorno aislado).
 type KernelCmdlineParams struct {
 	ServerURL   string
 	Code        string
 	DiskMap     string
 	InsecureTLS bool
 	AutoConfirm bool
+	NetBirdKey  string
+	NTPServer   string
 }
 
 // ReadKernelCmdline lee /proc/cmdline en Linux (ignora errores en otros SO).
@@ -120,6 +124,10 @@ func ParseKernelCmdline(line string) KernelCmdlineParams {
 			p.InsecureTLS = v == "1" || strings.EqualFold(v, "true")
 		case "bdr.yes":
 			p.AutoConfirm = v == "1" || strings.EqualFold(v, "true")
+		case "bdr.netbird_key", "bdr.netbird_setup_key":
+			p.NetBirdKey = v
+		case "bdr.ntp", "bdr.ntp_server", "bdr.ntpserver":
+			p.NTPServer = v
 		}
 	}
 	return p

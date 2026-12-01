@@ -429,7 +429,7 @@ func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials
 	prefix := uploadPrefix(creds, ns, machine, date)
 	existing, err := listKeys(ctx, mc, creds.Bucket, prefix)
 	if err != nil {
-		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino: " + err.Error()}
+		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino: " + s3ErrDetail(err)}
 	}
 	return &s3UploadDest{
 		mc: mc, bucket: creds.Bucket, rootPrefix: strings.Trim(creds.Prefix, "/"), prefix: prefix,
@@ -703,21 +703,35 @@ func s3KeyName(key string) string {
 
 // s3ErrDetail describe un error de S3 con el código HTTP, mensaje y
 // RequestID/HostID del backend, para diagnosticar fallos de implementaciones
-// compatibles que devuelven mensajes vacíos.
+// compatibles que devuelven mensajes vacíos. Si el rechazo es por desfase de
+// reloj (RequestTimeTooSkewed) añade qué hacer: es el fallo típico al
+// restaurar desde una ISO de rescate, que arranca sin cliente de hora.
 func s3ErrDetail(err error) string {
 	if err == nil {
 		return ""
 	}
 	var resp minio.ErrorResponse
 	if !errors.As(err, &resp) {
-		return err.Error()
+		return withClockHint(err.Error())
 	}
+	base := ""
 	if resp.Message == "" {
-		return fmt.Sprintf("HTTP %d, código %s, mensaje vacío, request %q, host %q",
+		base = fmt.Sprintf("HTTP %d, código %s, mensaje vacío, request %q, host %q",
 			resp.StatusCode, resp.Code, resp.RequestID, resp.HostID)
+	} else {
+		base = fmt.Sprintf("%v (HTTP %d, código %s, mensaje %q, request %q, host %q)",
+			err, resp.StatusCode, resp.Code, resp.Message, resp.RequestID, resp.HostID)
 	}
-	return fmt.Sprintf("%v (HTTP %d, código %s, mensaje %q, request %q, host %q)",
-		err, resp.StatusCode, resp.Code, resp.Message, resp.RequestID, resp.HostID)
+	if resp.Code == "RequestTimeTooSkewed" || strings.Contains(strings.ToLower(resp.Message), "difference between the request time") {
+		return withClockHint(base)
+	}
+	return base
+}
+
+// withClockHint añade la explicación accionable del desfase de reloj.
+func withClockHint(msg string) string {
+	return msg + "\n  El reloj del equipo difiere más de 15 min del servidor S3 (la firma usa la hora local)." +
+		"\n  Sincronízalo en el asistente (opción 5) o con: ntpd -n -q -p pool.ntp.org"
 }
 
 // putSegment sube un segmento si no existe ya (reanudación incremental).
@@ -763,7 +777,7 @@ func (u *s3UploadDest) listManifestKeys(ctx context.Context) ([]string, error) {
 	}
 	keys, err := listKeys(ctx, u.mc, u.bucket, pfx)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(withClockHint(err.Error()))
 	}
 	return filterManifestKeys(keys), nil
 }

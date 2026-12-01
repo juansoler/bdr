@@ -1,7 +1,7 @@
 # ISO de rescate
 
 **Documento:** 12-iso-rescate  
-**Versión:** 1.1 (Implementado en 0.18.0)  
+**Versión:** 1.2 (NetBird y reloj en 0.19.0)  
 **Requisitos:** RF-18, RF-23  
 **Función:** restauración bare-metal en streaming, modo asistido con código de un solo uso y break-glass sin control plane.
 
@@ -66,7 +66,7 @@ No incluye secretos ni claves maestras. La clave se introduce en tiempo de ejecu
 
 ## 4. Inyección de configuración
 
-- **Kernel cmdline:** `bdr.server=...`, `bdr.restore_token=...`, `bdr.snapshot=...`, `bdr.mode=assisted|breakglass`.
+- **Kernel cmdline:** `bdr.server=...`, `bdr.restore_token=...`, `bdr.snapshot=...`, `bdr.mode=assisted|breakglass`, `bdr.netbird_key=...`, `bdr.ntp=...`.
 - **Cloud-init/NoCloud:** `user-data` y `meta-data` en un volumen etiquetado `CIDATA`.
 - **Archivo local:** `/etc/bdr/restore.yaml` en un USB.
 - La configuración nunca incluye la clave maestra en claro en el medio; se introduce por consola o se reconstruye con shares.
@@ -112,6 +112,35 @@ Este flujo es más lento que `import-from` y requiere intervención, pero no dep
 - Verificación de huella TLS del repositorio.
 - En modo de prueba, red aislada.
 - Sin exposición a Internet.
+
+### 7.1 Servidor alcanzable solo por NetBird
+
+Cuando el panel está en una malla NetBird y la ubicación de rescate no tiene
+ruta hacia él:
+
+- **Opción 4 del asistente**: pide una *setup key* (`app.netbird.io` → Setup
+  Keys), arranca el cliente incluido en la ISO y une el entorno live a la
+  malla antes de canjear el código. La clave solo se pasa al proceso por
+  `NB_SETUP_KEY` y no se escribe en disco.
+- Alternativas para automatizar: `bdr.netbird_key=<clave>` en la cmdline del
+  kernel o `bdr-agent rescue --netbird-key <clave>`.
+- Usa una clave **de un solo uso y caducidad corta**; revócala tras el rescate.
+- El live toma un hostname único (`bdr-rescue-<4 hex>`) para no sustituir el
+  peer del equipo original, y tras conectar espera a que el nombre del
+  servidor resuelva por la malla antes de canjear.
+- Diagnóstico: opción 6 (consola root) y `bdr-netbird-log` (salida del daemon).
+
+### 7.2 Reloj y firma S3
+
+S3/MinIO firma cada petición con la hora local y rechaza desfases de más de
+15 minutos (`The difference between the request time and the server's time is
+too large`). El live sincroniza el reloj en tres momentos:
+
+1. Al arrancar, en segundo plano, contra `bdr.ntp=<servidor>` o `pool.ntp.org`.
+2. Antes de canjear el código, con la cabecera `Date` del servidor BDR
+   (funciona en redes aisladas sin NTP).
+3. A mano con la opción **5 «Sincronizar reloj»** (NTP, servidor BDR o fecha
+   UTC tecleada).
 
 ---
 

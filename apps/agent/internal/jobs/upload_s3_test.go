@@ -71,6 +71,27 @@ func TestPutOptsSinMultipart(t *testing.T) {
 	}
 }
 
+// El rechazo por desfase de reloj (habitual al restaurar desde la ISO, que
+// arranca sin cliente de hora) debe explicar cómo corregirlo, tanto en el
+// listado inicial como en las subidas.
+func TestS3ErrDetailAvisaDesfaseReloj(t *testing.T) {
+	skew := minio.ErrorResponse{
+		Code:       "RequestTimeTooSkewed",
+		Message:    "The difference between the request time and the server's time is too large.",
+		StatusCode: http.StatusForbidden,
+	}
+	for _, err := range []error{skew, fmt.Errorf("listar: %w", skew)} {
+		msg := s3ErrDetail(err)
+		if !strings.Contains(msg, "opción 5") || !strings.Contains(msg, "ntpd") {
+			t.Fatalf("el aviso de reloj falta en %q", msg)
+		}
+	}
+	otro := minio.ErrorResponse{Code: "AccessDenied", Message: "Access Denied", StatusCode: http.StatusForbidden}
+	if msg := s3ErrDetail(otro); strings.Contains(msg, "opción 5") {
+		t.Fatalf("un error ajeno no debe llevar el aviso de reloj: %q", msg)
+	}
+}
+
 func TestS3KeyName(t *testing.T) {
 	if got := s3KeyName("backup/nodo/ct/fecha/lxc/ct104-seg0021-abc"); got != "ct104-seg0021-abc" {
 		t.Fatalf("s3KeyName = %q", got)

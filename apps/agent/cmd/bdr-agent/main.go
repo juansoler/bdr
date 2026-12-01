@@ -73,7 +73,8 @@ Uso:
   bdr-agent renew-cert [--data-dir DIR]
   bdr-agent status [--data-dir DIR]
   bdr-agent rescue [--server URL --code BDR-XXXX-XXXX-XXXX] [--disk-map 0=/dev/nvme0n1]
-                   [--insecure-tls] [--yes] [--no-verify]
+                   [--insecure-tls] [--yes] [--no-verify] [--netbird-key SETUP_KEY]
+                   [--ntp-server SERVIDOR_NTP]
   bdr-agent image-fetch --endpoint E --bucket B --access-key A --secret-key S
                        [--prefix P] [--no-tls] --manifest KEY --dir DIR
   bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--disk N] [--yes] [--no-verify]
@@ -344,6 +345,8 @@ func cmdRescue(args []string) {
 	insecureTLS := fs.Bool("insecure-tls", false, "omitir verificación de CA TLS en redes aisladas")
 	yes := fs.Bool("yes", false, "confirmar restauración destructiva sin preguntar (requiere --disk-map)")
 	noVerify := fs.Bool("no-verify", false, "omitir relectura física SHA-256 tras escribir")
+	netbirdKey := fs.String("netbird-key", "", "setup key de NetBird: une el entorno live a la malla antes de canjear (ISO de rescate)")
+	ntpServer := fs.String("ntp-server", "", "servidor NTP para ajustar el reloj antes de operar (ISO de rescate en red aislada)")
 	_ = fs.Parse(args)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -353,6 +356,8 @@ func cmdRescue(args []string) {
 		ServerURL:   *server,
 		Code:        *code,
 		DiskMap:     *diskMap,
+		NetBirdKey:  *netbirdKey,
+		NTPServer:   *ntpServer,
 		InsecureTLS: *insecureTLS,
 		Yes:         *yes,
 		NoVerify:    *noVerify,

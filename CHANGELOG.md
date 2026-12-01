@@ -2,6 +2,46 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.19.0] — 2026-12-01
+
+### Añadido
+
+- **La ISO de rescate puede restaurar servidores alcanzables solo por NetBird**
+  (panel en la malla, sin ruta desde la LAN de rescate):
+  - **Opción 4 del asistente**: pide una *setup key* y une el entorno live a la
+    malla antes de canjear el código. También se acepta
+    `bdr.netbird_key=<clave>` en la línea de comandos del kernel y el flag
+    `bdr-agent rescue --netbird-key`.
+  - Se incluye el **binario oficial de NetBird v0.84.1** (BSD-3-Clause, SHA-256
+    fijado y verificado en el build) con su única dependencia de ejecución,
+    `openresolv` 3.13.2, en las rutas canónicas. El firewall usa nftables por
+    netlink: no hacen falta `iptables`/`nft` en la ISO.
+  - El daemon se arranca **bajo demanda** (`netbird service run`, sesión
+    propia, salida en `/var/log/netbird/daemon.log`, visible con
+    `bdr-netbird-log` desde la consola de diagnóstico) y la clave solo viaja
+    al proceso por `NB_SETUP_KEY`.
+  - Tras conectar se espera a que el nombre del servidor resuelva por la malla
+    (NetBird gestiona `resolv.conf`); el hostname del live es único
+    (`bdr-rescue-<4 hex>`) para no pisar el peer del equipo original.
+  - El arranque BIOS/UEFI comprueba en el puerto serie el binario, openresolv y
+    los módulos `wireguard`/`nf_tables` (`netbird=`, `resolvconf=`,
+    `wireguard=`, `nf_tables=`).
+
+### Corregido
+
+- **La ISO de rescate fallaba al listar el destino con «The difference between
+  the request time and the server's time is too large»**: S3/MinIO firma cada
+  petición con la hora local y rechaza desfases de más de 15 minutos, y el
+  entorno live arrancaba sin sincronizar el reloj (RTC de la VM o del equipo
+  desviado). Ahora:
+  - al arrancar, la ISO sincroniza en segundo plano contra `bdr.ntp=<servidor>`
+    o `pool.ntp.org` (sin retrasar el banner);
+  - antes de canjear el código, el asistente ajusta el reloj con la cabecera
+    `Date` del propio servidor BDR (funciona en redes aisladas sin NTP);
+  - nueva opción **5 «Sincronizar reloj»** (NTP, hora del servidor BDR o fecha
+    manual); la consola de diagnóstico pasa a la opción 6;
+  - el error de S3 por desfase añade el diagnóstico y el comando para corregirlo.
+
 ## [0.18.2] — 2026-12-01
 
 ### Corregido
