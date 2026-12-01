@@ -156,4 +156,36 @@ func TestDiscoverAndRestoreBareMetalMultiDisk(t *testing.T) {
 	if err != nil || !bytes.Equal(got1, disk1Data) {
 		t.Fatalf("contenido de disco 1 no coincide (len=%d want=%d err=%v)", len(got1), len(disk1Data), err)
 	}
+
+	// 4. El operador omite la verificación (ESC): no es un error, el disco
+	// queda escrito y se registra qué discos no se verificaron.
+	dst0b := filepath.Join(outDir, "disk0-skip.raw")
+	dst1b := filepath.Join(outDir, "disk1-skip.raw")
+	skipped := map[int]bool{}
+	var avisos []string
+	err = RestoreBareMetal(ctx, BareMetalRestoreOptions{
+		Credentials: creds,
+		Manifest:    found[0].Manifest,
+		Targets: []BareMetalDiskTarget{
+			{DiskIndex: 0, TargetPath: dst0b},
+			{DiskIndex: 1, TargetPath: dst1b},
+		},
+		Verify:        true,
+		SkipVerify:    func() bool { return true },
+		VerifySkipped: func(idx int) { skipped[idx] = true },
+		Warn:          func(msg string) { avisos = append(avisos, msg) },
+	})
+	if err != nil {
+		t.Fatalf("RestoreBareMetal con verificación omitida: %v", err)
+	}
+	if !skipped[0] || !skipped[1] {
+		t.Fatalf("debían omitirse ambos discos, got %+v", skipped)
+	}
+	if len(avisos) != 2 || !strings.Contains(avisos[0], "omitida") {
+		t.Fatalf("avisos de omisión inesperados: %+v", avisos)
+	}
+	got0b, err := os.ReadFile(dst0b)
+	if err != nil || !bytes.Equal(got0b, wantDisk0) {
+		t.Fatalf("disco 0 omitiendo verificación no coincide: len=%d err=%v", len(got0b), err)
+	}
 }

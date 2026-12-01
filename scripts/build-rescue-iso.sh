@@ -600,6 +600,9 @@ de kernel bdr.netbird_key=<clave> para unirse a la malla antes de canjear el cod
 Reloj desviado (S3 rechaza con "difference between the request time"): opcion 5 del
 asistente, o parametro de kernel bdr.ntp=<servidor NTP>. La ISO intenta pool.ntp.org
 al arrancar y, antes de canjear el codigo, ajusta el reloj con la hora del servidor BDR.
+
+Verificacion SHA-256 tras escribir: pulsa ESC durante el proceso para omitirla. El
+resumen final indica si el disco se verifico o si la verificacion se omitio.
 EOF
 
 mkdir -p "$(dirname "$OUT_ISO")"

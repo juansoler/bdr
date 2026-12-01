@@ -2,6 +2,22 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.19.2] — 2026-12-01
+
+### Añadido
+
+- **Omitir la verificación SHA-256 de la restauración con ESC**: en la ISO de
+  rescate, tras confirmar `RESTAURAR` el asistente deja el terminal en modo no
+  canónico y vigila la tecla ESC. Al pulsarla —durante la escritura o la propia
+  verificación— se cancela la relectura física del disco en curso, la
+  restauración continúa con la poda y la reparación de arranque, y el resumen
+  final indica **«verificación SHA-256 omitida por el operador»** en lugar de
+  «completada y verificada». El aviso aparece en cuanto se detecta la tecla.
+  - La cancelación se atiende cada 100 ms y también dentro de cada bloque de
+    4 MiB de la relectura, así que no hay que esperar a terminar un segmento.
+  - Sigue disponible `--no-verify` para flujos desatendidos (sin TUI).
+  - Se restaura el modo del terminal antes de cualquier prompt posterior.
+
 ## [0.19.1] — 2026-12-01
 
 ### Añadido

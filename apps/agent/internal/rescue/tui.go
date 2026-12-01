@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs"
@@ -161,17 +162,37 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	fmt.Fprintln(opts.Out)
+	if !opts.NoVerify {
+		fmt.Fprintln(opts.Out, "  [i] Verificación SHA-256 física activada: pulsa ESC para omitirla (durante la escritura o la verificación).")
+	}
 	start := time.Now()
 	lastPrint := time.Time{}
 	lastPhase := ""
+
+	// ESC durante la restauración omite la verificación SHA-256 (también si se
+	// pulsa durante la escritura, antes de que empiece). El vigilante pone el
+	// terminal en modo no canónico; se restaura antes de cualquier prompt.
+	skipWatcher, stopSkipWatcher := startSkipKeyWatcher(opts.In)
+	defer stopSkipWatcher()
+	var verifySkipped atomic.Bool
+	skipAnnounced := false
 
 	restoreErr := jobs.RestoreBareMetal(ctx, jobs.BareMetalRestoreOptions{
 		Credentials: &rdata.Credentials,
 		Manifest:    rdata.Manifest,
 		Targets:     targets,
 		Verify:      !opts.NoVerify,
-		FixBoot:     runtime.GOOS == "linux",
+		SkipVerify:  skipWatcher.Requested,
+		VerifySkipped: func(int) {
+			verifySkipped.Store(true)
+		},
+		FixBoot: runtime.GOOS == "linux",
 		Progress: func(p jobs.BareMetalProgress) {
+			if !opts.NoVerify && !skipAnnounced && skipWatcher.Requested() {
+				skipAnnounced = true
+				fmt.Fprintln(opts.Out)
+				fmt.Fprintln(opts.Out, "  [!] ESC: se omitirá la verificación SHA-256.")
+			}
 			now := time.Now()
 			if p.Phase != lastPhase {
 				if lastPhase != "" {
@@ -189,6 +210,7 @@ func Run(ctx context.Context, opts Options) error {
 			fmt.Fprintf(opts.Out, "\n  [!] %s\n", msg)
 		},
 	})
+	stopSkipWatcher()
 	fmt.Fprintln(opts.Out)
 
 	var diskPaths []string
@@ -217,7 +239,16 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	fmt.Fprintln(opts.Out, "  ════════════════════════════════════════════════════════════════════")
-	fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA Y VERIFICADA EN %s\n", time.Since(start).Round(time.Second))
+	switch {
+	case opts.NoVerify:
+		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA EN %s (verificación SHA-256 desactivada con --no-verify)\n", time.Since(start).Round(time.Second))
+		fmt.Fprintln(opts.Out, "    El disco se escribió y sincronizó, pero no se releyó para comprobar el SHA-256.")
+	case verifySkipped.Load():
+		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA EN %s (verificación SHA-256 omitida por el operador)\n", time.Since(start).Round(time.Second))
+		fmt.Fprintln(opts.Out, "    El disco se escribió y sincronizó, pero no se releyó para comprobar el SHA-256.")
+	default:
+		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA Y VERIFICADA EN %s\n", time.Since(start).Round(time.Second))
+	}
 	fmt.Fprintln(opts.Out, "    Retira el pendrive USB o desmonta la ISO virtual antes de arrancar.")
 	fmt.Fprintln(opts.Out, "  ════════════════════════════════════════════════════════════════════")
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -103,9 +104,16 @@ type BareMetalRestoreOptions struct {
 	Manifest    pkgimg.Manifest
 	Targets     []BareMetalDiskTarget
 	Verify      bool // verificar SHA-256 físico releyendo sin caché (recomendado: true)
-	FixBoot     bool // ajustar GPT secundaria y entrada UEFI en Linux (recomendado en hardware real)
-	Progress    func(BareMetalProgress)
-	Warn        func(string)
+	// SkipVerify se consulta mientras se verifica cada disco: si devuelve
+	// true, la verificación de ese disco se cancela y la restauración sigue
+	// (el operador pulsó ESC en el asistente). Nil = no se puede omitir.
+	SkipVerify func() bool
+	// VerifySkipped, si no es nil, se invoca al omitir la verificación de un
+	// disco, para reflejarlo en el resultado final.
+	VerifySkipped func(diskIndex int)
+	FixBoot       bool // ajustar GPT secundaria y entrada UEFI en Linux (recomendado en hardware real)
+	Progress      func(BareMetalProgress)
+	Warn          func(string)
 }
 
 // RestoreBareMetal descarga los segmentos directamente desde el destino y los
@@ -262,17 +270,13 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 				BytesDone:  0,
 				BytesTotal: totalBytes,
 			})
-			err := image.VerifyTargetDisk(ctx, target.TargetPath, opts.Manifest, target.DiskIndex, 0, func(done, total int64) {
-				emit(BareMetalProgress{
-					Phase:      "verifying",
-					DiskIndex:  target.DiskIndex,
-					TargetPath: target.TargetPath,
-					BytesDone:  done,
-					BytesTotal: total,
-				})
-			})
-			if err != nil {
-				return err
+			skipped, verr := verifyTargetDiskSkippable(ctx, target, totalBytes, opts)
+			if skipped {
+				if opts.VerifySkipped != nil {
+					opts.VerifySkipped(target.DiskIndex)
+				}
+			} else if verr != nil {
+				return verr
 			}
 		}
 
@@ -293,6 +297,74 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 		}
 	}
 	return nil
+}
+
+// verifyTargetDiskSkippable ejecuta la verificación física SHA-256 de un disco
+// permitiendo que el operador la omita (ESC en el asistente). Consulta
+// SkipVerify antes de empezar y cada 100 ms durante el proceso: si el
+// operador pide omitirla, cancela solo la verificación (no la restauración) y
+// devuelve skipped=true. Un fallo real de verificación sigue siendo error.
+func verifyTargetDiskSkippable(
+	ctx context.Context,
+	target BareMetalDiskTarget,
+	totalBytes int64,
+	opts BareMetalRestoreOptions,
+) (skipped bool, err error) {
+	emit := func(done, total int64) {
+		if opts.Progress != nil {
+			opts.Progress(BareMetalProgress{
+				Phase:      "verifying",
+				DiskIndex:  target.DiskIndex,
+				TargetPath: target.TargetPath,
+				BytesDone:  done,
+				BytesTotal: total,
+			})
+		}
+	}
+
+	if opts.SkipVerify != nil && opts.SkipVerify() {
+		if opts.Warn != nil {
+			opts.Warn(fmt.Sprintf("verificación SHA-256 omitida por el operador en %s", target.TargetPath))
+		}
+		return true, nil
+	}
+
+	vctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	if opts.SkipVerify != nil {
+		go func() {
+			t := time.NewTicker(100 * time.Millisecond)
+			defer t.Stop()
+			for {
+				select {
+				case <-stopWatch:
+					return
+				case <-vctx.Done():
+					return
+				case <-t.C:
+					if opts.SkipVerify() {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	verr := image.VerifyTargetDisk(vctx, target.TargetPath, opts.Manifest, target.DiskIndex, 0, emit)
+	if verr == nil {
+		return false, nil
+	}
+	// Cancelada por ESC (el contexto padre sigue vivo): omitida, no error.
+	if errors.Is(verr, context.Canceled) && ctx.Err() == nil {
+		if opts.Warn != nil {
+			opts.Warn(fmt.Sprintf("verificación SHA-256 omitida por el operador en %s", target.TargetPath))
+		}
+		return true, nil
+	}
+	return false, verr
 }
 
 // postRestoreLinuxBootFix reubica la cabecera GPT secundaria al final del

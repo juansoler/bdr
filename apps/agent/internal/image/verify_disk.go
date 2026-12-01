@@ -84,6 +84,12 @@ func VerifyTargetDisk(
 		segHasher := sha256.New()
 		var off int64
 		for off < readLen {
+			// La verificación de un disco grande puede durar horas: se
+			// atiende la cancelación (ESC del asistente o Ctrl+C) en cada
+			// bloque de 4 MiB, no solo al cambiar de segmento.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			want := readLen - off
 			if want > int64(len(buf)) {
 				want = int64(len(buf))

@@ -149,6 +149,9 @@ too large`). El live sincroniza el reloj en tres momentos:
 - Comprobar el hash de la ISO publicada.
 - Verificar que el entorno arranca en BIOS y UEFI.
 - Probar restauración de un disco pequeño y de uno grande.
+- La ISO relee el disco y comprueba el SHA-256 de cada segmento y del disco
+  completo; **ESC** durante la restauración omite esa relectura (el resumen
+  final lo indica) para no esperar en discos muy grandes.
 - Probar break-glass con el servidor apagado.
 - Medir tiempo de restauración y documentarlo.
 

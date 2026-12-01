@@ -96,7 +96,10 @@ Si el servidor `bdr-control` tampoco estuviera disponible ante un desastre total
   cero localmente sin transferir datos.
 - **Verificación física bit a bit (`VerifyTargetDisk`)**: descarta la caché de
   páginas del kernel, relee físicamente los sectores escritos y comprueba el
-  `SHA-256` de cada segmento y el `Disk.SHA256` lineal completo.
+  `SHA-256` de cada segmento y el `Disk.SHA256` lineal completo. Si no quieres
+  esperar la relectura (discos muy grandes), **pulsa ESC** durante la
+  restauración: se omite la verificación, el proceso continúa y el resumen
+  final lo indica. En modo desatendido equivale a `--no-verify`.
 - **Poda segura y reparación de arranque**: limpia el interior de las carpetas
   excluidas (`PruneExcludedPaths`), reubica la cabecera GPT secundaria al final
   del disco si el nuevo disco es de mayor tamaño (`sgdisk -e`) y verifica la
