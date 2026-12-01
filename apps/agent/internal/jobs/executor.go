@@ -644,7 +644,7 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 		}
 		if verify {
 			if rv, ok := e.Runner.(RestoreVerifier); ok {
-				e.progress(opts, Progress{Percent: ((i*100)+75)/len(items), Message: "verificando SHA-256 bit a bit en " + dest})
+				e.progress(opts, Progress{Percent: ((i * 100) + 75) / len(items), Message: "verificando SHA-256 bit a bit en " + dest})
 				e.log(opts, "info", "verificando integridad bit a bit en "+dest)
 				var itemsArg []string
 				if item != "" {

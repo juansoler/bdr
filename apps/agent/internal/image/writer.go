@@ -29,6 +29,7 @@ type WriteOptions struct {
 	Target      string // dispositivo o fichero destino
 	Verify      bool   // verifica SHA-256 de cada segmento (por defecto true)
 	Progress    func(segment, total int, bytesDone int64)
+	Warn        func(msg string)
 }
 
 // WriteImage escribe la imagen completa en el destino, en orden de offset,
@@ -131,17 +132,25 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 	if err := dst.Sync(); err != nil {
 		return manifest, err
 	}
-	if opts.Verify {
-		seenDisks := map[int]bool{}
-		for _, s := range streams {
-			if seenDisks[s.Disk] {
-				continue
-			}
+	seenDisks := map[int]bool{}
+	var diskOrder []int
+	for _, s := range streams {
+		if !seenDisks[s.Disk] {
 			seenDisks[s.Disk] = true
-			if err := VerifyTargetDisk(context.Background(), opts.Target, manifest, s.Disk, 0, nil); err != nil {
+			diskOrder = append(diskOrder, s.Disk)
+		}
+	}
+	if opts.Verify {
+		for _, diskIdx := range diskOrder {
+			if err := VerifyTargetDisk(context.Background(), opts.Target, manifest, diskIdx, 0, nil); err != nil {
 				return manifest, err
 			}
 		}
+	}
+	// Tras verificar el SHA-256 exacto del disco escrito, limpia el contenido
+	// de las carpetas excluidas en cada partición conservando la carpeta raíz.
+	for _, diskIdx := range diskOrder {
+		PruneExcludedPaths(context.Background(), opts.Target, manifest, diskIdx, opts.Warn)
 	}
 	return manifest, nil
 }

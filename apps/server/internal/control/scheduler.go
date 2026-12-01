@@ -278,6 +278,7 @@ func (s *Server) launchScheduled(ctx context.Context, planID, agentID string, no
 			payload, _ = json.Marshal(contracts.ImageJobPayload{
 				PlanID: p.ID, PlanName: p.Name,
 				Disks:           p.Disks,
+				Excludes:        p.Excludes,
 				StorageTargetID: p.StorageTargetID,
 				RetentionDays:   retentionDays,
 			})

@@ -64,15 +64,16 @@ type Host struct {
 
 // Partition describe una partición del disco.
 type Partition struct {
-	Index       int        `json:"index"`
-	Offset      int64      `json:"offset"`
-	Size        int64      `json:"size"`
-	Role        VolumeRole `json:"role"`
-	FSLabel     string     `json:"fs_label,omitempty"`
-	FSUUID      string     `json:"fs_uuid,omitempty"`
-	Filesystem  string     `json:"filesystem,omitempty"`
-	MountPoint  string     `json:"mount_point,omitempty"`
-	Unallocated bool       `json:"unallocated,omitempty"` // espacio libre entre particiones
+	Index         int        `json:"index"`
+	Offset        int64      `json:"offset"`
+	Size          int64      `json:"size"`
+	Role          VolumeRole `json:"role"`
+	FSLabel       string     `json:"fs_label,omitempty"`
+	FSUUID        string     `json:"fs_uuid,omitempty"`
+	Filesystem    string     `json:"filesystem,omitempty"`
+	MountPoint    string     `json:"mount_point,omitempty"`
+	Unallocated   bool       `json:"unallocated,omitempty"`    // espacio libre entre particiones
+	ExcludedPaths []string   `json:"excluded_paths,omitempty"` // rutas relativas a la partición ("/DATA") cuyos datos fueron excluidos
 }
 
 // Disk describe un disco completo con su tabla de particiones.
@@ -174,6 +175,7 @@ type Manifest struct {
 	Security                 Security     `json:"security"`
 	Disks                    []Disk       `json:"disks"`
 	Streams                  []Stream     `json:"streams"`
+	Excludes                 []string     `json:"excludes,omitempty"`
 	UnallocatedBytesCaptured bool         `json:"unallocated_bytes_captured"`
 	RestoreHints             RestoreHints `json:"restore_hints"`
 	Tooling                  Tooling      `json:"tooling"`

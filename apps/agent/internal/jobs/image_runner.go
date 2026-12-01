@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -76,6 +75,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 	defer cancel()
 
 	start := time.Now()
+	CleanupOrphanVSSShadows(r.DataDir, r.Log)
 	disks, err := r.enumerateDisks()
 	if err != nil {
 		return nil, &CodeError{Code: "E_IMAGE_ENUM", Message: err.Error()}
@@ -97,6 +97,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		Consistency:              "crash_consistent",
 		CapturedAt:               start.UTC().Format(time.RFC3339),
 		Security:                 pkgimg.Security{BootMode: "uefi"},
+		Excludes:                 append([]string(nil), payload.Excludes...),
 		UnallocatedBytesCaptured: true,
 		Tooling:                  pkgimg.Tooling{AgentVersion: version.Version},
 		RestoreHints:             pkgimg.RestoreHints{ExpectedFirmware: "uefi", SystemDisk: disks[0].Index},
@@ -110,20 +111,29 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		}
 		progress(pct, msg, done)
 	}
-	for i, d := range disks {
+	for i := range disks {
 		if err := ctx.Err(); err != nil {
 			return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
 		}
-		progress((i*90)/len(disks), fmt.Sprintf("capturando disco %d (%s) de %d", d.Index, d.DevicePath, len(disks)), result.BytesTotal)
+		basePct := (i * 90) / len(disks)
+		progress(basePct, fmt.Sprintf("capturando disco %d (%s) de %d", disks[i].Index, disks[i].DevicePath, len(disks)), result.BytesTotal)
 
-		src, err := os.Open(d.DevicePath)
-		if err != nil {
-			return nil, &CodeError{Code: "E_IMAGE_OPEN", Message: fmt.Sprintf("disco %d (%s): %v", d.Index, d.DevicePath, err)}
+		capHandle, oerr := openDiskCaptureSource(ctx, r.DataDir, &disks[i], payload.Excludes, r.Log, func(msg string) {
+			progress(basePct, msg, result.BytesTotal)
+		})
+		if oerr != nil {
+			return nil, oerr
 		}
-		stats, err := captureSource(ctx, dest, src, d, manifest, prog, &result.BytesTotal)
-		_ = src.Close()
-		if err != nil {
-			return nil, err
+		if capHandle.Mode == pkgimg.ModeVSSVolumes {
+			manifest.ImageMode = pkgimg.ModeVSSVolumes
+			manifest.Consistency = capHandle.Consistency
+			manifest.UnallocatedBytesCaptured = capHandle.UnallocatedCaptured
+		}
+		d := disks[i]
+		stats, cerr := captureSource(ctx, dest, capHandle.Reader, d, manifest, prog, &result.BytesTotal)
+		_ = capHandle.Close()
+		if cerr != nil {
+			return nil, cerr
 		}
 		result.Disks = append(result.Disks, contracts.ImageDiskResult{
 			Index: d.Index, Device: d.DevicePath, Table: d.Table,
@@ -131,6 +141,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		})
 		result.BytesTotal += d.TotalBytes
 		result.BytesUploaded += stats.BytesUploaded
+		result.ExcludedBytes += capHandle.ExcludedBytes
 	}
 
 	out, err := finishCapture(ctx, dest, manifest, "image", progress, result.BytesTotal)
@@ -140,6 +151,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 	result.ManifestID = manifest.ManifestID
 	result.ManifestKey = out.manifestKey
 	result.ManifestSHA256 = manifest.Tooling.ManifestSHA256
+	result.ImageMode = string(manifest.ImageMode)
 	result.DurationMS = time.Since(start).Milliseconds()
 	return json.Marshal(result)
 }

@@ -176,32 +176,32 @@ const (
 
 // RestorePointView es un punto de recuperación (snapshot de una ruta).
 type RestorePointView struct {
-	ID           string     `json:"id"`
-	AgentID      string     `json:"agent_id"`
-	Hostname     string     `json:"hostname,omitempty"`
-	PlanID       string     `json:"plan_id,omitempty"`
-	PlanName     string     `json:"plan_name,omitempty"`
-	JobID        string     `json:"job_id"`
-	Kind         string     `json:"kind"` // file
-	SnapshotID   string     `json:"snapshot_id"`
-	TargetID     string     `json:"target_id,omitempty"`
-	RootObjectID string     `json:"root_object_id,omitempty"`
-	SourcePath   string     `json:"source_path"`
-	SourceHost   string     `json:"source_host,omitempty"`
-	SourceUser   string     `json:"source_user,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	StartTime    time.Time  `json:"start_time"`
-	EndTime      time.Time  `json:"end_time"`
-	SizeBytes    int64      `json:"size_bytes"`
-	Files        int64      `json:"files"`
-	Dirs         int64      `json:"dirs"`
-	ErrorCount   int        `json:"error_count"`
-	Consistency  string     `json:"consistency"` // crash | application
-	Encrypted    bool       `json:"encrypted"`
-	Destination  string     `json:"destination"` // NAS | S3 | PBS
-	VerifyState  string     `json:"verify_state"`
-	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
-	VerifyDetail string     `json:"verify_detail,omitempty"`
+	ID               string     `json:"id"`
+	AgentID          string     `json:"agent_id"`
+	Hostname         string     `json:"hostname,omitempty"`
+	PlanID           string     `json:"plan_id,omitempty"`
+	PlanName         string     `json:"plan_name,omitempty"`
+	JobID            string     `json:"job_id"`
+	Kind             string     `json:"kind"` // file
+	SnapshotID       string     `json:"snapshot_id"`
+	TargetID         string     `json:"target_id,omitempty"`
+	RootObjectID     string     `json:"root_object_id,omitempty"`
+	SourcePath       string     `json:"source_path"`
+	SourceHost       string     `json:"source_host,omitempty"`
+	SourceUser       string     `json:"source_user,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	StartTime        time.Time  `json:"start_time"`
+	EndTime          time.Time  `json:"end_time"`
+	SizeBytes        int64      `json:"size_bytes"`
+	Files            int64      `json:"files"`
+	Dirs             int64      `json:"dirs"`
+	ErrorCount       int        `json:"error_count"`
+	Consistency      string     `json:"consistency"` // crash | application
+	Encrypted        bool       `json:"encrypted"`
+	Destination      string     `json:"destination"` // NAS | S3 | PBS
+	VerifyState      string     `json:"verify_state"`
+	VerifiedAt       *time.Time `json:"verified_at,omitempty"`
+	VerifyDetail     string     `json:"verify_detail,omitempty"`
 	ExpiredAt        *time.Time `json:"expired_at,omitempty"`
 	Browsable        bool       `json:"browsable"`
 	Verifiable       bool       `json:"verifiable"`

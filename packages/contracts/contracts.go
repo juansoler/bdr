@@ -398,7 +398,9 @@ type PlanRequest struct {
 	Description *string  `json:"description,omitempty"`
 	Kind        string   `json:"kind,omitempty"`
 	Paths       []string `json:"paths,omitempty"`
-	Excludes    []string `json:"excludes,omitempty"`
+	// Excludes: rutas o patrones excluidos (archivos o carpetas absolutas en
+	// imagen). En PATCH ausente/null no cambia; [] limpia las exclusiones.
+	Excludes []string `json:"excludes"`
 	// Disks (solo planes de imagen): índices de disco a capturar. En PATCH
 	// ausente/null no cambia; [] limpia la selección (= todos los discos).
 	Disks     []int      `json:"disks"`
@@ -601,6 +603,8 @@ type ImageJobPayload struct {
 	PlanName string `json:"plan_name,omitempty"`
 	// Disks filtra índices de disco concretos; vacío = todos los discos fijos.
 	Disks []int `json:"disks,omitempty"`
+	// Excludes: carpetas absolutas a excluir de la imagen (p. ej. C:\DATA).
+	Excludes []string `json:"excludes,omitempty"`
 	// StorageTargetID: repositorio S3 destino (vacío = repo central).
 	StorageTargetID string `json:"storage_target_id,omitempty"`
 	// RetentionDays aplica Object Lock GOVERNANCE a los segmentos subidos
@@ -1028,12 +1032,15 @@ type ImageJobResult struct {
 	ManifestID      string            `json:"manifest_id"`
 	ManifestKey     string            `json:"manifest_key,omitempty"`
 	ManifestSHA256  string            `json:"manifest_sha256,omitempty"`
+	ImageMode       string            `json:"image_mode,omitempty"`
 	KopiaSnapshotID string            `json:"kopia_snapshot_id,omitempty"`
 	Disks           []ImageDiskResult `json:"disks"`
 	BytesTotal      int64             `json:"bytes_total"`
 	// BytesUploaded es lo realmente transferido al destino: los segmentos
 	// a cero no se suben y los runs dispersos se suben a tamaño real.
 	BytesUploaded int64 `json:"bytes_uploaded,omitempty"`
+	// ExcludedBytes son los bytes de archivos excluidos omitidos de la subida.
+	ExcludedBytes int64 `json:"excluded_bytes,omitempty"`
 	DurationMS    int64 `json:"duration_ms"`
 }
 

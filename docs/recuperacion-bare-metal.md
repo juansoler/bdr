@@ -7,12 +7,15 @@ de arranque incluidas) → custodiar la imagen → desplegarla en un equipo
 ## 1. Captura (equipo origen)
 
 1. Instala el agente 0.6.0+ en el equipo («Añadir equipo» en el panel).
-2. **Planes → Crear plan → Tipo: Imagen completa**. Sin rutas: captura todos
-   los discos fijos (tabla de particiones, ESP, sistema y datos). Opcionalmente
-   indica **Discos a capturar** (índices separados por comas, p. ej. `0` o
-   `0, 2`) para limitar la imagen a esos discos — un disco de datos separado
-   puede quedar fuera (vacío = todos). Los discos excluidos no se restaurarán
-   en el despliegue bare-metal.
+2. **Planes → Crear plan → Tipo: Imagen completa**. Captura todos los discos
+   fijos (tabla de particiones, ESP, sistema y datos). Opcionalmente indica:
+   - **Discos a capturar** (índices separados por comas, p. ej. `0` o `0, 2`)
+     para limitar la imagen a esos discos (vacío = todos).
+   - **Carpetas excluidas** (rutas absolutas por línea, p. ej. `C:\DATA`): en
+     Windows el agente usa instantáneas **VSS** (`vss_volumes`), omite de la
+     subida los bloques de esas carpetas (además de `pagefile.sys`,
+     `hiberfil.sys`, `swapfile.sys` y el espacio libre NTFS) y al restaurar
+     conserva la carpeta raíz vacía con sus permisos originales.
 3. Asigna el plan al equipo y lanza el backup (manual o programado).
 
 Qué hace el agente:

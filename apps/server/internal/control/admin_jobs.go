@@ -317,6 +317,7 @@ func (s *Server) agentBackupNow(w http.ResponseWriter, r *http.Request, agentID 
 				payload, _ = json.Marshal(contracts.ImageJobPayload{
 					PlanID: plan.ID, PlanName: plan.Name,
 					Disks:           plan.Disks,
+					Excludes:        plan.Excludes,
 					StorageTargetID: plan.StorageTargetID,
 					RetentionDays:   retentionDays,
 				})

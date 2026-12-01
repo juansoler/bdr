@@ -281,7 +281,7 @@ export function AgentDetailView({ id }: { id: string }) {
                             <p className="text-slate-200">{ep.plan.name}</p>
                             <p className="mt-0.5 font-mono text-[10px] text-slate-600">
                               {ep.plan.kind === "image"
-                                ? "imagen completa del equipo"
+                                ? `imagen completa del equipo${ep.plan.excludes && ep.plan.excludes.length > 0 ? ` · excl: ${ep.plan.excludes.join(", ")}` : ""}`
                                 : (ep.plan.paths ?? []).join(" · ")}
                             </p>
                           </td>

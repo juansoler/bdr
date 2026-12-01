@@ -2,6 +2,32 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.17.2] — 2026-12-01
+
+### Añadido
+
+- **Backup de imagen Windows con VSS y exclusión de carpetas (`vss_volumes`)**:
+  - **Agente Windows (`bdr-agent`)**: captura consistente de volúmenes NTFS y
+    ReFS mediante instantáneas `Win32_ShadowCopy` (CIM) combinadas con lectura
+    cruda de la tabla de particiones GPT/MBR, `ESP`, `MSR` y `Recovery` en
+    `compositeDiskReader` (con alineación de sector a 4 KiB y limpieza
+    automática de sombras huérfanas al iniciar).
+  - **Exclusión de carpetas, archivos temporales y espacio libre NTFS**: mapa
+    de clústeres sobre la instantánea (`FSCTL_GET_VOLUME_BITMAP` +
+    `FSCTL_GET_RETRIEVAL_POINTERS` con `SeBackupPrivilege` sin seguir reparse
+    points) que convierte en streams `Zero` los bloques libres, `pagefile.sys`,
+    `hiberfil.sys`, `swapfile.sys` y cualquier carpeta excluida en el plan
+    (p. ej. `C:\DATA`), evitando subir sus datos sin tocar el sistema en vivo.
+  - **Plano de control y panel web (`/plans`)**: los planes `kind=image`
+    aceptan ahora `excludes` (rutas absolutas de carpeta), bloquean la
+    exclusión accidental de rutas críticas de arranque del SO (`C:\Windows`,
+    `System32`, `WinSxS`, `EFI`, `Boot`) y propagan `excludes` a
+    `ImageJobPayload` y al manifiesto v1 (`Partition.ExcludedPaths`).
+  - **Poda segura post-restauración (`image-write` y `RESTORE_VM`)**: tras
+    superar la verificación física `SHA-256` bit a bit (`VerifyTargetDisk`), se
+    vacía el contenido de las carpetas excluidas conservando la carpeta raíz
+    vacía con sus permisos originales y protección frente a escape por symlinks.
+
 ## [0.17.1] — 2026-11-30
 
 ### Añadido

@@ -236,6 +236,7 @@ func cmdRun(args []string) {
 		Log:              log,
 	})
 	executor := jobs.NewExecutor(runner, log)
+	jobs.CleanupOrphanVSSShadows(*dataDir, log)
 	executor.SetImageRunner(jobs.NewImageRunner(*dataDir, log, *kopiaBinary, *kopiaConfig))
 	executor.SetVMRunner(jobs.NewVMRunner(*dataDir, log))
 	executor.SetLXCRunner(jobs.NewVMRunner(*dataDir, log))
@@ -299,6 +300,9 @@ func cmdImageWrite(args []string) {
 		Verify:      !*verify,
 		Progress: func(done, total int, bytesDone int64) {
 			log.Info("progreso", "segmento", fmt.Sprintf("%d/%d", done, total), "bytes", bytesDone)
+		},
+		Warn: func(msg string) {
+			log.Warn(msg)
 		},
 	})
 	if err != nil {

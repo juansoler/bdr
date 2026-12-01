@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,6 +146,13 @@ func (s *Server) validatePlanRequest(cur *store.Plan, req *contracts.PlanRequest
 	if p.Kind == "file" && len(p.Disks) > 0 {
 		return nil, "disks solo aplica a planes de imagen"
 	}
+	if p.Kind == "image" && req.Excludes != nil {
+		excludes, eerr := normalizeImageExcludes(p.Excludes)
+		if eerr != "" {
+			return nil, eerr
+		}
+		p.Excludes = excludes
+	}
 	if cur == nil {
 		if req.Enabled == nil || *req.Enabled {
 			p.Enabled = true
@@ -281,6 +289,135 @@ func normalizeDisks(in []int) ([]int, string) {
 	}
 	sort.Ints(out)
 	return out, ""
+}
+
+// normalizeImageExcludes valida y normaliza las exclusiones de carpeta de un
+// plan de imagen: exige rutas absolutas locales sin comodines y bloquea rutas
+// críticas de arranque o sistema cuya exclusión dejaría el SO inarrancable.
+func normalizeImageExcludes(in []string) ([]string, string) {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if strings.ContainsAny(s, "*?") {
+			return nil, fmt.Sprintf("exclusión %q inválida: en planes de imagen indica rutas de carpeta absolutas sin comodines (p. ej. C:\\DATA)", s)
+		}
+		for _, seg := range strings.FieldsFunc(s, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if seg == ".." || seg == "." {
+				return nil, fmt.Sprintf("exclusión %q inválida: no se admiten segmentos relativos (. o ..)", s)
+			}
+		}
+
+		// Ruta Windows con letra de unidad (C:\... o C:/...).
+		if len(s) >= 2 && s[1] == ':' && isAlphaASCII(s[0]) {
+			drive := strings.ToUpper(s[:1])
+			rest := strings.ReplaceAll(s[2:], `\`, "/")
+			if rest == "" || rest == "/" {
+				return nil, fmt.Sprintf("exclusión %q inválida: no se puede excluir la raíz completa de un volumen; usa la selección de discos (disks)", s)
+			}
+			if !strings.HasPrefix(rest, "/") {
+				return nil, fmt.Sprintf("exclusión %q inválida: usa una ruta absoluta como %s:\\DATA", s, drive)
+			}
+			cleanRel := path.Clean(rest)
+			if cleanRel == "/" || cleanRel == "." {
+				return nil, fmt.Sprintf("exclusión %q inválida: no se puede excluir la raíz completa de un volumen; usa la selección de discos (disks)", s)
+			}
+			if reason := checkProtectedWindowsExclude(cleanRel); reason != "" {
+				return nil, fmt.Sprintf("exclusión %q rechazada: %s", s, reason)
+			}
+			canonical := drive + ":" + strings.ReplaceAll(cleanRel, "/", `\`)
+			key := strings.ToLower(canonical)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, canonical)
+			}
+			continue
+		}
+
+		if strings.HasPrefix(s, `\\`) || strings.HasPrefix(s, "//") {
+			return nil, fmt.Sprintf("exclusión %q inválida: las rutas de red UNC no aplican a discos locales de imagen", s)
+		}
+
+		// Ruta absoluta Unix (/srv/data...).
+		if strings.HasPrefix(s, "/") {
+			if strings.Contains(s, `\`) {
+				return nil, fmt.Sprintf("exclusión %q inválida: no mezcles separadores en rutas Unix", s)
+			}
+			clean := path.Clean(s)
+			if clean == "/" {
+				return nil, "no se puede excluir la raíz '/' en un plan de imagen"
+			}
+			if reason := checkProtectedUnixExclude(clean); reason != "" {
+				return nil, fmt.Sprintf("exclusión %q rechazada: %s", s, reason)
+			}
+			if !seen[clean] {
+				seen[clean] = true
+				out = append(out, clean)
+			}
+			continue
+		}
+
+		return nil, fmt.Sprintf("exclusión %q inválida: debe ser una ruta absoluta (p. ej. C:\\DATA o /srv/datos)", s)
+	}
+	if len(out) == 0 {
+		return nil, ""
+	}
+	return out, ""
+}
+
+func isAlphaASCII(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// checkProtectedWindowsExclude bloquea directorios esenciales de arranque y
+// del sistema operativo Windows, permitiendo subrutas temporales seguras.
+func checkProtectedWindowsExclude(cleanRel string) string {
+	low := strings.ToLower(cleanRel)
+	// Subcarpetas seguras dentro de \Windows permitidas explícitamente.
+	for _, safe := range []string{
+		"/windows/temp",
+		"/windows/softwaredistribution/download",
+		"/windows/logs",
+		"/windows/minidump",
+	} {
+		if low == safe || strings.HasPrefix(low, safe+"/") {
+			return ""
+		}
+	}
+	if low == "/windows" {
+		return "excluir la carpeta Windows completa impediría que el sistema operativo arranque"
+	}
+	for _, crit := range []string{
+		"/windows/system32",
+		"/windows/syswow64",
+		"/windows/winsxs",
+		"/windows/boot",
+		"/windows/servicing",
+		"/windows/systemapps",
+		"/windows/inf",
+		"/windows/drivers",
+		"/boot",
+		"/efi",
+		"/recovery",
+		"/system volume information",
+	} {
+		if low == crit || strings.HasPrefix(low, crit+"/") {
+			return "es una ruta crítica de arranque o metadatos del sistema operativo"
+		}
+	}
+	return ""
+}
+
+func checkProtectedUnixExclude(clean string) string {
+	for _, crit := range []string{"/boot", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64"} {
+		if clean == crit || strings.HasPrefix(clean, crit+"/") {
+			return "es una ruta crítica del sistema operativo"
+		}
+	}
+	return ""
 }
 
 func (s *Server) planView(st *store.State, p *store.Plan, now time.Time) contracts.PlanView {
@@ -489,6 +626,9 @@ func (s *Server) planValidate(w http.ResponseWriter, r *http.Request, id string)
 				out.Warnings = append(out.Warnings, "sin selección de discos: se capturarán todos los discos fijos del equipo")
 			} else {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("solo se capturarán los discos %s; el resto quedará fuera de la imagen", diskListStr(p.Disks)))
+			}
+			if len(p.Excludes) > 0 {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("se excluirán de la imagen las carpetas: %s", strings.Join(p.Excludes, ", ")))
 			}
 		} else if len(p.Excludes) == 0 {
 			out.Warnings = append(out.Warnings, "sin exclusiones: se copiará todo el contenido de las rutas")

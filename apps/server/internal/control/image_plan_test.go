@@ -167,3 +167,95 @@ func TestPlanKindUnknown(t *testing.T) {
 		t.Fatalf("kind desconocido debe ser 400: %d", status)
 	}
 }
+
+// Plan de imagen con exclusiones de carpeta (p. ej. C:\DATA): normaliza rutas,
+// bloquea rutas críticas de arranque Windows, propaga excludes a ImageJobPayload
+// y permite limpiar con PATCH excludes: [].
+func TestImagePlanFolderExcludesAndGuardrails(t *testing.T) {
+	ts := newTestAPIFull(t, true)
+	tok := createToken(t, ts, "win-vss")
+	enrolled := enrollAgent(t, ts, tok.Token, "win-vss")
+
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/storage/targets", adminToken,
+		contracts.StorageTargetRequest{Name: "minio-vss", Endpoint: "203.0.113.5:9000",
+			Bucket: "bdr-repo", AccessKey: "admin", SecretKey: "sk", NoTLS: true, Enabled: true})
+	if status != http.StatusCreated {
+		t.Fatalf("target: %d %s", status, body)
+	}
+	var target map[string]string
+	_ = json.Unmarshal(body, &target)
+
+	// Rutas peligrosas o inválidas deben rechazarse con 400.
+	badCases := [][]string{
+		{`C:\`},
+		{`C:\Windows`},
+		{`c:/windows/system32/drivers`},
+		{`C:\EFI\Microsoft`},
+		{`C:\Boot`},
+		{`C:\System Volume Information`},
+		{`*.tmp`},
+		{`relativa\carpeta`},
+		{`\\nas\recurso`},
+	}
+	for _, bad := range badCases {
+		st, b := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/backup-plans", adminToken,
+			contracts.PlanRequest{Name: strPtr("peligroso"), Kind: "image",
+				StorageTargetID: strPtr(target["id"]), Excludes: bad})
+		if st != http.StatusBadRequest {
+			t.Fatalf("esperaba 400 para excludes=%v, got %d (%s)", bad, st, b)
+		}
+	}
+
+	// Rutas válidas (C:\DATA, C:\Windows\Temp, duplicadas con distinto case/slash) se aceptan y normalizan.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/backup-plans", adminToken,
+		contracts.PlanRequest{
+			Name:            strPtr("win-os-sin-data"),
+			Kind:            "image",
+			StorageTargetID: strPtr(target["id"]),
+			Disks:           []int{0},
+			Excludes:        []string{`c:/DATA/`, `C:\data`, `C:\Windows\Temp`},
+		})
+	if status != http.StatusCreated {
+		t.Fatalf("crear plan con excludes válidos: %d %s", status, body)
+	}
+	var plan contracts.PlanView
+	_ = json.Unmarshal(body, &plan)
+	if len(plan.Excludes) != 2 || plan.Excludes[0] != `C:\DATA` || plan.Excludes[1] != `C:\Windows\Temp` {
+		t.Fatalf("excludes normalizados inesperados: %v", plan.Excludes)
+	}
+
+	// El backup manual genera ImageJobPayload con excludes propagados.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/agents/"+enrolled.AgentID+"/backup",
+		adminToken, contracts.BackupRequest{PlanID: plan.ID})
+	if status != http.StatusAccepted {
+		t.Fatalf("backup manual: %d %s", status, body)
+	}
+	var br contracts.BackupResponse
+	_ = json.Unmarshal(body, &br)
+
+	status, body = doJSON(t, http.MethodGet, ts.URL+"/api/v1/admin/jobs/"+br.JobID, adminToken, nil)
+	if status != http.StatusOK {
+		t.Fatalf("job: %d %s", status, body)
+	}
+	var job contracts.JobView
+	_ = json.Unmarshal(body, &job)
+	var payload contracts.ImageJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		t.Fatalf("payload image: %v", err)
+	}
+	if len(payload.Excludes) != 2 || payload.Excludes[0] != `C:\DATA` {
+		t.Fatalf("payload excludes: %v", payload.Excludes)
+	}
+
+	// PATCH con excludes: [] limpia las exclusiones.
+	status, body = doJSON(t, http.MethodPatch, ts.URL+"/api/v1/admin/backup-plans/"+plan.ID,
+		adminToken, contracts.PlanRequest{Excludes: []string{}})
+	if status != http.StatusOK {
+		t.Fatalf("patch limpiar excludes: %d %s", status, body)
+	}
+	var patched contracts.PlanView
+	_ = json.Unmarshal(body, &patched)
+	if len(patched.Excludes) != 0 {
+		t.Fatalf("excludes tras limpiar: %v", patched.Excludes)
+	}
+}

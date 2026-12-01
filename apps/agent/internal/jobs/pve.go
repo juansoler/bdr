@@ -641,6 +641,9 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 				}
 				r.Log.Info("verificación física bit a bit OK", "volid", volid, "disk", origKey)
 			}
+			image.PruneExcludedPaths(ctx, dev, manifest, d.Index, func(warn string) {
+				r.Log.Warn(warn)
+			})
 			cleanup()
 		}
 

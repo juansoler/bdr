@@ -163,7 +163,7 @@ export default function PlansPage() {
         kind: form.kind,
         storage_target_id: form.storageTargetId || undefined,
         paths: isImage ? undefined : pathList,
-        excludes: isImage || excludeList.length === 0 ? undefined : excludeList,
+        excludes: editingPlan ? excludeList : excludeList.length === 0 ? undefined : excludeList,
         disks: isImage ? diskList : undefined, // [] = limpiar selección (todos los discos)
         enabled: true,
         schedule: schedule || undefined,
@@ -323,11 +323,12 @@ export default function PlansPage() {
                 La captura de imagen lee <strong className="text-slate-200">todos los discos fijos</strong> del
                 equipo y sube cada segmento <strong className="text-slate-200">directamente al destino
                 de almacenamiento</strong> (no ocupa espacio en el equipo; los segmentos que no cambian no se
-                vuelven a subir). Incluye tabla de particiones, ESP, sistema y datos; coherente ante
-                caídas (crash-consistent). Requiere agente ≥ 0.6.2 y elegir destino abajo. El
-                despliegue en otro equipo se hace con <code className="text-signal">bdr-agent
-                image-fetch</code> + <code className="text-signal">image-write</code> desde un entorno
-                live (ver docs/recuperacion-bare-metal.md).
+                vuelven a subir). Incluye tabla de particiones, ESP, sistema y datos. En Windows usa
+                instantáneas <strong className="text-slate-200">VSS</strong> consistentes y omite automáticamente{" "}
+                <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> y el espacio
+                libre NTFS. El despliegue en otro equipo se hace con{" "}
+                <code className="text-signal">bdr-agent image-fetch</code> +{" "}
+                <code className="text-signal">image-write</code> o restauración de VM en Proxmox.
               </div>
               <Field
                 label="Discos a capturar (opcional)"
@@ -339,6 +340,17 @@ export default function PlansPage() {
                   placeholder="0, 1   (vacío = todos)"
                   spellCheck={false}
                   className="font-mono"
+                />
+              </Field>
+              <Field
+                label="Carpetas excluidas (opcional)"
+                hint="Una ruta absoluta por línea (p. ej. C:\DATA). Se omiten sus bloques de datos en la captura y al restaurar el sistema se conserva la carpeta raíz vacía."
+              >
+                <Textarea
+                  value={form.excludes}
+                  onChange={(e) => set("excludes", e.target.value)}
+                  placeholder={"C:\\DATA\nD:\\Caches"}
+                  rows={2}
                 />
               </Field>
               </>

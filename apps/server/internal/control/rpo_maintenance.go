@@ -81,6 +81,7 @@ func agentEnabledPlans(st *store.State, agentID string) []*store.Plan {
 // Si tiene planes habilitados con RPOHours > 0:
 //   - protected = todos esos planes tienen un RestorePoint válido dentro de RPOHours.
 //   - breachedPlans = planes cuyo último RP supera RPOHours (o sin RP tras el periodo de gracia).
+//
 // Si no tiene planes con RPOHours > 0, cae al criterio clásico: al menos un RP válido no expirado.
 func (s *Server) agentRPOStatus(st *store.State, a *store.Agent, now time.Time) (protected bool, breachedPlans []*store.Plan) {
 	if a == nil || a.RevokedAt != nil {

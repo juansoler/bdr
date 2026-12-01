@@ -219,7 +219,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			AlertMinSeverity: st2.AlertMinSeverity, AlertRenotifyHours: st2.AlertRenotifyHours,
 			WebhookURL: st2.WebhookURL, WebhookFormat: orDefault(st2.WebhookFormat, "generic"),
 			WebhookConfigured: st2.WebhookSecretEnc != "",
-			SMTPHost: st2.SMTPHost, SMTPPort: st2.SMTPPort, SMTPUsername: st2.SMTPUsername,
+			SMTPHost:          st2.SMTPHost, SMTPPort: st2.SMTPPort, SMTPUsername: st2.SMTPUsername,
 			SMTPConfigured: st2.SMTPPasswordEnc != "", SMTPFrom: st2.SMTPFrom,
 			SMTPTo: st2.SMTPTo, SMTPStartTLS: st2.SMTPStartTLS, SessionHours: st2.SessionHours,
 		}
