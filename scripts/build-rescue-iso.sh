@@ -2,19 +2,19 @@
 # =============================================================================
 # build-rescue-iso.sh — construye la ISO oficial híbrida BIOS+UEFI bdr-rescue.
 #
-# Toma como base verificada alpine-standard-3.21.3-x86_64.iso (kernel linux-lts
-# completo con drivers físicos NVMe/SATA/RAID/VirtIO/NICs), inyecta un overlay
-# apkovl con bdr-agent, utilidades de particionado/arranque extraídas de Alpine
-# v3.21 (lsblk, sgdisk, efibootmgr, ntfs-3g, parted) y auto-inicio en tty1 del
-# asistente `bdr-agent rescue`, y reempaqueta con `xorriso -boot_image any replay`
-# preservando intactos los sectores de arranque MBR isohybrid + El Torito UEFI.
+# Extrae alpine-standard-3.21.3-x86_64.iso (verificada por SHA-256), genera un
+# overlay bdr-rescue.apkovl.tar.gz con bdr-agent y herramientas auxiliares
+# aisladas en /opt/bdr (sin colisionar con alpine-base durante apk add),
+# actualiza syslinux.cfg (BIOS) y grub.cfg (UEFI) conservando el Volume ID que
+# busca bootx64.efi, y empaqueta una imagen ISO9660 híbrida de SESIÓN ÚNICA
+# (MBR isohybrid + El Torito BIOS + El Torito/GPT EFI).
 #
 # Uso:
 #   ./scripts/build-rescue-iso.sh <version> <ruta-bdr-agent-linux-amd64> <salida.iso>
 # =============================================================================
 set -euo pipefail
 
-VERSION=${1:?versión requerida, p. ej. 0.18.0}
+VERSION=${1:?versión requerida, p. ej. 0.18.1}
 AGENT_BIN=${2:?ruta de bdr-agent-linux-amd64 requerida}
 OUT_ISO=${3:?ruta de salida .iso requerida}
 
@@ -73,23 +73,56 @@ if [[ ! -f "$BASE_ISO" ]]; then
   mv "$BASE_ISO.part" "$BASE_ISO"
 fi
 
+# Leer el Volume ID exacto del PVD de la ISO base: bootx64.efi en efi.img hace
+# `search --no-floppy --set=root --label "<VOL_ID>"` para localizar /boot/grub.
+VOL_ID=$(python3 - "$BASE_ISO" <<'PY'
+import sys
+with open(sys.argv[1], "rb") as fh:
+    fh.seek(16 * 2048 + 40)
+    print(fh.read(32).decode("ascii", errors="replace").strip())
+PY
+)
+if [[ -z "$VOL_ID" ]]; then
+  echo "error: no se pudo leer el Volume ID de $BASE_ISO" >&2
+  exit 1
+fi
+echo "== Volume ID preservado para UEFI GRUB: '$VOL_ID'"
+
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
+# 1. Extraer el árbol completo de la ISO oficial para construir una ISO de SESIÓN ÚNICA.
+ISO_ROOT="$WORK/iso_root"
+mkdir -p "$ISO_ROOT"
+echo "== extrayendo árbol base de Alpine…"
+xorriso -osirrox on -indev "$BASE_ISO" -extract / "$ISO_ROOT" >/dev/null 2>&1
+chmod -R u+w "$ISO_ROOT"
+
+for req in "apks/.boot_repository" ".alpine-release" "boot/syslinux/isolinux.bin" "boot/syslinux/isohdpfx.bin" "boot/grub/efi.img"; do
+  if [[ ! -e "$ISO_ROOT/$req" ]]; then
+    echo "error: falta fichero crítico en árbol extraído: $req" >&2
+    exit 1
+  fi
+done
+rm -f "$ISO_ROOT"/*.apkovl.tar.gz
+
+# 2. Preparar overlay bdr-rescue.apkovl.tar.gz aislando binarios/librerías en /opt/bdr
+#    para no chocar con los ficheros gestionados por apk durante el arranque diskless.
 OVL="$WORK/ovl"
 APK_DL="$WORK/apks"
-mkdir -p "$OVL/usr/local/bin" "$OVL/etc/local.d" "$OVL/etc/runlevels/sysinit" \
-         "$OVL/etc/runlevels/boot" "$OVL/etc/runlevels/default" "$OVL/etc/runlevels/shutdown" \
+mkdir -p "$OVL/opt/bdr/bin" "$OVL/opt/bdr/lib" "$OVL/usr/local/bin" \
+         "$OVL/etc/local.d" "$OVL/etc/profile.d" \
+         "$OVL/etc/runlevels/sysinit" "$OVL/etc/runlevels/boot" \
+         "$OVL/etc/runlevels/default" "$OVL/etc/runlevels/shutdown" \
          "$OVL/root" "$APK_DL"
 
-# 1. Resolver y desempaquetar herramientas de particionado, UEFI y NTFS desde Alpine v3.21.
-echo "== resolviendo paquetes auxiliares Alpine ($ALPINE_BRANCH)…"
+echo "== resolviendo herramientas auxiliares Alpine ($ALPINE_BRANCH)…"
 python3 - "$ALPINE_MIRROR" "$APK_DL" <<'PY'
 import io, os, sys, tarfile, urllib.request
 
 mirror, out_dir = sys.argv[1], sys.argv[2]
 repos = ["main", "community"]
-wanted_roots = ["lsblk", "gptfdisk", "efibootmgr", "ntfs-3g", "parted"]
+wanted_roots = ["lsblk", "sgdisk", "gptfdisk", "efibootmgr", "ntfs-3g", "parted"]
 skip_base = {
     "musl", "busybox", "busybox-binsh", "alpine-baselayout", "alpine-baselayout-data",
     "openrc", "apk-tools", "libc-utils", "scanelf", "ssl_client",
@@ -162,28 +195,110 @@ PY
 
 APK_UNPACK="$WORK/apk_unpack"
 mkdir -p "$APK_UNPACK"
-for apk in "$APK_DL"/*.apk; do
-  if [[ -f "$apk" ]]; then
-    gzip -dc "$apk" 2>/dev/null | tar -xf - -C "$APK_UNPACK" 2>/dev/null || true
-  fi
-done
-rm -f "$APK_UNPACK"/.PKGINFO "$APK_UNPACK"/.SIGN* "$APK_UNPACK"/.post-* "$APK_UNPACK"/.pre-* "$APK_UNPACK"/.trigger
-# Copiar solo usr/, sbin/ y lib/ de las herramientas auxiliares sin pisar busybox/musl.
-for sub in usr sbin lib; do
-  if [[ -d "$APK_UNPACK/$sub" ]]; then
-    mkdir -p "$OVL/$sub"
-    cp -R "$APK_UNPACK/$sub/." "$OVL/$sub/"
-  fi
-done
-rm -f "$OVL/sbin/init" "$OVL/lib"/ld-musl* "$OVL/lib"/libc.musl*
 
-# 2. Instalar bdr-agent y scripts de arranque automático del asistente en tty1.
-cp "$AGENT_BIN" "$OVL/usr/local/bin/bdr-agent"
-chmod 0755 "$OVL/usr/local/bin/bdr-agent"
+# Un .apk v2 concatena varios miembros gzip independientes (.SIGN + .PKGINFO + data);
+# un `tar -xf -` estándar se detiene tras el bloque EOF del primer miembro (.SIGN).
+# Descomprimimos cada miembro gzip por separado con zlib.decompressobj.
+python3 - "$APK_DL" "$APK_UNPACK" <<'PY'
+import glob, io, os, shutil, sys, tarfile, zlib
 
-cat > "$OVL/usr/local/bin/bdr-rescue-tty" <<'SH'
+apk_dir, unpack_dir = sys.argv[1], sys.argv[2]
+skip_meta = (".PKGINFO", ".SIGN", ".trigger", ".pre-", ".post-")
+
+for apk_path in sorted(glob.glob(os.path.join(apk_dir, "*.apk"))):
+    data = open(apk_path, "rb").read()
+    while data:
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        member_tar = dec.decompress(data) + dec.flush()
+        data = dec.unused_data
+        if not member_tar:
+            break
+        try:
+            tf = tarfile.open(fileobj=io.BytesIO(member_tar), mode="r:")
+        except tarfile.TarError:
+            continue
+        with tf:
+            for m in tf.getmembers():
+                n = m.name.lstrip("./")
+                if not n or n.startswith(skip_meta) or ".." in n.split("/"):
+                    continue
+                target = os.path.join(unpack_dir, n)
+                if m.isdir():
+                    os.makedirs(target, exist_ok=True)
+                elif m.issym():
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    if os.path.lexists(target):
+                        os.unlink(target)
+                    os.symlink(m.linkname, target)
+                elif m.isfile():
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    if os.path.lexists(target):
+                        os.unlink(target)
+                    src = tf.extractfile(m)
+                    if src is not None:
+                        with open(target, "wb") as out:
+                            shutil.copyfileobj(src, out)
+                        os.chmod(target, m.mode & 0o777)
+PY
+
+# Reubicar ejecutables y librerías compartidas en /opt/bdr/{bin,lib} (preservando enlaces relativos).
+python3 - "$APK_UNPACK" "$OVL/opt/bdr/bin" "$OVL/opt/bdr/lib" <<'PY'
+import os, shutil, sys
+
+unpack, dst_bin, dst_lib = sys.argv[1], sys.argv[2], sys.argv[3]
+
+for bdir in ("bin", "sbin", "usr/bin", "usr/sbin"):
+    src = os.path.join(unpack, bdir)
+    if not os.path.isdir(src):
+        continue
+    for name in os.listdir(src):
+        if name in ("busybox", "sh", "init"):
+            continue
+        sp = os.path.join(src, name)
+        dp = os.path.join(dst_bin, name)
+        if os.path.lexists(dp):
+            os.unlink(dp)
+        if os.path.islink(sp):
+            target = os.readlink(sp)
+            os.symlink(os.path.basename(target), dp)
+        elif os.path.isfile(sp):
+            shutil.copy2(sp, dp)
+            os.chmod(dp, 0o755)
+
+for ldir in ("lib", "usr/lib"):
+    src = os.path.join(unpack, ldir)
+    if not os.path.isdir(src):
+        continue
+    for name in os.listdir(src):
+        if name.startswith(("ld-musl", "libc.musl")):
+            continue
+        sp = os.path.join(src, name)
+        if not (".so" in name):
+            continue
+        dp = os.path.join(dst_lib, name)
+        if os.path.lexists(dp):
+            os.unlink(dp)
+        if os.path.islink(sp):
+            target = os.readlink(sp)
+            os.symlink(os.path.basename(target), dp)
+        elif os.path.isfile(sp):
+            shutil.copy2(sp, dp)
+PY
+
+cp "$AGENT_BIN" "$OVL/opt/bdr/bin/bdr-agent"
+chmod 0755 "$OVL/opt/bdr/bin/bdr-agent"
+ln -sf /opt/bdr/bin/bdr-agent "$OVL/usr/local/bin/bdr-agent"
+
+cat > "$OVL/etc/profile.d/bdr.sh" <<'SH'
+export PATH="/opt/bdr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LD_LIBRARY_PATH="/opt/bdr/lib:/usr/lib:/lib"
+SH
+chmod 0644 "$OVL/etc/profile.d/bdr.sh"
+
+cat > "$OVL/opt/bdr/bin/bdr-rescue-tty" <<'SH'
 #!/bin/sh
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/opt/bdr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LD_LIBRARY_PATH="/opt/bdr/lib:/usr/lib:/lib"
 export TERM="${TERM:-linux}"
 
 if grep -qw "bdr.mode=shell" /proc/cmdline 2>/dev/null; then
@@ -192,7 +307,6 @@ if grep -qw "bdr.mode=shell" /proc/cmdline 2>/dev/null; then
   exec /bin/ash -l
 fi
 
-# Esperar brevemente hasta que alguna interfaz obtenga IP por DHCP para mostrarla en cabecera.
 i=0
 while [ "$i" -lt 6 ]; do
   if ip -4 addr show scope global 2>/dev/null | grep -q "inet "; then
@@ -206,7 +320,7 @@ while [ "$i" -lt 6 ]; do
 done
 clear
 
-/usr/local/bin/bdr-agent rescue
+/opt/bdr/bin/bdr-agent rescue
 rc=$?
 if [ "$rc" -eq 10 ]; then
   echo ""
@@ -221,7 +335,7 @@ if [ "$ans" = "shell" ]; then
   exec /bin/ash -l
 fi
 SH
-chmod 0755 "$OVL/usr/local/bin/bdr-rescue-tty"
+chmod 0755 "$OVL/opt/bdr/bin/bdr-rescue-tty"
 
 cat > "$OVL/etc/local.d/10-bdr-net.start" <<'SH'
 #!/bin/sh
@@ -237,6 +351,23 @@ done
 exit 0
 SH
 chmod 0755 "$OVL/etc/local.d/10-bdr-net.start"
+
+# Señal de verificación automática de arranque para tests en QEMU (puerto serie ttyS0).
+cat > "$OVL/etc/local.d/99-bdr-ready.start" <<'SH'
+#!/bin/sh
+export PATH="/opt/bdr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LD_LIBRARY_PATH="/opt/bdr/lib:/usr/lib:/lib"
+if [ -c /dev/ttyS0 ]; then
+  ver=$(/opt/bdr/bin/bdr-agent version 2>&1 || echo "ERR")
+  lsb=$(lsblk --version 2>&1 || echo "ERR")
+  sgd=$(sgdisk --version 2>&1 | head -n 1 || echo "ERR")
+  efi=$(efibootmgr --version 2>&1 || echo "ERR")
+  ntf=$(ntfs-3g --version 2>&1 | head -n 1 || echo "ERR")
+  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s\n" "$ver" "$lsb" "$sgd" "$efi" "$ntf" > /dev/ttyS0 2>/dev/null || true
+fi
+exit 0
+SH
+chmod 0755 "$OVL/etc/local.d/99-bdr-ready.start"
 
 echo "bdr-rescue" > "$OVL/etc/hostname"
 
@@ -266,7 +397,7 @@ cat > "$OVL/etc/inittab" <<'EOF'
 ::sysinit:/sbin/openrc boot
 ::wait:/sbin/openrc default
 
-tty1::respawn:/usr/local/bin/bdr-rescue-tty
+tty1::respawn:/opt/bdr/bin/bdr-rescue-tty
 tty2::respawn:/bin/ash -l
 tty3::respawn:/bin/ash -l
 tty4::askfirst:/bin/ash -l
@@ -276,7 +407,6 @@ ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100
 ::shutdown:/sbin/openrc shutdown
 EOF
 
-# Enlaces de servicios OpenRC necesarios cuando existe un apkovl en el medio.
 for svc in devfs dmesg mdev hwdrivers modloop; do
   ln -sf "/etc/init.d/$svc" "$OVL/etc/runlevels/sysinit/$svc"
 done
@@ -288,9 +418,7 @@ for svc in mount-ro killprocs; do
   ln -sf "/etc/init.d/$svc" "$OVL/etc/runlevels/shutdown/$svc"
 done
 
-# 3. Empaquetar bdr-rescue.apkovl.tar.gz con propietario root:root (0:0) portable.
-APKOVL="$WORK/bdr-rescue.apkovl.tar.gz"
-python3 - "$OVL" "$APKOVL" <<'PY'
+python3 - "$OVL" "$ISO_ROOT/bdr-rescue.apkovl.tar.gz" <<'PY'
 import os, sys, tarfile
 
 src_dir, out_tar = sys.argv[1], sys.argv[2]
@@ -307,76 +435,74 @@ with tarfile.open(out_tar, "w:gz", format=tarfile.GNU_FORMAT) as tf:
         tf.add(os.path.join(src_dir, entry), arcname=entry, filter=reset_owner)
 PY
 
-# 4. Menús de arranque BIOS (Syslinux) y UEFI (GRUB).
-cat > "$WORK/grub.cfg" <<EOF
+# 3. Configurar menús de arranque UEFI (GRUB) y BIOS (Syslinux/Isolinux).
+BOOT_MODULES="loop,squashfs,sd-mod,usb-storage,sr_mod,cdrom,nvme,ahci,virtio_blk,virtio_scsi,virtio_net"
+
+cat > "$ISO_ROOT/boot/grub/grub.cfg" <<EOF
 set timeout=3
 set default=0
 
-menuentry "BDR Rescue v${VERSION} - Restaurar equipo completo (Asistente)" {
-    linux /boot/vmlinuz-lts modules=loop,squashfs,sd-mod,usb-storage,nvme quiet
-    initrd /boot/initramfs-lts
+menuentry "BDR Rescue v${VERSION} - Restaurar equipo completo" {
+	linux	/boot/vmlinuz-lts modules=${BOOT_MODULES} quiet
+	initrd	/boot/initramfs-lts
 }
 
 menuentry "BDR Rescue v${VERSION} - Consola de diagnostico (shell root)" {
-    linux /boot/vmlinuz-lts modules=loop,squashfs,sd-mod,usb-storage,nvme bdr.mode=shell quiet
-    initrd /boot/initramfs-lts
+	linux	/boot/vmlinuz-lts modules=${BOOT_MODULES} bdr.mode=shell quiet
+	initrd	/boot/initramfs-lts
 }
 EOF
 
-cat > "$WORK/syslinux.cfg" <<EOF
+cat > "$ISO_ROOT/boot/syslinux/syslinux.cfg" <<EOF
 TIMEOUT 30
 PROMPT 1
-DEFAULT bdr-rescue
+DEFAULT bdr
 
-LABEL bdr-rescue
-    MENU LABEL BDR Rescue v${VERSION} - Restaurar equipo completo
-    LINUX /boot/vmlinuz-lts
-    INITRD /boot/initramfs-lts
-    APPEND modules=loop,squashfs,sd-mod,usb-storage,nvme quiet
+LABEL bdr
+MENU LABEL BDR Rescue v${VERSION} - Restaurar equipo completo
+KERNEL /boot/vmlinuz-lts
+INITRD /boot/initramfs-lts
+FDTDIR /boot/dtbs-lts
+APPEND modules=${BOOT_MODULES} quiet
 
-LABEL bdr-shell
-    MENU LABEL BDR Rescue v${VERSION} - Consola de diagnostico
-    LINUX /boot/vmlinuz-lts
-    INITRD /boot/initramfs-lts
-    APPEND modules=loop,squashfs,sd-mod,usb-storage,nvme bdr.mode=shell quiet
+LABEL shell
+MENU LABEL BDR Rescue v${VERSION} - Consola de diagnostico
+KERNEL /boot/vmlinuz-lts
+INITRD /boot/initramfs-lts
+FDTDIR /boot/dtbs-lts
+APPEND modules=${BOOT_MODULES} bdr.mode=shell quiet
 EOF
 
-cat > "$WORK/README-BDR.txt" <<EOF
+cat > "$ISO_ROOT/README-BDR.txt" <<EOF
 BDR Rescue ISO v${VERSION} (x86_64 BIOS + UEFI Hybrid)
 ======================================================
-Graba esta imagen en un pendrive USB (Rufus en modo DD, Balena Etcher, Ventoy o dd)
-o montala como unidad virtual en iDRAC / iLO / IPMI / Proxmox / VMware.
+Graba esta imagen en un pendrive USB (Balena Etcher, Ventoy, Rufus en modo DD o dd)
+o montala como unidad virtual en iDRAC / iLO / IPMI / Proxmox / VMware / VirtualBox.
 
 Al arrancar se iniciara automaticamente el asistente de restauracion bare-metal.
 EOF
 
-# Localizar rutas exactas de grub.cfg y syslinux.cfg dentro de la ISO base.
-GRUB_PATHS=$(xorriso -indev "$BASE_ISO" -find / -name "grub.cfg" 2>/dev/null | grep '^/' || true)
-SYSLINUX_PATHS=$(xorriso -indev "$BASE_ISO" -find / -name "syslinux.cfg" 2>/dev/null | grep '^/' || true)
-
 mkdir -p "$(dirname "$OUT_ISO")"
 rm -f "$OUT_ISO"
 
-MAP_ARGS=(
-  -map "$APKOVL" /bdr-rescue.apkovl.tar.gz
-  -map "$WORK/README-BDR.txt" /README-BDR.txt
-)
-for gp in $GRUB_PATHS; do
-  MAP_ARGS+=(-map "$WORK/grub.cfg" "$gp")
-done
-for sp in $SYSLINUX_PATHS; do
-  MAP_ARGS+=(-map "$WORK/syslinux.cfg" "$sp")
-done
-
-echo "== generando ISO híbrida BIOS+UEFI en $OUT_ISO…"
-xorriso \
-  -abort_on FAILURE \
-  -overwrite on \
-  -indev "$BASE_ISO" \
-  -outdev "$OUT_ISO" \
-  "${MAP_ARGS[@]}" \
-  -boot_image any replay \
-  -commit >/dev/null
+# 4. Generar ISO9660 híbrida de SESIÓN ÚNICA desde cero (idéntica arquitectura a mkimg.base.sh de Alpine).
+echo "== empaquetando ISO hibrida de sesion unica (BIOS + UEFI) en ${OUT_ISO}..."
+xorriso -as mkisofs \
+  -quiet \
+  -o "$OUT_ISO" \
+  -V "$VOL_ID" \
+  -J -R -l \
+  -b boot/syslinux/isolinux.bin \
+  -c boot/syslinux/boot.cat \
+  -no-emul-boot \
+  -boot-load-size 4 \
+  -boot-info-table \
+  -isohybrid-mbr "$ISO_ROOT/boot/syslinux/isohdpfx.bin" \
+  -eltorito-alt-boot \
+  -e boot/grub/efi.img \
+  -no-emul-boot \
+  -isohybrid-gpt-basdat \
+  "$ISO_ROOT"
 
 ls -lh "$OUT_ISO"
 echo "ISO generada correctamente: $OUT_ISO"

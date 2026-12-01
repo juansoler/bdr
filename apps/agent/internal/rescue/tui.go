@@ -197,7 +197,7 @@ func printBanner(out io.Writer) {
 	fmt.Fprintln(out, "")
 	fmt.Fprintln(out, "  ╔══════════════════════════════════════════════════════════════════╗")
 	fmt.Fprintf(out, "  ║  BDR RESCUE ENVIRONMENT · v%-37s ║\n", version.Version)
-	fmt.Fprintln(out, "  ║  Recuperación Bare-Metal de Equipos Completos (BIOS / UEFI)     ║")
+	fmt.Fprintln(out, "  ║  Recuperación Bare-Metal de Equipos Completos (BIOS / UEFI)      ║")
 	fmt.Fprintln(out, "  ╚══════════════════════════════════════════════════════════════════╝")
 	fmt.Fprintf(out, "  Firmware actual : %s\n", fw)
 	fmt.Fprintf(out, "  Red detectada   : %s\n", netLine)

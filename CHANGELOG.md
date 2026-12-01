@@ -2,6 +2,29 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.18.1] — 2026-12-01
+
+### Corregido
+
+- **Arranque BIOS y UEFI de la ISO oficial (`bdr-rescue-amd64.iso`)**:
+  - **Empaquetado ISO9660 híbrido de sesión única**: `scripts/build-rescue-iso.sh`
+    extrae ahora el árbol completo de Alpine y genera una imagen limpia desde el
+    sector 0 con `xorriso -as mkisofs` (MBR `isohybrid` + El Torito BIOS + El
+    Torito/GPT EFI) preservando el `Volume ID` exacto requerido por
+    `bootx64.efi`, en lugar de añadir una segunda sesión óptica (`pvd_lba=48`)
+    con `-indev`/`-outdev` que impedía el arranque en firmwares BIOS y UEFI.
+  - **Aislamiento del overlay `apkovl` y descompresión `.apk` multimiembro**:
+    las utilidades auxiliares (`lsblk`, `sgdisk`, `gptfdisk`, `efibootmgr`,
+    `ntfs-3g`, `parted`) y sus librerías compartidas se instalan aisladas bajo
+    `/opt/bdr/{bin,lib}` (descomprimiendo cada miembro gzip del paquete `.apk`
+    por separado), evitando cualquier colisión de ficheros con `alpine-base`
+    durante `apk add --overlay-from-stdin` en el `initramfs`.
+  - **Verificación automática de arranque real en CI (`scripts/test-rescue-iso-boot.sh`)**:
+    el workflow `release.yml` arranca `bdr-rescue-amd64.iso` en QEMU bajo tres
+    modos (**BIOS CD-ROM**, **UEFI CD-ROM** y **UEFI USB híbrido**) y verifica
+    que el sistema alcanza OpenRC con `bdr-agent` y las utilidades de disco
+    operativas antes de firmar y publicar la release.
+
 ## [0.18.0] — 2026-12-01
 
 ### Añadido
