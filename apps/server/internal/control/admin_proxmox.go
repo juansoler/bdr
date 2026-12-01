@@ -93,7 +93,10 @@ func (s *Server) pveInstancesList(w http.ResponseWriter, r *http.Request) {
 	var out []contracts.PVEVMList
 	err := s.Store.View(r.Context(), func(st *store.State) error {
 		for _, p := range st.PVE {
-			out = append(out, contracts.PVEVMList{InstanceID: p.ID, Name: p.Name, URL: p.URL, LastCheck: p.LastCheck})
+			out = append(out, contracts.PVEVMList{
+				InstanceID: p.ID, Name: p.Name, URL: p.URL,
+				LastCheck: p.LastCheck, AgentID: p.AgentID,
+			})
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 		return nil
@@ -529,6 +532,7 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	var jobID string
 	var jobType string
+	var auditAction string
 	err := s.Store.Update(r.Context(), func(st *store.State) error {
 		rp := st.RestorePoints[req.RestorePointID]
 		if rp == nil || rp.SnapshotID == "" {
@@ -552,15 +556,18 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 		var payload []byte
 		switch rp.Kind {
 		case "vm":
+			auditAction = "proxmox.vm.restore"
 			jobType = contracts.JobTypeRestoreVM
 			payload, _ = json.Marshal(contracts.RestoreVMJobPayload{
 				InstanceID: p.ID, ManifestKey: rp.SnapshotID,
 				StorageTargetID: rp.TargetID,
 				Mode:            mode, TargetVMID: req.TargetVMID,
 				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
-				Verify: req.Verify,
+				Verify:            req.Verify,
+				StartAfterRestore: req.StartAfterRestore,
 			})
 		case "lxc":
+			auditAction = "proxmox.lxc.restore"
 			jobType = contracts.JobTypeRestoreLXC
 			payload, _ = json.Marshal(contracts.RestoreLXCJobPayload{
 				InstanceID: p.ID, ManifestKey: rp.SnapshotID,
@@ -569,8 +576,57 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
 				Verify: req.Verify,
 			})
+		case "image":
+			if mode != "new" {
+				return fmt.Errorf("restaurar una imagen completa de equipo en Proxmox requiere crear una VM nueva (mode=new)")
+			}
+			cores := req.Cores
+			memMiB := req.MemoryMiB
+			if (cores <= 0 || memMiB <= 0) && rp.AgentID != "" {
+				if srcAgent := st.Agents[rp.AgentID]; srcAgent != nil && len(srcAgent.Inventory) > 0 {
+					var inv contracts.Inventory
+					if json.Unmarshal(srcAgent.Inventory, &inv) == nil {
+						if cores <= 0 && inv.CPUCores > 0 {
+							cores = inv.CPUCores
+							if cores < 2 {
+								cores = 2
+							} else if cores > 8 {
+								cores = 8
+							}
+						}
+						if memMiB <= 0 && inv.RAMMB > 0 {
+							mem := int(inv.RAMMB)
+							if mem < 4096 {
+								mem = 4096
+							} else if mem > 16384 {
+								mem = 16384
+							}
+							memMiB = mem
+						}
+					}
+				}
+			}
+			auditAction = "proxmox.p2v.restore"
+			jobType = contracts.JobTypeRestoreVM
+			payload, _ = json.Marshal(contracts.RestoreVMJobPayload{
+				InstanceID: p.ID, ManifestKey: rp.SnapshotID,
+				StorageTargetID: rp.TargetID,
+				Mode:            "new", TargetVMID: req.TargetVMID,
+				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
+				Verify:            req.Verify,
+				Cores:             cores,
+				MemoryMiB:         memMiB,
+				DiskBus:           strings.TrimSpace(strings.ToLower(req.DiskBus)),
+				NetBridge:         strings.TrimSpace(req.NetBridge),
+				NetModel:          strings.TrimSpace(strings.ToLower(req.NetModel)),
+				NetLinkDown:       req.NetLinkDown,
+				Firmware:          strings.TrimSpace(strings.ToLower(req.Firmware)),
+				TPM:               req.TPM,
+				SecureBoot:        req.SecureBoot,
+				StartAfterRestore: req.StartAfterRestore,
+			})
 		default:
-			return fmt.Errorf("el punto de restauración no es de una VM o contenedor de Proxmox")
+			return fmt.Errorf("el punto de restauración no es de una imagen, VM o contenedor de Proxmox")
 		}
 		id, _ := newID()
 		j := &store.Job{
@@ -587,10 +643,6 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
 		return
-	}
-	auditAction := "proxmox.vm.restore"
-	if jobType == contracts.JobTypeRestoreLXC {
-		auditAction = "proxmox.lxc.restore"
 	}
 	s.audit(r, a, auditAction, "proxmox_guest", req.TargetInstanceID, "ok", map[string]string{"job": jobID})
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})

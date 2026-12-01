@@ -7,7 +7,11 @@ import {
   api,
   type AgentList,
   type PVEInstanceSummary,
+  type PVEStorageItem,
+  type PVEStorageList,
   type PVEVMList,
+  type RestorePoint,
+  type RestorePointList,
   type RestorePointViewList,
   type StorageTargetList,
   type StorageTargetView,
@@ -17,8 +21,14 @@ import { useAuth } from "@/lib/auth";
 interface AgentSummary {
   id: string;
   hostname: string;
+  os_family?: string;
   agent_version?: string;
   last_seen_at?: string;
+  inventory?: {
+    cpu_cores?: number;
+    ram_mb?: number;
+    firmware?: { mode?: string; secure_boot?: boolean; tpm?: boolean };
+  };
 }
 
 export default function ProxmoxPage() {
@@ -45,6 +55,26 @@ export default function ProxmoxPage() {
   const [restoreName, setRestoreName] = useState("");
   const [restoreVMID, setRestoreVMID] = useState("");
 
+  // Asistente P2V: crear VM nueva desde un punto de recuperación de imagen completa / VSS.
+  const [p2vInstanceId, setP2vInstanceId] = useState<string | null>(null);
+  const [imageRPs, setImageRPs] = useState<RestorePoint[]>([]);
+  const [pveStorages, setPveStorages] = useState<Record<string, PVEStorageItem[]>>({});
+  const [p2vRpId, setP2vRpId] = useState("");
+  const [p2vStorage, setP2vStorage] = useState("");
+  const [p2vName, setP2vName] = useState("");
+  const [p2vVMID, setP2vVMID] = useState("");
+  const [p2vCores, setP2vCores] = useState("4");
+  const [p2vMemoryMiB, setP2vMemoryMiB] = useState("4096");
+  const [p2vDiskBus, setP2vDiskBus] = useState<"sata" | "scsi">("sata");
+  const [p2vNetBridge, setP2vNetBridge] = useState("vmbr0");
+  const [p2vNetLinkDown, setP2vNetLinkDown] = useState(true);
+  const [p2vFirmware, setP2vFirmware] = useState<"uefi" | "bios">("uefi");
+  const [p2vTPM, setP2vTPM] = useState(true);
+  const [p2vSecureBoot, setP2vSecureBoot] = useState(true);
+  const [p2vVerify, setP2vVerify] = useState(true);
+  const [p2vStart, setP2vStart] = useState(true);
+  const [pendingQueryRP, setPendingQueryRP] = useState<string | null>(null);
+
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [tokenUser, setTokenUser] = useState("root@pam");
@@ -65,7 +95,12 @@ export default function ProxmoxPage() {
       ]);
       setInstances(inst.items);
       setAgents((ag.items ?? []).map((a) => ({
-        id: a.id, hostname: a.hostname, agent_version: a.agent_version, last_seen_at: a.last_seen_at,
+        id: a.id,
+        hostname: a.hostname,
+        os_family: a.os_family,
+        agent_version: a.agent_version,
+        last_seen_at: a.last_seen_at,
+        inventory: a.inventory as AgentSummary["inventory"],
       })));
       setTargets(tg.items ?? []);
     } catch (err) {
@@ -78,6 +113,130 @@ export default function ProxmoxPage() {
   useEffect(() => {
     if (token) load();
   }, [token, load]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const qp = new URLSearchParams(window.location.search).get("restore_image");
+    if (qp) setPendingQueryRP(qp);
+  }, []);
+
+  const applyP2VDefaultsForRP = useCallback((rpId: string, rpList: RestorePoint[]) => {
+    const rp = rpList.find((r) => r.id === rpId);
+    if (!rp) return;
+    const srcAgent = agents.find((a) => a.id === rp.agent_id);
+    const host = (rp.hostname || srcAgent?.hostname || "restored").toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/^-+|-+$/g, "");
+    setP2vName(`${host || "restored"}-pve`);
+
+    const isWin = !srcAgent || srcAgent.os_family === "windows" || !srcAgent.os_family;
+    setP2vDiskBus(isWin ? "sata" : "scsi");
+
+    const inv = srcAgent?.inventory;
+    if (inv?.cpu_cores && inv.cpu_cores > 0) {
+      setP2vCores(String(Math.min(8, Math.max(2, inv.cpu_cores))));
+    } else {
+      setP2vCores("4");
+    }
+    if (inv?.ram_mb && inv.ram_mb > 0) {
+      setP2vMemoryMiB(String(Math.min(16384, Math.max(4096, inv.ram_mb))));
+    } else {
+      setP2vMemoryMiB("4096");
+    }
+    const fw = inv?.firmware?.mode === "bios" ? "bios" : "uefi";
+    setP2vFirmware(fw);
+    setP2vTPM(isWin && fw === "uefi");
+    setP2vSecureBoot(inv?.firmware?.secure_boot ?? isWin);
+  }, [agents]);
+
+  const openP2VWizard = useCallback(async (instanceId: string, preferredRpId?: string) => {
+    setBusy(`p2v-load-${instanceId}`);
+    setError(null);
+    try {
+      const [rpsOut, stOut] = await Promise.all([
+        api<RestorePointList>("/api/v1/admin/restore-points?limit=150", token),
+        api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${instanceId}/storage`, token),
+      ]);
+      const imgs = (rpsOut.items ?? []).filter((r) => r.kind === "image");
+      const imgStorages = (stOut.items ?? []).filter((s) =>
+        (s.content ?? "").split(",").map((c) => c.trim()).includes("images"),
+      );
+      setImageRPs(imgs);
+      setPveStorages((prev) => ({ ...prev, [instanceId]: imgStorages }));
+      setP2vInstanceId(instanceId);
+
+      const chosenStorage = imgStorages[0]?.storage ?? "";
+      setP2vStorage(chosenStorage);
+
+      const chosenRP = (preferredRpId && imgs.some((r) => r.id === preferredRpId))
+        ? preferredRpId
+        : (imgs[0]?.id ?? "");
+      setP2vRpId(chosenRP);
+      if (chosenRP) {
+        applyP2VDefaultsForRP(chosenRP, imgs);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudieron cargar las imágenes o storages de Proxmox.");
+    } finally {
+      setBusy(null);
+    }
+  }, [token, applyP2VDefaultsForRP]);
+
+  useEffect(() => {
+    if (!pendingQueryRP || loading || instances.length === 0) return;
+    const withAgent = instances.find((i) => i.agent_id) ?? instances[0];
+    if (withAgent) {
+      const targetRp = pendingQueryRP;
+      setPendingQueryRP(null);
+      void openP2VWizard(withAgent.instance_id, targetRp);
+    }
+  }, [pendingQueryRP, loading, instances, openP2VWizard]);
+
+  async function launchP2VRestore(e: React.FormEvent) {
+    e.preventDefault();
+    if (!p2vInstanceId || !p2vRpId) {
+      setError("Selecciona una imagen de equipo para restaurar.");
+      return;
+    }
+    if (!p2vStorage) {
+      setError("Selecciona el storage destino en Proxmox.");
+      return;
+    }
+    setBusy(`p2v-go-${p2vInstanceId}`);
+    setError(null);
+    try {
+      const rp = imageRPs.find((r) => r.id === p2vRpId);
+      const srcAgent = agents.find((a) => a.id === rp?.agent_id);
+      const isWin = !srcAgent || srcAgent.os_family === "windows" || !srcAgent.os_family;
+      const out = await api<{ job_id: string }>("/api/v1/admin/proxmox/restore", token, {
+        method: "POST",
+        body: JSON.stringify({
+          restore_point_id: p2vRpId,
+          target_instance_id: p2vInstanceId,
+          mode: "new",
+          target_vmid: Number(p2vVMID) || 0,
+          target_name: p2vName.trim() || undefined,
+          target_storage: p2vStorage,
+          cores: Number(p2vCores) || 4,
+          memory_mib: Number(p2vMemoryMiB) || 4096,
+          disk_bus: p2vDiskBus,
+          net_bridge: p2vNetBridge.trim() || "vmbr0",
+          net_model: isWin ? "e1000" : "virtio",
+          net_link_down: p2vNetLinkDown,
+          firmware: p2vFirmware,
+          tpm: p2vTPM,
+          secure_boot: p2vSecureBoot,
+          verify: p2vVerify,
+          start_after_restore: p2vStart,
+        }),
+      });
+      setNotice(`Restauración P2V en marcha (job ${out.job_id.slice(0, 8)}). Consulta su progreso en Jobs.`);
+      setP2vInstanceId(null);
+      setP2vVMID("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo lanzar la restauración P2V.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function loadVMs(instanceId: string) {
     setBusy(instanceId);
@@ -337,8 +496,14 @@ export default function ProxmoxPage() {
                     )}
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" onClick={() => startEdit(inst.instance_id)}>Editar</Button>
+                  <Button size="sm" variant="secondary"
+                    disabled={!boundAgent}
+                    loading={busy === `p2v-load-${inst.instance_id}`}
+                    onClick={() => openP2VWizard(inst.instance_id)}>
+                    Crear VM desde imagen (P2V)
+                  </Button>
                   <Button size="sm" variant="ghost" loading={busy === inst.instance_id}
                     onClick={() => loadVMs(inst.instance_id)}>Ver VMs</Button>
                   <Button size="sm" variant="ghost" loading={busy === inst.instance_id}
@@ -440,6 +605,133 @@ export default function ProxmoxPage() {
                   Pulsa «Ver VMs» para consultar el inventario.
                 </p>
               )}
+
+              {p2vInstanceId === inst.instance_id ? (
+                <form onSubmit={launchP2VRestore} className="mt-4 border border-ice/40 bg-ink-900/60 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-widest2 text-ice">
+                        P2V · Crear VM nueva desde backup de imagen / VSS
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Crea una máquina virtual en <strong className="text-slate-200">{inst.name}</strong> y vuelca los discos
+                        del punto de recuperación elegido (incluidas imágenes Windows con VSS y exclusiones de carpetas).
+                      </p>
+                    </div>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setP2vInstanceId(null)}>Cerrar</Button>
+                  </div>
+
+                  {imageRPs.length === 0 ? (
+                    <p className="mt-3 font-mono text-xs text-alert">
+                      No hay puntos de recuperación de imagen completa (kind=image) disponibles todavía.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <Field label="Imagen de equipo a restaurar">
+                          <select
+                            value={p2vRpId}
+                            onChange={(e) => {
+                              setP2vRpId(e.target.value);
+                              applyP2VDefaultsForRP(e.target.value, imageRPs);
+                            }}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            {imageRPs.map((rp) => (
+                              <option key={rp.id} value={rp.id}>
+                                {(rp.hostname || rp.agent_id.slice(0, 8))} · {rp.created_at.slice(0, 16).replace("T", " ")} · {Math.round((rp.size_bytes ?? 0) / (1 << 30))} GiB ({rp.consistency})
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Storage destino en Proxmox" hint="Solo storages que admiten discos (images)">
+                          <select
+                            value={p2vStorage}
+                            onChange={(e) => setP2vStorage(e.target.value)}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                            required
+                          >
+                            {(pveStorages[inst.instance_id] ?? []).length === 0 ? (
+                              <option value="">Sin storages de imágenes detectados</option>
+                            ) : (
+                              (pveStorages[inst.instance_id] ?? []).map((st) => (
+                                <option key={st.storage} value={st.storage}>
+                                  {st.storage} ({st.type}) · {Math.round((st.avail ?? 0) / (1 << 30))} GiB libres
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </Field>
+                        <Field label="Nombre de la nueva VM">
+                          <Input value={p2vName} onChange={(e) => setP2vName(e.target.value)} placeholder="win11-pve" required />
+                        </Field>
+                        <Field label="VMID (opcional)" hint="Vacío = siguiente ID libre en el nodo">
+                          <Input value={p2vVMID} onChange={(e) => setP2vVMID(e.target.value)} placeholder="120" inputMode="numeric" />
+                        </Field>
+                        <Field label="CPU (cores)">
+                          <Input type="number" min={1} max={64} value={p2vCores} onChange={(e) => setP2vCores(e.target.value)} />
+                        </Field>
+                        <Field label="Memoria RAM (MiB)">
+                          <Input type="number" min={512} step={512} value={p2vMemoryMiB} onChange={(e) => setP2vMemoryMiB(e.target.value)} />
+                        </Field>
+                        <Field label="Bus de disco" hint="SATA arranca Windows sin drivers VirtIO previos">
+                          <select
+                            value={p2vDiskBus}
+                            onChange={(e) => setP2vDiskBus(e.target.value as "sata" | "scsi")}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            <option value="sata">SATA (recomendado para Windows físico → VM)</option>
+                            <option value="scsi">VirtIO SCSI (Linux o Windows con VirtIO instalado)</option>
+                          </select>
+                        </Field>
+                        <Field label="Bridge de red">
+                          <Input value={p2vNetBridge} onChange={(e) => setP2vNetBridge(e.target.value)} placeholder="vmbr0" />
+                        </Field>
+                        <Field label="Firmware">
+                          <select
+                            value={p2vFirmware}
+                            onChange={(e) => setP2vFirmware(e.target.value as "uefi" | "bios")}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            <option value="uefi">UEFI (OVMF + ESP)</option>
+                            <option value="bios">Legacy BIOS (SeaBIOS)</option>
+                          </select>
+                        </Field>
+                      </div>
+
+                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                          <input type="checkbox" checked={p2vNetLinkDown} onChange={(e) => setP2vNetLinkDown(e.target.checked)} className="accent-signal" />
+                          Iniciar con red desconectada (evita conflicto de IP/AD)
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                          <input type="checkbox" checked={p2vTPM} onChange={(e) => setP2vTPM(e.target.checked)} className="accent-signal" />
+                          Añadir vTPM 2.0 (recomendado en Windows 11/Server)
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                          <input type="checkbox" checked={p2vSecureBoot} onChange={(e) => setP2vSecureBoot(e.target.checked)} disabled={p2vFirmware !== "uefi"} className="accent-signal" />
+                          Secure Boot (claves Microsoft preinstaladas)
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                          <input type="checkbox" checked={p2vVerify} onChange={(e) => setP2vVerify(e.target.checked)} className="accent-signal" />
+                          Verificar discos bit a bit (SHA-256) antes de arrancar
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-300">
+                          <input type="checkbox" checked={p2vStart} onChange={(e) => setP2vStart(e.target.checked)} className="accent-signal" />
+                          Arrancar la VM automáticamente al finalizar
+                        </label>
+                      </div>
+
+                      <div className="mt-4 flex justify-end gap-2">
+                        <Button type="button" variant="ghost" onClick={() => setP2vInstanceId(null)}>Cancelar</Button>
+                        <Button type="submit" loading={busy === `p2v-go-${inst.instance_id}`} disabled={!p2vStorage || !p2vRpId}>
+                          Crear VM y restaurar
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              ) : null}
 
               {restoreFor ? (
                 <div className="mt-4 border border-ink-600 bg-ink-900/50 p-4">

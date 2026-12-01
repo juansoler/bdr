@@ -903,6 +903,21 @@ export interface RestorePointViewList {
   items: RestorePoint[];
 }
 
+export interface PVEStorageItem {
+  storage: string;
+  type: string;
+  total: number;
+  used: number;
+  avail: number;
+  content: string;
+  path?: string;
+}
+
+export interface PVEStorageList {
+  node: string;
+  items: PVEStorageItem[];
+}
+
 export interface StorageTargetView {
   id: string;
   name: string;

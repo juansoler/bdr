@@ -299,9 +299,19 @@ export default function RestorePointsPage() {
                                 restaurar en Proxmox →
                               </Link>
                             ) : (
-                              <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
-                                {rp.kind === "image" ? "Restaurar equipo" : "Restaurar"}
-                              </Button>
+                              <>
+                                {rp.kind === "image" ? (
+                                  <Link
+                                    href={`/proxmox?restore_image=${encodeURIComponent(rp.id)}`}
+                                    className="border border-ice/40 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest2 text-ice transition hover:bg-ice/10"
+                                  >
+                                    Crear VM en Proxmox
+                                  </Link>
+                                ) : null}
+                                <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
+                                  {rp.kind === "image" ? "Restaurar equipo" : "Restaurar"}
+                                </Button>
+                              </>
                             )}
                             <Button size="sm" variant="danger" onClick={() => setDeleting(rp)}>
                               Eliminar

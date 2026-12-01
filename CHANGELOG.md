@@ -2,6 +2,31 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.19.1] — 2026-12-01
+
+### Añadido
+
+- **Restauración P2V directa a Proxmox desde backups de imagen completa / VSS**:
+  - **Panel web (`/proxmox` y `/restore-points`)**: nuevo asistente
+    **«Crear VM desde imagen (P2V)»** en cada instancia Proxmox con agente
+    vinculado (y enlace directo desde los puntos de recuperación `kind=image`).
+    Permite elegir el punto de recuperación, storage de imágenes en Proxmox
+    (mostrando espacio libre), nombre/VMID, CPU/RAM (pre-rellenados desde el
+    inventario del equipo origen), bus de disco (`SATA` recomendado para
+    arrancar Windows físico sin drivers VirtIO previos, o `VirtIO SCSI`),
+    bridge de red, aislamiento con cable desconectado (`link_down=1`), UEFI +
+    vTPM 2.0, Secure Boot, verificación física `SHA-256` y arranque automático.
+  - **Plano de control (`POST /api/v1/admin/proxmox/restore`)**: acepta puntos
+    `kind=image` en modo `new`, hereda defaults razonables de CPU/RAM del
+    inventario del agente origen y encola el job `RESTORE_VM` en el agente del
+    nodo PVE; `GET /api/v1/admin/proxmox/instances` incluye ahora `agent_id`.
+  - **Agente en nodo Proxmox (`RESTORE_VM` / `pve_p2v.go`)**: sintetiza la
+    configuración de la VM (`q35`, `ovmf`/`seabios`, `efidisk0`, `tpmstate0`,
+    discos `sataN`/`scsiN`), vuelca los discos sin pisar `efidisk0` ni
+    `tpmstate0`, ejecuta `VerifyTargetDisk`, vacía las carpetas excluidas en
+    capturas VSS (`PruneExcludedPaths`), recoloca GPT secundaria (`sgdisk -e`)
+    y asegura el cargador fallback `\EFI\Boot\bootx64.efi` en la ESP.
+
 ## [0.19.0] — 2026-12-01
 
 ### Añadido

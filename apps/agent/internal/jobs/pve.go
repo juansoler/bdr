@@ -394,22 +394,45 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: err.Error()}
 	}
-	var manifest pkgimg.Manifest
-	if err := json.Unmarshal(mb, &manifest); err != nil {
+	parsedManifest, err := pkgimg.UnManifestForRestore(mb)
+	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto inválido: " + err.Error()}
 	}
-	if manifest.VM == nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de una VM de Proxmox"}
-	}
+	manifest := *parsedManifest
 	if err := manifest.VerifyStructure(); err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto íntegro fallido: " + err.Error()}
 	}
 
 	targetVMID := payload.TargetVMID
-	targetCfg := manifest.VM.Config
 	if payload.Mode != "new" && payload.Mode != "in_place" {
 		payload.Mode = "in_place"
 	}
+
+	var p2vDiskKeys map[int]string
+	isP2V := manifest.VM == nil
+	if isP2V {
+		if manifest.Kind != "image" {
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de una VM ni de una imagen de equipo"}
+		}
+		if payload.Mode != "new" {
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "restaurar una imagen completa en Proxmox requiere mode=new"}
+		}
+		storage := strings.TrimSpace(payload.TargetStorage)
+		if storage == "" {
+			storage, err = defaultPVEImageStorage()
+			if err != nil {
+				return nil, &CodeError{Code: "E_VM_CREATE", Message: err.Error()}
+			}
+			payload.TargetStorage = storage
+		}
+		vmMeta, keyMap, serr := synthesizeP2VConfig(manifest, payload, storage)
+		if serr != nil {
+			return nil, &CodeError{Code: "E_VALIDATION", Message: serr.Error()}
+		}
+		manifest.VM = vmMeta
+		p2vDiskKeys = keyMap
+	}
+	targetCfg := manifest.VM.Config
 
 	// Estado de reanudación: los streams escritos y verificados en un
 	// intento anterior se saltan; el estado se elimina al terminar bien.
@@ -523,7 +546,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			case strings.HasPrefix(k, "net") || k == "scsihw" || k == "bios" ||
 				k == "machine" || k == "ostype" || k == "cores" || k == "memory" ||
 				k == "sockets" || k == "cpu" || k == "cpuunits" || k == "vga" ||
-				k == "serial" || k == "onboot" || k == "agent" || k == "boot":
+				k == "serial" || k == "serial0" || k == "onboot" || k == "agent" || k == "boot":
 				args = append(args, "--"+k+"="+v)
 			}
 		}
@@ -573,8 +596,13 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		totalStreams := len(manifest.Streams)
 		for _, d := range manifest.Disks {
 			key := fmt.Sprintf("disk%d", d.Index)
-			// La clave original del disco vive en la config de la VM origen.
-			origKey := manifestKeyForDisk(manifest, d.Index)
+			var origKey string
+			if p2vDiskKeys != nil {
+				origKey = p2vDiskKeys[d.Index]
+			} else {
+				// La clave original del disco vive en la config de la VM origen.
+				origKey = manifestKeyForDisk(manifest, d.Index)
+			}
 			if origKey == "" {
 				origKey = key
 			}
@@ -651,6 +679,10 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			image.PruneExcludedPaths(ctx, dev, manifest, d.Index, func(warn string) {
 				r.Log.Warn(warn)
 			})
+			if isP2V {
+				finalizeP2VDiskBoot(ctx, dev, devSize, d, manifest, r.Log)
+			}
+			bytesWritten += d.TotalBytes
 			cleanup()
 		}
 
@@ -658,8 +690,11 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			_, _ = runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--onboot=1")
 		}
 		// Arranca la VM restaurada (en new porque es una máquina nueva; en
-		// in_place porque la detuvimos para escribir).
-		_, _ = runProbe(300, "qm", "start", strconv.Itoa(targetVMID))
+		// in_place porque la detuvimos para escribir), salvo que el operador
+		// pidiera explícitamente dejarla apagada.
+		if payload.StartAfterRestore == nil || *payload.StartAfterRestore {
+			_, _ = runProbe(300, "qm", "start", strconv.Itoa(targetVMID))
+		}
 
 		verify := payload.Verify == nil || *payload.Verify
 		return json.Marshal(map[string]any{

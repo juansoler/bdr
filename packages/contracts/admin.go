@@ -698,6 +698,17 @@ type RestoreVMRequest struct {
 	TargetName       string `json:"target_name,omitempty"`
 	TargetStorage    string `json:"target_storage,omitempty"`
 	Verify           *bool  `json:"verify,omitempty"` // nil o true = verificar bit a bit antes de arrancar
+	// Parámetros opcionales P2V (cuando el punto es kind="image"):
+	Cores             int    `json:"cores,omitempty"`
+	MemoryMiB         int    `json:"memory_mib,omitempty"`
+	DiskBus           string `json:"disk_bus,omitempty"`            // "sata" | "scsi"
+	NetBridge         string `json:"net_bridge,omitempty"`          // p. ej. "vmbr0"
+	NetModel          string `json:"net_model,omitempty"`           // "e1000" | "virtio"
+	NetLinkDown       *bool  `json:"net_link_down,omitempty"`       // true = cable virtual desconectado
+	Firmware          string `json:"firmware,omitempty"`            // "uefi" | "bios"
+	TPM               *bool  `json:"tpm,omitempty"`                 // vTPM 2.0
+	SecureBoot        *bool  `json:"secure_boot,omitempty"`         // pre-enrolled-keys=1|0
+	StartAfterRestore *bool  `json:"start_after_restore,omitempty"` // nil o true = qm start al terminar
 }
 
 // --- Copia de seguridad y restauración de configuración (migración) ---
