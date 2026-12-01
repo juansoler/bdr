@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/juansoler/bdr/apps/agent/internal/inventory"
 	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/juansoler/bdr/packages/logging"
@@ -45,6 +46,10 @@ type ImageRunner struct {
 	Log         *logging.Logger
 	KopiaBinary string
 	KopiaConfig string // modo heredado; vacío = conexión del agente
+	// AgentID es la identidad del agente; se sella en el manifiesto
+	// (agent_id). Sin él Validate rechaza la captura: la ISO de rescate
+	// exige manifest_id, run_id y agent_id.
+	AgentID string
 }
 
 // NewImageRunner crea el runner de imágenes.
@@ -92,6 +97,8 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		SchemaVersion:            1,
 		ManifestID:               fmt.Sprintf("img-%s-%d", payload.PlanID, start.UnixMilli()),
 		RunID:                    payload.PlanID,
+		AgentID:                  r.AgentID,
+		Host:                     hostIdentity(ctx),
 		Kind:                     "image",
 		ImageMode:                pkgimg.ModeRawDisk,
 		Consistency:              "crash_consistent",
@@ -380,10 +387,51 @@ type captureResult struct {
 	result      []byte
 }
 
+// hostIdentity describe el equipo físico que se está capturando (hostname,
+// familia y versión de SO, arquitectura) a partir del inventario del agente.
+func hostIdentity(ctx context.Context) pkgimg.Host {
+	host := pkgimg.Host{OSFamily: runtime.GOOS, Arch: runtime.GOARCH}
+	inv, err := inventory.Collect(ctx)
+	if err != nil {
+		return host
+	}
+	if inv.Hostname != "" {
+		host.Hostname = inv.Hostname
+	}
+	if inv.OSFamily != "" {
+		host.OSFamily = inv.OSFamily
+	}
+	if inv.OSVersion != "" {
+		host.OSVersion = inv.OSVersion
+	}
+	if inv.Arch != "" {
+		host.Arch = inv.Arch
+	}
+	return host
+}
+
+// guestOSFamily clasifica el ostype de qm config (win11, l26, other…) en la
+// familia que espera el manifiesto. Los contenedores LXC son siempre Linux.
+func guestOSFamily(ostype string) string {
+	switch {
+	case strings.HasPrefix(ostype, "w"):
+		return "windows"
+	case strings.HasPrefix(ostype, "l"), ostype == "":
+		return "linux"
+	}
+	return "other"
+}
+
 // finishCapture sella el manifiesto (Tooling.ManifestSHA256), lo sube como objeto y serializa el resultado.
 func finishCapture(ctx context.Context, dest uploadDest, manifest *pkgimg.Manifest,
 	ns string, progress func(percent int, msg string, bytesDone int64), bytesDone int64) (captureResult, error) {
 
+	// Valida antes de sellar: hasta 0.18.1 los runners no sellaban agent_id y
+	// la ISO de rescate (UnManifest) rechazaba toda imagen. Un manifiesto
+	// incompleto debe fallar aquí, en captura, no en el rescate.
+	if err := manifest.Validate(); err != nil {
+		return captureResult{}, &CodeError{Code: "E_IMAGE_MANIFEST", Message: "manifiesto de imagen incompleto: " + err.Error()}
+	}
 	mb, err := manifest.Seal()
 	if err != nil {
 		return captureResult{}, &CodeError{Code: "E_INTERNAL", Message: "manifiesto: " + err.Error()}

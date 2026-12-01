@@ -24,6 +24,7 @@ import (
 	"github.com/juansoler/bdr/apps/server/internal/auth"
 	"github.com/juansoler/bdr/apps/server/internal/store"
 	"github.com/juansoler/bdr/packages/contracts"
+	pkgimg "github.com/juansoler/bdr/packages/image"
 )
 
 // Alfabeto Crockford sin caracteres ambiguos (0/O/1/I/L) para teclear en consola física.
@@ -284,6 +285,18 @@ func (s *Server) handleRescueSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 2b. Validar el manifiesto ANTES de consumir el código de un solo uso.
+	// Hasta 0.18.1 los agentes sellaban las imágenes sin agent_id y la ISO
+	// las rechazaba ("manifest_id, run_id y agent_id son obligatorios") con
+	// el código ya gastado. Se rellena desde el punto de recuperación, se
+	// vuelve a sellar y se entrega completo; si es irrecuperable, el código
+	// sigue válido para un reintento.
+	manifestBytes, err = normalizeRescueManifest(manifestBytes, rpCopy.AgentID)
+	if err != nil {
+		s.problem(w, r, http.StatusBadGateway, "E_MANIFEST", "El manifiesto de imagen almacenado en el destino es inválido: "+err.Error())
+		return
+	}
+
 	// 3. Consumir el código de forma atómica y registrar el session_token para reporte final.
 	sessionToken, err := auth.NewSecret(32)
 	if err != nil {
@@ -330,6 +343,24 @@ func (s *Server) handleRescueSession(w http.ResponseWriter, r *http.Request) {
 		ManifestRaw:    json.RawMessage(manifestBytes),
 		Credentials:    creds,
 	})
+}
+
+// normalizeRescueManifest valida el manifiesto leído del destino para su
+// restauración y rellena agent_id desde el punto de recuperación cuando el
+// agente que lo capturó no lo selló (<= 0.18.1). Si cambia algo lo vuelve a
+// sellar: la ISO comprueba Tooling.ManifestSHA256 en VerifyStructure y un
+// manifiesto tocado sin re-sellar fallaría como "alterado". Si no cambia
+// nada devuelve los bytes originales tal cual están almacenados.
+func normalizeRescueManifest(raw []byte, agentID string) ([]byte, error) {
+	m, err := pkgimg.UnManifestForRestore(raw)
+	if err != nil {
+		return nil, err
+	}
+	if m.AgentID != "" || agentID == "" {
+		return raw, nil
+	}
+	m.AgentID = agentID
+	return m.Seal()
 }
 
 // unsealTargetCredentials construye RepositoryCredentials listas para lectura

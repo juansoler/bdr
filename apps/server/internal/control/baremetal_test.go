@@ -177,6 +177,146 @@ func TestBareMetalTokenAndRescueSessionFlow(t *testing.T) {
 	}
 }
 
+// rescueFixture levanta un servidor con un destino filesystem local que
+// contiene el manifiesto dado (sellado tal cual lo haría el agente) y un punto
+// de recuperación de imagen que lo señala desde el agente "ag-1". Devuelve el
+// servidor de prueba y la ruta del manifiesto en disco.
+func rescueFixture(t *testing.T, m pkgimg.Manifest) (*httptest.Server, string) {
+	t.Helper()
+	storageDir := t.TempDir()
+	manifestBytes, err := m.Seal()
+	if err != nil {
+		t.Fatalf("seal manifest: %v", err)
+	}
+	manifestRel := "backup/srv-erp/2026-11-30/image/manifest-" + m.ManifestID + ".json"
+	if m.ManifestID == "" {
+		manifestRel = "backup/srv-erp/2026-11-30/image/manifest-legacy.json"
+	}
+	fullManifestPath := filepath.Join(storageDir, filepath.FromSlash(manifestRel))
+	if err := os.MkdirAll(filepath.Dir(fullManifestPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(fullManifestPath, manifestBytes, 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	st := store.NewMemory()
+	srv := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "0.18.2")
+	srv.Box = testBox(t)
+	now := time.Now().UTC()
+	if err := st.Update(context.Background(), func(s *store.State) error {
+		s.Storage["tg-fs"] = &store.StorageTarget{
+			ID: "tg-fs", Name: "NAS Local", Kind: contracts.RepoKindFilesystem,
+			Path: storageDir, Enabled: true, CreatedAt: now,
+		}
+		s.RestorePoints["rp-img"] = &store.RestorePoint{
+			ID: "rp-img", AgentID: "ag-1", Kind: "image",
+			SnapshotID: manifestRel, TargetID: "tg-fs",
+			SourceHost: "srv-erp", SizeBytes: 4096, CreatedAt: now,
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed store: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts, fullManifestPath
+}
+
+func rescueCodeFor(t *testing.T, ts *httptest.Server) string {
+	t.Helper()
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/restores/bare-metal/tokens", adminToken,
+		contracts.BareMetalTokenRequest{RestorePointID: "rp-img", TTLMinutes: 60})
+	if status != http.StatusCreated {
+		t.Fatalf("crear código bare-metal: %d %s", status, body)
+	}
+	var tokResp contracts.BareMetalTokenResponse
+	if err := json.Unmarshal(body, &tokResp); err != nil {
+		t.Fatalf("json token: %v", err)
+	}
+	return tokResp.Code
+}
+
+// legacyAgentManifest es el manifiesto tal y como lo sellaba el agente hasta
+// 0.18.1: con manifest_id y run_id pero SIN agent_id ni host.
+func legacyAgentManifest(manifestID string) pkgimg.Manifest {
+	return pkgimg.Manifest{
+		SchemaVersion: pkgimg.SchemaVersion,
+		ManifestID:    manifestID,
+		RunID:         "plan-1",
+		Kind:          "image",
+		ImageMode:     pkgimg.ModeRawDisk,
+		Consistency:   "crash_consistent",
+		CapturedAt:    time.Now().UTC().Format(time.RFC3339),
+		Disks:         []pkgimg.Disk{{Index: 0, Table: "gpt", SectorSize: 512, TotalBytes: 4096}},
+		Streams: []pkgimg.Stream{
+			{Disk: 0, Segment: 0, Name: "disk0-seg0000", Offset: 0, Bytes: 4096, Zero: true, State: pkgimg.SegmentCompleted},
+		},
+	}
+}
+
+// TestRescueSessionLegacyManifestWithoutAgentID reproduce el fallo real de la
+// ISO 0.18.0–0.18.1: toda imagen capturada llegaba sin agent_id y la ISO la
+// rechazaba con "manifest_id, run_id y agent_id son obligatorios". El servidor
+// debe entregarla completa sin tocar el objeto almacenado.
+func TestRescueSessionLegacyManifestWithoutAgentID(t *testing.T) {
+	ts, manifestPath := rescueFixture(t, legacyAgentManifest("img-plan-1-1"))
+
+	code := rescueCodeFor(t, ts)
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/rescue/session", "",
+		contracts.RescueSessionRequest{Code: code, Hostname: "bdr-rescue-live"})
+	if status != http.StatusOK {
+		t.Fatalf("canjear sesión rescue: %d %s", status, body)
+	}
+	var sessResp contracts.RescueSessionResponse
+	if err := json.Unmarshal(body, &sessResp); err != nil {
+		t.Fatalf("json session: %v", err)
+	}
+
+	// Lo que hace la ISO: parser estricto (UnManifest) y VerifyStructure.
+	parsed, err := pkgimg.UnManifest(sessResp.ManifestRaw)
+	if err != nil {
+		t.Fatalf("la ISO rechazaría el manifiesto entregado: %v", err)
+	}
+	if parsed.AgentID != "ag-1" {
+		t.Fatalf("agent_id no se rellenó desde el punto de recuperación: %q", parsed.AgentID)
+	}
+	if err := parsed.VerifyStructure(); err != nil {
+		t.Fatalf("sello inconsistente tras rellenar agent_id: %v", err)
+	}
+
+	// El objeto del destino queda intacto: solo cambia la copia entregada.
+	stored, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("leer manifiesto almacenado: %v", err)
+	}
+	if legacy, err := pkgimg.UnManifestForRestore(stored); err != nil || legacy.AgentID != "" {
+		t.Fatalf("el objeto almacenado no debía modificarse: %+v %v", legacy, err)
+	}
+}
+
+// TestRescueSessionInvalidManifestDoesNotBurnCode comprueba que un manifiesto
+// irrecuperable (sin manifest_id) falla con 502 SIN consumir el código de un
+// solo uso: antes la ISO descubría el fallo después del canje y cada intento
+// quemaba un código.
+func TestRescueSessionInvalidManifestDoesNotBurnCode(t *testing.T) {
+	broken := legacyAgentManifest("")
+	broken.RunID = ""
+	ts, _ := rescueFixture(t, broken)
+
+	code := rescueCodeFor(t, ts)
+	for attempt := 1; attempt <= 2; attempt++ {
+		status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/rescue/session", "",
+			contracts.RescueSessionRequest{Code: code, Hostname: "bdr-rescue-live"})
+		if status != http.StatusBadGateway {
+			t.Fatalf("intento %d: esperaba 502 por manifiesto inválido, got %d: %s", attempt, status, body)
+		}
+		if !strings.Contains(string(body), "E_MANIFEST") || strings.Contains(string(body), "E_TOKEN_USED") {
+			t.Fatalf("intento %d: problema inesperado: %s", attempt, body)
+		}
+	}
+}
+
 func TestRescueISODownloadAndFallback(t *testing.T) {
 	downloadsDir := t.TempDir()
 	srv := control.New(store.NewMemory(), adminToken, logging.NewWithWriter(io.Discard, "error"), "0.18.0")

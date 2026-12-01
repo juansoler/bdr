@@ -330,7 +330,10 @@ func redeemAssistedSession(
 	if err := json.Unmarshal(body, &sess); err != nil {
 		return nil, fmt.Errorf("respuesta inválida del servidor: %w", err)
 	}
-	manifest, err := pkgimg.UnManifest(sess.ManifestRaw)
+	// El servidor rellena agent_id de los manifiestos legados antes de
+	// entregarlos, pero una ISO nueva también debe canjear contra servidores
+	// antiguos que no lo hacen.
+	manifest, err := pkgimg.UnManifestForRestore(sess.ManifestRaw)
 	if err != nil {
 		return nil, fmt.Errorf("manifiesto inválido: %w", err)
 	}

@@ -97,3 +97,53 @@ func TestManifestVSSExcludesSealRoundtrip(t *testing.T) {
 		t.Fatalf("Partition.ExcludedPaths = %v", got)
 	}
 }
+
+// TestUnManifestForRestoreToleratesLegacyAgentID reproduce el manifiesto que
+// sellaban los agentes <= 0.18.1 (sin agent_id): la ruta de restauración debe
+// admitirlo y la estricta no, para que una captura incompleta nunca vuelva a
+// colarse.
+func TestUnManifestForRestoreToleratesLegacyAgentID(t *testing.T) {
+	legacy := &Manifest{
+		SchemaVersion: 1, ManifestID: "img-legacy", RunID: "plan-1", Kind: "image",
+		ImageMode: ModeRawDisk, Consistency: "crash_consistent", CapturedAt: "2026-11-30T08:00:00Z",
+		Disks:   []Disk{{Index: 0, Table: "gpt", TotalBytes: 1024}},
+		Streams: []Stream{{Disk: 0, Segment: 0, Name: "disk0-seg0000", Offset: 0, Bytes: 1024, Zero: true}},
+	}
+	raw, err := legacy.Seal()
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	if _, err := UnManifest(raw); err == nil {
+		t.Fatal("UnManifest estricto debe rechazar un manifiesto sin agent_id")
+	}
+	got, err := UnManifestForRestore(raw)
+	if err != nil {
+		t.Fatalf("UnManifestForRestore: %v", err)
+	}
+	if err := got.VerifyStructure(); err != nil {
+		t.Fatalf("VerifyStructure del manifiesto legado: %v", err)
+	}
+
+	// Rellenar agent_id y volver a sellar (lo que hace bdr-control al canjear
+	// un código) da un manifiesto válido para la ruta estricta y con el sello
+	// consistente.
+	got.AgentID = "ag-1"
+	resealed, err := got.Seal()
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	strict, err := UnManifest(resealed)
+	if err != nil {
+		t.Fatalf("UnManifest tras rellenar agent_id: %v", err)
+	}
+	if err := strict.VerifyStructure(); err != nil {
+		t.Fatalf("VerifyStructure tras re-sellar: %v", err)
+	}
+
+	// manifest_id y run_id siguen siendo obligatorios también al restaurar.
+	broken := *got
+	broken.RunID = ""
+	if err := broken.ValidateForRestore(); err == nil {
+		t.Fatal("ValidateForRestore debe seguir exigiendo run_id")
+	}
+}

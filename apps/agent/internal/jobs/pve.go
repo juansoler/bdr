@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,10 @@ import (
 type VMRunner struct {
 	DataDir string
 	Log     *logging.Logger
+	// AgentID es la identidad del agente; se sella en el manifiesto
+	// (agent_id). Sin él Validate rechaza la captura: la ISO de rescate
+	// exige manifest_id, run_id y agent_id.
+	AgentID string
 }
 
 // NewVMRunner crea el runner de VMs.
@@ -274,6 +279,8 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		SchemaVersion:            1,
 		ManifestID:               fmt.Sprintf("vm-%d-%d", payload.VMID, start.UnixMilli()),
 		RunID:                    payload.InstanceID,
+		AgentID:                  r.AgentID,
+		Host:                     pkgimg.Host{Hostname: name, OSFamily: guestOSFamily(cfg["ostype"]), OSVersion: cfg["ostype"], Arch: runtime.GOARCH},
 		Kind:                     "vm",
 		ImageMode:                pkgimg.ModeRawDisk,
 		Consistency:              "crash_consistent",

@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -90,6 +91,8 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 		SchemaVersion: 1,
 		ManifestID:    fmt.Sprintf("lxc-%d-%d", payload.VMID, start.UnixMilli()),
 		RunID:         payload.InstanceID,
+		AgentID:       r.AgentID,
+		Host:          pkgimg.Host{Hostname: name, OSFamily: "linux", OSVersion: cfg["ostype"], Arch: runtime.GOARCH},
 		Kind:          "lxc",
 		Consistency:   "filesystem_consistent",
 		CapturedAt:    start.UTC().Format(time.RFC3339),

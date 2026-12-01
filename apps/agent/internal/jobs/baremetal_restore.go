@@ -58,7 +58,10 @@ func DiscoverStorageManifests(ctx context.Context, creds *contracts.RepositoryCr
 		if rerr != nil {
 			continue
 		}
-		m, perr := pkgimg.UnManifest(raw)
+		// Manifiestos legados (agentes <= 0.18.1) van sin agent_id: en un
+		// rescate sin plano de control nadie puede rellenarlo, y descartarlos
+		// dejaría el Break-Glass sin imágenes.
+		m, perr := pkgimg.UnManifestForRestore(raw)
 		if perr != nil || (m.Kind != "image" && m.Kind != "vm") {
 			continue
 		}

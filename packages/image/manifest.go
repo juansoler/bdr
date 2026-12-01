@@ -187,7 +187,15 @@ type Manifest struct {
 }
 
 // Validate comprueba los invariantes básicos del manifiesto.
-func (m *Manifest) Validate() error {
+func (m *Manifest) Validate() error { return m.validate(true) }
+
+// ValidateForRestore comprueba los mismos invariantes que Validate pero
+// tolera agent_id vacío: los agentes <= 0.18.1 sellaban los manifiestos sin
+// ese campo (y sin host), y un manifiesto ya almacenado debe poder
+// restaurarse. Nunca debe usarse en la ruta de captura.
+func (m *Manifest) ValidateForRestore() error { return m.validate(false) }
+
+func (m *Manifest) validate(requireAgentID bool) error {
 	if m.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("schema_version %d ≠ %d", m.SchemaVersion, SchemaVersion)
 	}
@@ -196,8 +204,21 @@ func (m *Manifest) Validate() error {
 	default:
 		return fmt.Errorf("kind debe ser \"image\", \"vm\" o \"lxc\", got %q", m.Kind)
 	}
-	if m.ManifestID == "" || m.RunID == "" || m.AgentID == "" {
-		return fmt.Errorf("manifest_id, run_id y agent_id son obligatorios")
+	var missing []string
+	if m.ManifestID == "" {
+		missing = append(missing, "manifest_id")
+	}
+	if m.RunID == "" {
+		missing = append(missing, "run_id")
+	}
+	if requireAgentID && m.AgentID == "" {
+		missing = append(missing, "agent_id")
+	}
+	if len(missing) == 1 {
+		return fmt.Errorf("%s es obligatorio", missing[0])
+	}
+	if len(missing) > 1 {
+		return fmt.Errorf("%s son obligatorios", strings.Join(missing, ", "))
 	}
 	if len(m.Disks) == 0 {
 		return fmt.Errorf("el manifiesto debe incluir al menos un disco")
@@ -222,12 +243,25 @@ func (m *Manifest) Marshal() ([]byte, error) {
 }
 
 // UnManifest parsea un manifiesto JSON y valida.
-func UnManifest(data []byte) (*Manifest, error) {
+func UnManifest(data []byte) (*Manifest, error) { return unManifest(data, true) }
+
+// UnManifestForRestore parsea un manifiesto JSON almacenado para restaurarlo
+// (ver ValidateForRestore): admite los manifiestos sellados sin agent_id por
+// agentes <= 0.18.1.
+func UnManifestForRestore(data []byte) (*Manifest, error) { return unManifest(data, false) }
+
+func unManifest(data []byte, strict bool) (*Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	if err := m.Validate(); err != nil {
+	var err error
+	if strict {
+		err = m.Validate()
+	} else {
+		err = m.ValidateForRestore()
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &m, nil

@@ -2,6 +2,44 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.18.2] — 2026-12-01
+
+### Corregido
+
+- **La ISO de rescate rechazaba toda imagen con «manifiesto inválido: manifest_id,
+  run_id y agent_id son obligatorios»** (0.18.0–0.18.1):
+  - **Causa raíz**: los runners de captura (`BACKUP_IMAGE`, `BACKUP_VM` y
+    `BACKUP_LXC`) sellaban el manifiesto **sin `agent_id`** (ni `host`), y
+    `finishCapture` lo subía sin validar. La ISO parsea el manifiesto con
+    `UnManifest`, que exige los tres identificadores, así que ningún punto de
+    recuperación era rescatable. El modo *Break-Glass* descartaba además esos
+    manifiestos en silencio («no se encontraron manifiestos»).
+  - **Captura (`bdr-agent`)**: los tres runners sellan ahora `agent_id` (la
+    identidad del agente) y `host` (hostname, familia y versión de SO,
+    arquitectura del equipo capturado; `ostype` de la VM/CT en Proxmox).
+    `finishCapture` valida el manifiesto **antes de sellarlo y subirlo** y
+    falla con `E_IMAGE_MANIFEST` si falta algún identificador, en lugar de
+    producir una imagen irrestaurable.
+  - **Canje del código (`bdr-control`, `POST /api/v1/rescue/session`)**: el
+    manifiesto se **valida antes de consumir el código de un solo uso**. Un
+    manifiesto irrecuperable responde `502 E_MANIFEST` y el código sigue
+    siendo válido para un reintento; antes la ISO descubría el fallo con el
+    código ya gastado. Para los manifiestos capturados por agentes ≤ 0.18.1 el
+    servidor **rellena `agent_id` desde el punto de recuperación y vuelve a
+    sellar** la copia entregada (el objeto almacenado no se modifica), de modo
+    que la ISO 0.18.0/0.18.1 ya grabada los restaura **sin re-grabar la ISO**:
+    basta con actualizar el servidor.
+  - **ISO (`bdr-agent rescue`)**: el asistente y el modo *Break-Glass* usan el
+    nuevo `image.UnManifestForRestore`, que admite `agent_id` vacío en
+    manifiestos almacenados (y solo eso: `manifest_id` y `run_id` siguen siendo
+    obligatorios). `Validate`/`UnManifest` permanecen estrictos para la ruta de
+    captura.
+  - **Tests**: se reproducen el manifiesto legado sin `agent_id` (servidor,
+    Break-Glass y paquete `image`), el sello consistente tras rellenarlo, el
+    código no consumido ante un manifiesto inválido y el rechazo de una captura
+    sin `agent_id`. El test anterior construía el manifiesto a mano con
+    `agent_id` y no detectaba el fallo.
+
 ## [0.18.1] — 2026-12-01
 
 ### Corregido
