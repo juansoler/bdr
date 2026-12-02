@@ -102,8 +102,14 @@ Si el servidor `bdr-control` tampoco estuviera disponible ante un desastre total
   final lo indica. En modo desatendido equivale a `--no-verify`.
 - **Poda segura y reparación de arranque**: limpia el interior de las carpetas
   excluidas (`PruneExcludedPaths`), reubica la cabecera GPT secundaria al final
-  del disco si el nuevo disco es de mayor tamaño (`sgdisk -e`) y verifica la
-  entrada de arranque UEFI (`efibootmgr`).
+  del disco si el nuevo disco es de mayor tamaño (`sgdisk -e`) y registra en la
+  NVRAM UEFI una entrada que apunta al **cargador real de la ESP restaurada**
+  (monta la partición y busca `shimx64.efi`, `grubx64.efi`, `systemd-bootx64.efi`
+  o `bootmgfw.efi`; prioriza el shim para no romper Secure Boot). Si el disco
+  no tenía ninguna entrada, la nueva se coloca la primera de `BootOrder`; si ya
+  había, se respeta el orden. Cuando no encuentra cargador en una imagen Linux
+  avisa con el comando exacto para registrarlo a mano en lugar de copiar un
+  grub que no arrancaría.
 - **Auditoría**: en modo asistido, notifica al servidor el resultado final, que
   queda registrado en la cadena de auditoría como `baremetal.restored`.
 

@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -391,46 +390,10 @@ func postRestoreLinuxBootFix(
 		_, _ = runShortCmd(ctx, 15*time.Second, "blockdev", "--rereadpt", target.TargetPath)
 	}
 
-	// Si el equipo nuevo arrancó en UEFI y este es el disco de sistema con ESP,
-	// asegurar una entrada UEFI NVRAM si el cargador estándar está presente.
-	if _, err := os.Stat("/sys/firmware/efi"); err != nil {
-		return
-	}
-	if _, err := exec.LookPath("efibootmgr"); err != nil {
-		return
-	}
-	espIndex := 0
-	for i, p := range disk.Partitions {
-		if p.Role == pkgimg.RoleESP {
-			if p.Index > 0 {
-				espIndex = p.Index
-			} else {
-				espIndex = i + 1
-			}
-			break
-		}
-	}
-	if espIndex <= 0 {
-		return
-	}
-	loader := `\EFI\BOOT\BOOTX64.EFI`
-	label := "BDR Restored OS"
-	if strings.EqualFold(manifest.Host.OSFamily, "windows") {
-		loader = `\EFI\Microsoft\Boot\bootmgfw.efi`
-		label = "Windows Boot Manager"
-	}
-	if existing, err := runShortCmd(ctx, 10*time.Second, "efibootmgr", "-v"); err == nil {
-		if strings.Contains(strings.ToLower(existing), strings.ToLower(label)) {
-			return
-		}
-	}
-	if out, err := runShortCmd(ctx, 15*time.Second, "efibootmgr", "--create",
-		"--disk", target.TargetPath,
-		"--part", strconv.Itoa(espIndex),
-		"--label", label,
-		"--loader", loader); err != nil {
-		warn(fmt.Sprintf("aviso: no se pudo registrar entrada NVRAM UEFI automática (%v: %s); la placa usará el cargador fallback de la ESP", err, out))
-	}
+	// Si el equipo nuevo arrancó en UEFI, asegurar una entrada NVRAM que
+	// apunte al cargador que realmente existe dentro de la ESP restaurada
+	// (no a una ruta fija, que no todas las distros instalan).
+	fixUEFIBoot(ctx, target.TargetPath, disk, manifest, warn)
 }
 
 func runShortCmd(parent context.Context, timeout time.Duration, name string, args ...string) (string, error) {

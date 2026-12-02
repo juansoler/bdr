@@ -152,6 +152,10 @@ too large`). El live sincroniza el reloj en tres momentos:
 - La ISO relee el disco y comprueba el SHA-256 de cada segmento y del disco
   completo; **ESC** durante la restauración omite esa relectura (el resumen
   final lo indica) para no esperar en discos muy grandes.
+- En UEFI, comprobar con `efibootmgr -v` que la entrada creada apunta al
+  cargador que hay dentro de la ESP (p. ej. `\EFI\ubuntu\shimx64.efi`), no a una
+  ruta fija; en una imagen Linux sin cargador removible el asistente avisa y da
+  el comando para registrarlo a mano.
 - Probar break-glass con el servidor apagado.
 - Medir tiempo de restauración y documentarlo.
 

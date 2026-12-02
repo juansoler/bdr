@@ -108,20 +108,46 @@ func pruneLinuxPartition(ctx context.Context, targetPath string, part pkgimg.Par
 	return nil
 }
 
+// attachLoopSlice asocia la partición (offset/tamaño) al primer dispositivo
+// loop libre. Se admiten util-linux y el losetup de busybox de la ISO de
+// rescate, que no entiende --sizelimit ni --show.
 func attachLoopSlice(ctx context.Context, targetPath string, offset, size int64) (string, error) {
-	out, err := runCmdOutput(ctx, 30*time.Second, "losetup",
-		"--offset", strconv.FormatInt(offset, 10),
-		"--sizelimit", strconv.FormatInt(size, 10),
-		"--find", "--show", targetPath,
-	)
+	off := strconv.FormatInt(offset, 10)
+	siz := strconv.FormatInt(size, 10)
+	for _, args := range [][]string{
+		{"--offset", off, "--sizelimit", siz, "--find", "--show", targetPath},
+		{"--offset", off, "--find", "--show", targetPath},
+	} {
+		out, err := runCmdOutput(ctx, 30*time.Second, "losetup", args...)
+		if err != nil {
+			continue
+		}
+		if dev := firstLoopDevicePath(out); dev != "" {
+			return dev, nil
+		}
+	}
+
+	out, err := runCmdOutput(ctx, 10*time.Second, "losetup", "-f")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("losetup -f: %w", err)
 	}
-	dev := strings.TrimSpace(out)
-	if dev == "" {
-		return "", fmt.Errorf("losetup no devolvió dispositivo")
+	loop := firstLoopDevicePath(out)
+	if loop == "" {
+		return "", fmt.Errorf("losetup -f no devolvió dispositivo (%q)", strings.TrimSpace(out))
 	}
-	return dev, nil
+	if out, err := runCmdOutput(ctx, 30*time.Second, "losetup", "-o", off, loop, targetPath); err != nil {
+		return "", fmt.Errorf("losetup -o %s %s %s: %w (%s)", off, loop, targetPath, err, strings.TrimSpace(out))
+	}
+	return loop, nil
+}
+
+func firstLoopDevicePath(out string) string {
+	for _, f := range strings.Fields(out) {
+		if strings.HasPrefix(f, "/dev/loop") {
+			return strings.TrimSpace(f)
+		}
+	}
+	return ""
 }
 
 func detachLoopSlice(loopDev string) {

@@ -2,6 +2,39 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.19.3] — 2026-12-01
+
+### Añadido
+
+- **La ISO detecta el cargador EFI real de la ESP restaurada** y registra esa
+  ruta en la NVRAM UEFI (`efibootmgr`) en lugar de asumir una ruta fija:
+  - Monta la ESP restaurada (`losetup` + `mount`, en solo lectura) y busca el
+    cargador que existe de verdad: `shimx64.efi` (prioritario, conserva la
+    cadena de Secure Boot), `grubx64.efi`, `systemd-bootx64.efi`,
+    `bootx64.efi` del vendor y `bootmgfw.efi` en Windows; `\EFI\BOOT\BOOTX64.EFI`
+    queda como último recurso.
+  - Búsqueda insensible a mayúsculas (FAT), etiqueta legible por distribución y
+    desempate entre varias distros usando la versión del sistema origen.
+  - No duplica la entrada si ya existe una que apunta a ese mismo cargador
+    (antes se comparaba solo la etiqueta).
+  - Si el disco no tenía ninguna entrada de arranque, la nueva se coloca la
+    primera de `BootOrder`; si ya tenía, se respeta el orden existente.
+  - En una imagen Linux sin cargador en la ESP se avisa con el comando exacto
+    para registrarlo a mano (copiar grub rompería el `prefix` compilado y
+    Secure Boot). Si el origen era UEFI y el equipo arrancó en BIOS/Legacy, se
+    avisa explícitamente.
+- **P2V de Proxmox**: la ESP de la VM recibe en `EFI/Boot` el cargador real
+  (shim + su `grubx64.efi`, grub o `bootmgfw.efi`) para que OVMF arranque con un
+  `efidisk0` nuevo sin NVRAM.
+
+### Corregido
+
+- La ISO monta las particiones con el `losetup`/`mount` de **busybox** (no
+  admite `--sizelimit`/`--show` y separa `-o` de su valor): tanto la
+  inspección de la ESP como la **poda de rutas excluidas** funcionan ahora en
+  el entorno de rescate, no solo con util-linux. Antes la poda se omitía con
+  un aviso y la entrada UEFI no llegaba a crearse.
+
 ## [0.19.2] — 2026-12-01
 
 ### Añadido
