@@ -164,6 +164,7 @@ func openDiskCaptureSource(
 	var activeShadows []vssShadowRecord
 	var regions []shadowPartitionRegion
 	var totalExcludedBytes int64
+	matchedExcludes := make(map[string]bool)
 
 	cleanupAll := func() error {
 		var firstErr error
@@ -255,8 +256,12 @@ func openDiskCaptureSource(
 
 		var mask *clusterMask
 		if strings.EqualFold(vol.Filesystem, "NTFS") {
-			m, merr := buildNTFSShadowMask(ctx, shHandle, sc.DeviceObject, part.Size, vol.MountPoints, excludes, part, log, progress)
+			m, merr := buildNTFSShadowMask(ctx, shHandle, sc.DeviceObject, part.Size, vol.MountPoints, excludes, part, matchedExcludes, log, progress)
 			if merr != nil {
+				msg := fmt.Sprintf("aviso: mapa de clústeres NTFS incompleto en %s (%v); se continúa con máscara conservadora", displayVolumeName(vol), merr)
+				if progress != nil {
+					progress(msg)
+				}
 				if log != nil {
 					log.Warn("no se pudo construir el mapa de clústeres NTFS completo; se usa máscara conservadora",
 						"volume", displayVolumeName(vol), "error", merr.Error())
@@ -286,6 +291,12 @@ func openDiskCaptureSource(
 			Consistency:         "crash_consistent",
 			UnallocatedCaptured: true,
 		}, nil
+	}
+
+	for _, ex := range excludes {
+		if !matchedExcludes[strings.ToLower(strings.TrimSpace(ex))] && progress != nil {
+			progress(fmt.Sprintf("aviso: la exclusión %q no coincidió con ningún volumen montado del disco %d", ex, disk.Index))
+		}
 	}
 
 	comp := newCompositeDiskReader(rawReader, nil, disk.TotalBytes, regions)
@@ -548,13 +559,14 @@ func buildNTFSShadowMask(
 	mountPoints []string,
 	excludes []string,
 	part *pkgimg.Partition,
+	matchedExcludes map[string]bool,
 	log *logging.Logger,
 	progress func(string),
 ) (*clusterMask, error) {
 	bytesPerCluster, totalClusters, err := queryNTFSVolumeGeometry(shadowHandle)
 	if err != nil {
 		mask := newAllAllocatedMask(partSize, 4096)
-		applyAllExclusionsToShadow(ctx, shadowDevice, mountPoints, excludes, part, mask, log, progress)
+		applyAllExclusionsToShadow(ctx, shadowDevice, mountPoints, excludes, part, matchedExcludes, mask, log, progress)
 		return mask, err
 	}
 
@@ -566,7 +578,7 @@ func buildNTFSShadowMask(
 		mask = newClusterMaskFromBitmap(bitmap, totalClusters, bytesPerCluster)
 	}
 
-	applyAllExclusionsToShadow(ctx, shadowDevice, mountPoints, excludes, part, mask, log, progress)
+	applyAllExclusionsToShadow(ctx, shadowDevice, mountPoints, excludes, part, matchedExcludes, mask, log, progress)
 	return mask, berr
 }
 
@@ -576,6 +588,7 @@ func applyAllExclusionsToShadow(
 	mountPoints []string,
 	excludes []string,
 	part *pkgimg.Partition,
+	matchedExcludes map[string]bool,
 	mask *clusterMask,
 	log *logging.Logger,
 	progress func(string),
@@ -593,6 +606,9 @@ func applyAllExclusionsToShadow(
 		if !ok {
 			continue
 		}
+		if matchedExcludes != nil {
+			matchedExcludes[strings.ToLower(strings.TrimSpace(ex))] = true
+		}
 		part.ExcludedPaths = appendUniqueString(part.ExcludedPaths, relSlash)
 		relWin := strings.TrimPrefix(strings.ReplaceAll(relSlash, "/", `\`), `\`)
 		targetShadowPath := shadowRoot + relWin
@@ -600,13 +616,30 @@ func applyAllExclusionsToShadow(
 		if progress != nil {
 			progress(fmt.Sprintf("calculando bloques excluidos de %s", ex))
 		}
-		filesExcluded, werr := walkAndExcludeShadowTree(ctx, targetShadowPath, mask)
-		if werr != nil && log != nil {
-			log.Info("ruta excluida no presente o inaccesible en el volumen (se ignora)",
-				"exclude", ex, "detail", werr.Error())
-		} else if log != nil {
-			log.Info("carpeta excluida procesada en sombra VSS",
-				"exclude", ex, "files", filesExcluded, "excluded_bytes", mask.excludedBytes)
+		beforeBytes := mask.excludedBytes
+		filesExcluded, extErrs, lastExtErr, werr := walkAndExcludeShadowTree(ctx, targetShadowPath, mask)
+		deltaBytes := mask.excludedBytes - beforeBytes
+		if werr != nil {
+			if progress != nil {
+				progress(fmt.Sprintf("aviso: ruta excluida %s no encontrada o inaccesible en la sombra (%v)", ex, werr))
+			}
+			if log != nil {
+				log.Info("ruta excluida no presente o inaccesible en el volumen (se ignora)",
+					"exclude", ex, "detail", werr.Error())
+			}
+		} else {
+			msg := fmt.Sprintf("exclusión %s: %d archivos procesados, %s omitidos de la subida",
+				ex, filesExcluded, humanBytes(deltaBytes))
+			if extErrs > 0 && lastExtErr != nil {
+				msg += fmt.Sprintf(" (%d errores de extents: %v)", extErrs, lastExtErr)
+			}
+			if progress != nil {
+				progress(msg)
+			}
+			if log != nil {
+				log.Info("carpeta excluida procesada en sombra VSS",
+					"exclude", ex, "files", filesExcluded, "excluded_bytes", deltaBytes, "extent_errors", extErrs)
+			}
 		}
 	}
 }
@@ -686,15 +719,15 @@ func minInt(a, b int) int {
 // walkAndExcludeShadowTree recorre recursivamente una ruta dentro de una
 // instantánea VSS usando FindFirstFileW sin seguir reparse points (junctions o
 // symlinks) y marca como excluidos todos los extents de archivos regulares.
-func walkAndExcludeShadowTree(ctx context.Context, rootShadowPath string, mask *clusterMask) (int64, error) {
+func walkAndExcludeShadowTree(ctx context.Context, rootShadowPath string, mask *clusterMask) (filesCount, extErrs int64, lastExtErr, walkErr error) {
 	rootPtr, err := windows.UTF16PtrFromString(rootShadowPath)
 	if err != nil {
-		return 0, err
+		return 0, 0, nil, err
 	}
 	var rootData windows.Win32finddata
 	h0, err := windows.FindFirstFile(rootPtr, &rootData)
 	if err != nil {
-		return 0, err
+		return 0, 0, nil, err
 	}
 	_ = windows.FindClose(h0)
 
@@ -702,20 +735,21 @@ func walkAndExcludeShadowTree(ctx context.Context, rootShadowPath string, mask *
 	// descendemos como directorio.
 	if (rootData.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) == 0 {
 		if (rootData.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
-			_ = excludeFileDataStreams(rootShadowPath, mask, true)
-			return 1, nil
+			if e := excludeFileDataStreams(rootShadowPath, mask, true); e != nil {
+				return 1, 1, e, nil
+			}
+			return 1, 0, nil, nil
 		}
-		return 0, nil
+		return 0, 0, nil, nil
 	}
 	if (rootData.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-		return 0, nil
+		return 0, 0, nil, nil
 	}
 
-	var filesCount int64
 	stack := []string{strings.TrimRight(rootShadowPath, `\`)}
 	for len(stack) > 0 {
 		if ctx.Err() != nil {
-			return filesCount, ctx.Err()
+			return filesCount, extErrs, lastExtErr, ctx.Err()
 		}
 		dir := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -741,7 +775,10 @@ func walkAndExcludeShadowTree(ctx context.Context, rootShadowPath string, mask *
 						stack = append(stack, full)
 					}
 				} else if !isReparse {
-					_ = excludeFileDataStreams(full, mask, true)
+					if e := excludeFileDataStreams(full, mask, true); e != nil {
+						extErrs++
+						lastExtErr = e
+					}
 					filesCount++
 				}
 			}
@@ -751,7 +788,7 @@ func walkAndExcludeShadowTree(ctx context.Context, rootShadowPath string, mask *
 		}
 		_ = windows.FindClose(fh)
 	}
-	return filesCount, nil
+	return filesCount, extErrs, lastExtErr, nil
 }
 
 // excludeFileDataStreams excluye el stream principal $DATA del archivo y
@@ -806,9 +843,20 @@ func excludeSingleStreamExtents(streamPath string, mask *clusterMask, countUserE
 	if err != nil {
 		return err
 	}
+	err = queryExtentsWithAccess(p, windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, mask, countUserExcluded)
+	if err != nil {
+		// Algunos controladores o filtros en dispositivos GLOBALROOT exigen lectura de datos.
+		if err2 := queryExtentsWithAccess(p, windows.GENERIC_READ, mask, countUserExcluded); err2 == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func queryExtentsWithAccess(p *uint16, desiredAccess uint32, mask *clusterMask, countUserExcluded bool) error {
 	h, err := windows.CreateFile(
 		p,
-		windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		desiredAccess,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil,
 		windows.OPEN_EXISTING,

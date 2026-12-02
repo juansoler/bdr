@@ -1,9 +1,12 @@
 package image
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+
+	pkgimg "github.com/juansoler/bdr/packages/image"
 )
 
 func TestEmptyExcludedDirectoryPreservesRootAndBlocksSymlinkEscape(t *testing.T) {
@@ -75,5 +78,38 @@ func TestEmptyExcludedDirectoryPreservesRootAndBlocksSymlinkEscape(t *testing.T)
 	}
 	if err := EmptyExcludedDirectory(mnt, "/../etc"); err == nil {
 		t.Fatal("esperaba error ante '..'")
+	}
+}
+
+func TestPruneExcludedPathsNoOpAndFallbackWarn(t *testing.T) {
+	imgPath := filepath.Join(t.TempDir(), "disk.raw")
+	if err := os.WriteFile(imgPath, make([]byte, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Sin ExcludedPaths: no emite avisos.
+	var warns []string
+	PruneExcludedPaths(context.Background(), imgPath, pkgimg.Manifest{
+		Disks: []pkgimg.Disk{{
+			Index:      0,
+			Partitions: []pkgimg.Partition{{Index: 1, Offset: 4096, Size: 512 << 10, Filesystem: "ntfs"}},
+		}},
+	}, 0, func(msg string) { warns = append(warns, msg) })
+	if len(warns) != 0 {
+		t.Fatalf("no esperaba avisos sin exclusiones: %v", warns)
+	}
+
+	// Con ExcludedPaths sobre fichero sin soporte de montaje NTFS: emite aviso
+	// claro pero no provoca pánico ni bloquea.
+	PruneExcludedPaths(context.Background(), imgPath, pkgimg.Manifest{
+		Disks: []pkgimg.Disk{{
+			Index: 0,
+			Partitions: []pkgimg.Partition{{
+				Index: 1, Offset: 4096, Size: 512 << 10, Filesystem: "ntfs", ExcludedPaths: []string{"/DATA"},
+			}},
+		}},
+	}, 0, func(msg string) { warns = append(warns, msg) })
+	if len(warns) == 0 {
+		t.Fatal("esperaba aviso cuando no se puede montar la partición para podar")
 	}
 }

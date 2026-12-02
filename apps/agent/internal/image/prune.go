@@ -159,19 +159,35 @@ func detachLoopSlice(loopDev string) {
 func mountPartitionForPrune(ctx context.Context, loopDev, mntDir, fsType string) error {
 	fs := strings.ToLower(strings.TrimSpace(fsType))
 	if fs == "" || fs == "ntfs" {
-		// 1. Driver nativo ntfs3 del kernel Linux (Debian 12/13, Proxmox 8/9).
+		// Asegurar módulos del kernel en entornos live minimalistas (Alpine ISO).
+		_ = runCmdTimeout(ctx, 10*time.Second, "modprobe", "ntfs3")
+		_ = runCmdTimeout(ctx, 10*time.Second, "modprobe", "fuse")
+
+		var errs []string
+		// 1. Driver nativo ntfs3 del kernel Linux (Debian 12/13, Proxmox 8/9, Alpine).
 		// "force" permite montar volúmenes con bit dirty heredado de una sombra en vivo.
 		if err := runCmdTimeout(ctx, 30*time.Second, "mount", "-t", "ntfs3", "-o", "rw,force,noatime", loopDev, mntDir); err == nil {
 			return nil
+		} else {
+			errs = append(errs, "ntfs3: "+err.Error())
 		}
-		// 2. Fallback FUSE ntfs-3g.
-		if err := runCmdTimeout(ctx, 30*time.Second, "mount", "-t", "ntfs-3g", "-o", "rw,remove_hiberfile", loopDev, mntDir); err == nil {
+		// 2. Fallback FUSE ntfs-3g invocado directamente (sin depender de /sbin/mount.ntfs-3g).
+		if err := runCmdTimeout(ctx, 30*time.Second, "ntfs-3g", "-o", "rw,remove_hiberfile", loopDev, mntDir); err == nil {
 			return nil
+		} else {
+			errs = append(errs, "ntfs-3g(remove_hiberfile): "+err.Error())
 		}
 		if err := runCmdTimeout(ctx, 30*time.Second, "ntfs-3g", "-o", "rw", loopDev, mntDir); err == nil {
 			return nil
+		} else {
+			errs = append(errs, "ntfs-3g: "+err.Error())
 		}
-		return fmt.Errorf("no se pudo montar NTFS con ntfs3 ni ntfs-3g")
+		if err := runCmdTimeout(ctx, 30*time.Second, "mount", "-t", "ntfs-3g", "-o", "rw,remove_hiberfile", loopDev, mntDir); err == nil {
+			return nil
+		} else {
+			errs = append(errs, "mount.ntfs-3g: "+err.Error())
+		}
+		return fmt.Errorf("no se pudo montar NTFS (%s)", strings.Join(errs, "; "))
 	}
 	return runCmdTimeout(ctx, 30*time.Second, "mount", "-o", "rw", loopDev, mntDir)
 }

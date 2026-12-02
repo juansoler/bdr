@@ -2,6 +2,22 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.19.4] — 2026-12-02
+
+### Corregido
+
+- **Exclusión de carpetas en imágenes VSS y poda NTFS en la ISO de rescate**:
+  - **ISO de rescate (`build-rescue-iso.sh`) y `PruneExcludedPaths` (`prune.go`)**:
+    cargados los módulos `fuse` y `ntfs3` en el arranque (`BOOT_MODULES`) y
+    mediante `modprobe` antes de montar, añadido enlace `/sbin/mount.ntfs-3g` e
+    invocación directa de `ntfs-3g` para que la poda post-restauración vacíe
+    las carpetas excluidas en particiones NTFS desde la ISO.
+  - **Agente Windows (`image_vss_windows.go`)**: reintento automático con
+    `GENERIC_READ` en `excludeSingleStreamExtents` si `FSCTL_GET_RETRIEVAL_POINTERS`
+    falla con `FILE_READ_ATTRIBUTES`, y registro explícito en el log del job
+    (visible en el panel) del número de archivos, bytes omitidos y posibles
+    avisos cuando una ruta no exista o no coincida con un volumen del disco.
+
 ## [0.19.3] — 2026-12-01
 
 ### Añadido
