@@ -48,7 +48,7 @@ export default function StoragePage() {
         "/api/v1/admin/storage/targets", token);
       setTargets(out.items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo cargar.");
+      setError(err instanceof ApiError ? err.message : "Could not load.");
     } finally {
       setLoading(false);
     }
@@ -62,12 +62,12 @@ export default function StoragePage() {
     setError(null);
     if (isFS && !path.startsWith("/")) {
       if (!isSMB) {
-        setError("La ruta debe ser absoluta (p. ej. /mnt/backups) o una compartida SMB (//servidor/recurso).");
+        setError("The path must be absolute (e.g. /mnt/backups) or an SMB share (//server/share).");
         setBusy(null);
         return;
       }
       if (!/^\/\/[^/]+\/.+/.test(path.trim().replace(/^smb:\/\//, ""))) {
-        setError("La ruta SMB debe incluir el recurso compartido (p. ej. //servidor/recurso).");
+        setError("The SMB path must include the share (e.g. //server/share).");
         setBusy(null);
         return;
       }
@@ -104,7 +104,7 @@ export default function StoragePage() {
       reset();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo guardar el destino.");
+      setError(err instanceof ApiError ? err.message : "Could not save the target.");
     } finally {
       setBusy(null);
     }
@@ -119,13 +119,13 @@ export default function StoragePage() {
     setPath(t.path ?? "");
     setSmbUser(t.smb_user ?? "");
     setSmbDomain(t.smb_domain ?? "");
-    setSmbPassword(""); // vacío = conserva la contraseña SMB cifrada actual
+    setSmbPassword(""); // empty = keep the current encrypted SMB password
     setEndpoint(t.endpoint ?? "");
     setBucket(t.bucket ?? "");
     setPrefix(t.prefix ?? "");
     setRegion(t.region ?? "");
     setAccessKey(t.access_key ?? "");
-    setSecretKey(""); // vacío = conserva el secreto cifrado actual
+    setSecretKey(""); // empty = keep the current encrypted secret
     setNoTLS(t.no_tls);
     setObjectLock(t.object_lock);
     setRetentionDays(t.retention_days);
@@ -144,10 +144,10 @@ export default function StoragePage() {
       try {
         await navigator.clipboard.writeText(out.repo_password);
       } catch {
-        // sin permiso de portapapeles: la contraseña queda visible en el aviso
+        // no clipboard permission: the password stays visible in the notice
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo revelar la contraseña del repo.");
+      setError(err instanceof Error ? err.message : "Could not reveal the repo password.");
     } finally {
       setBusy(null);
     }
@@ -160,7 +160,7 @@ export default function StoragePage() {
       await api(`/api/v1/admin/storage/targets/${id}/verify`, token, { method: "POST" });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Verificación fallida.");
+      setError(err instanceof ApiError ? err.message : "Verification failed.");
     } finally {
       setBusy(null);
     }
@@ -173,7 +173,7 @@ export default function StoragePage() {
       await api(`/api/v1/admin/storage/targets/${id}/sync`, token, { method: "POST" });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Réplica fallida.");
+      setError(err instanceof ApiError ? err.message : "Replication failed.");
     } finally {
       setBusy(null);
     }
@@ -185,7 +185,7 @@ export default function StoragePage() {
       await api(`/api/v1/admin/storage/targets/${id}`, token, { method: "DELETE" });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo eliminar.");
+      setError(err instanceof ApiError ? err.message : "Could not delete.");
     } finally {
       setBusy(null);
     }
@@ -195,7 +195,7 @@ export default function StoragePage() {
     setKind("s3");
     setName(""); setPath(""); setSmbUser(""); setSmbPassword(""); setSmbDomain("");
     setEndpoint(""); setBucket(""); setPrefix(""); setRegion(""); setAccessKey(""); setSecretKey("");
-    setRepoPassword(""); // vacío = conserva/genera la contraseña del repo
+    setRepoPassword(""); // empty = keep/generate the repo password
     setNoTLS(false);
     setObjectLock(false);
     setRetentionDays(7);
@@ -217,33 +217,33 @@ export default function StoragePage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-            Réplica 3-2-1
+            Replication 3-2-1
           </p>
           <h1 className="mt-1 font-display text-4xl uppercase tracking-wide text-slate-100">
-            Almacenamiento
+            Storage
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-400">
-            Destinos para la réplica y los backups: buckets S3-compatible con
-            Object Lock opcional o rutas físicas (disco local, NAS montado).
-            La ruta debe ser accesible desde el servidor de control y desde los
-            agentes que la usen.
+            Targets for replication and backups: S3-compatible buckets with
+            optional Object Lock or physical paths (local disk, mounted NAS).
+            The path must be accessible from the control server and from the
+            agents that use it.
           </p>
         </div>
         <Button onClick={() => { setShowAdd((v) => !v); setEditingId(null); reset(); }}>
-          {showAdd ? "Cerrar" : "Añadir destino"}
+          {showAdd ? "Close" : "Add target"}
         </Button>
       </div>
 
       {showAdd ? (
         <form onSubmit={create} className="panel mt-6 space-y-4 p-5">
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-            {editingId ? "Editar destino" : "Nuevo destino"}
+            {editingId ? "Edit target" : "New target"}
           </p>
-          <Field label="Tipo de destino">
+          <Field label="Target type">
             <div className="flex gap-2">
               {([
                 { id: "s3", label: "S3-compatible", desc: "MinIO, AWS, Wasabi…" },
-                { id: "filesystem", label: "Ruta física", desc: "Disco local o NAS montado" },
+                { id: "filesystem", label: "Physical path", desc: "Local disk or mounted NAS" },
               ] as const).map((opt) => (
                 <button
                   key={opt.id}
@@ -263,69 +263,69 @@ export default function StoragePage() {
             </div>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Nombre" hint="Etiqueta en el panel">
+            <Field label="Name" hint="Label in the panel">
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="minio-lab" required />
             </Field>
             {isFS ? (
-              <Field label={isSMB ? "Ruta SMB" : "Ruta física"} hint={isSMB ? "//servidor/recurso[/subdir] — cliente SMB nativo, sin montar" : "Absoluta, p. ej. /mnt/backups (debe existir)"}>
-                <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={isSMB ? "//nas-casa/backups" : "/mnt/backups"} required />
+              <Field label={isSMB ? "SMB path" : "Physical path"} hint={isSMB ? "//server/share[/subdir] — native SMB client, no mount" : "Absolute, e.g. /mnt/backups (must exist)"}>
+                <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={isSMB ? "//home-nas/backups" : "/mnt/backups"} required />
               </Field>
             ) : (
               <>
-                <Field label="Endpoint" hint="host:puerto o dominio (p. ej. fsn1.your-objectstorage.com)">
+                <Field label="Endpoint" hint="host:port or domain (e.g. fsn1.your-objectstorage.com)">
                   <Input value={endpoint} onChange={(e) => handleEndpointChange(e.target.value)} placeholder="fsn1.your-objectstorage.com" required />
                 </Field>
-                <Field label="Bucket" hint="Debe existir en el proveedor">
+                <Field label="Bucket" hint="Must exist at the provider">
                   <Input value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="bdr-backups" required />
                 </Field>
                 <Field label="Access Key">
                   <Input value={accessKey} onChange={(e) => setAccessKey(e.target.value)} required />
                 </Field>
-                <Field label="Secret Key" hint={editingId ? "Vacío = conserva el secreto actual" : "Se guarda cifrado (AES-256-GCM)"}>
+                <Field label="Secret Key" hint={editingId ? "Empty = keep the current secret" : "Stored encrypted (AES-256-GCM)"}>
                   <Input type="password" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} required={!editingId} />
                 </Field>
               </>
             )}
             {isSMB ? (
               <>
-                <Field label="Usuario SMB" hint="Usuario del NAS o de AD (p. ej. backup@DOMINIO → usuario aquí, dominio abajo)">
+                <Field label="SMB user" hint="NAS or AD user (e.g. backup@DOMAIN → user here, domain below)">
                   <Input value={smbUser} onChange={(e) => setSmbUser(e.target.value)} placeholder="bdr-backup" />
                 </Field>
-                <Field label="Contraseña SMB" hint={editingId ? "Vacío = conserva la actual" : "Se guarda cifrada (AES-256-GCM)"}>
+                <Field label="SMB password" hint={editingId ? "Empty = keep the current one" : "Stored encrypted (AES-256-GCM)"}>
                   <Input type="password" value={smbPassword} onChange={(e) => setSmbPassword(e.target.value)} required={!editingId} />
                 </Field>
-                <Field label="Dominio (opcional)" hint="Dominio AD o workgroup del NAS (p. ej. EMPRESA.LOCAL)">
-                  <Input value={smbDomain} onChange={(e) => setSmbDomain(e.target.value)} placeholder="EMPRESA.LOCAL" />
+                <Field label="Domain (optional)" hint="AD domain or NAS workgroup (e.g. COMPANY.LOCAL)">
+                  <Input value={smbDomain} onChange={(e) => setSmbDomain(e.target.value)} placeholder="COMPANY.LOCAL" />
                 </Field>
               </>
             ) : null}
-            <Field label="Prefijo (opcional)" hint={isSMB ? "Subdirectorio dentro del recurso" : isFS ? "Subdirectorio dentro de la ruta" : "Para separar usos del mismo bucket (p. ej. imagen)"}>
+            <Field label="Prefix (optional)" hint={isSMB ? "Subdirectory inside the share" : isFS ? "Subdirectory inside the path" : "To separate uses of the same bucket (e.g. image)"}>
               <Input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder={isFS ? "imagen" : "imagen"} />
             </Field>
             <Field
-              label="Contraseña del repo (opcional)"
-              hint="Vacía = se genera en el primer uso. Con valor = ADOPTA el repositorio ya existente en el destino (creado por otra instancia BDR): no se formatea nada. Consíguela con «Contraseña repo» en la instancia que lo creó."
+              label="Repo password (optional)"
+              hint="Empty = generated on first use. With a value = ADOPTS the existing repository at the target (created by another BDR instance): nothing is formatted. Get it with «Repo password» from the instance that created it."
             >
               <Input
                 type="password"
                 value={repoPassword}
                 onChange={(e) => setRepoPassword(e.target.value)}
-                placeholder="solo para adoptar un repositorio existente"
+                placeholder="only to adopt an existing repository"
                 autoComplete="off"
               />
             </Field>
             {!isFS && !isSMB ? (
-              <Field label="Región (opcional)" hint="Código de ubicación (fsn1, hel1, nbg1… en Hetzner; auto-detectada del endpoint si se omite)">
+              <Field label="Region (optional)" hint="Location code (fsn1, hel1, nbg1… on Hetzner; auto-detected from the endpoint if omitted)">
                 <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="fsn1" />
               </Field>
             ) : null}
             {!isFS ? (
-              <Field label="Retención (días)" hint="Object Lock GOVERNANCE: 0 = sin lock">
+              <Field label="Retention (days)" hint="Object Lock GOVERNANCE: 0 = no lock">
                 <Input type="number" min={0} value={retentionDays}
                   onChange={(e) => setRetentionDays(Number(e.target.value) || 0)} />
               </Field>
             ) : null}
-            <Field label="Réplica cada (minutos)" hint="0 = solo manual">
+            <Field label="Replicate every (minutes)" hint="0 = manual only">
               <Input type="number" min={0} value={syncInterval}
                 onChange={(e) => setSyncInterval(Number(e.target.value) || 0)} />
             </Field>
@@ -334,29 +334,29 @@ export default function StoragePage() {
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 text-sm text-slate-300">
                 <input type="checkbox" checked={noTLS} onChange={(e) => setNoTLS(e.target.checked)} />
-                Sin TLS (MinIO local)
+                No TLS (local MinIO)
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-300">
                 <input type="checkbox" checked={objectLock} onChange={(e) => setObjectLock(e.target.checked)} />
-                Object Lock activo (inmutabilidad)
+                Object Lock active (immutability)
               </label>
             </div>
           ) : (
             <div className="border border-ink-600 bg-ink-900/40 p-3 text-xs text-slate-400">
               {isSMB ? (
                 <>
-                  Las compartidas SMB se acceden con un cliente SMB nativo (sin
-                  montar): válidas para <strong className="text-slate-200">backups de imagen, VM y LXC</strong>,
-                  con autenticación NTLM contra dominio AD o workgroup. La
-                  réplica del repositorio a SMB usa <code className="text-signal">rclone</code>.
-                  Sin Object Lock: la inmutabilidad depende de la retención del
-                  destino.
+                  SMB shares are accessed with a native SMB client (no
+                  mount): valid for <strong className="text-slate-200">image, VM and LXC backups</strong>,
+                  with NTLM authentication against an AD domain or workgroup. Repo
+                  replication to SMB uses <code className="text-signal">rclone</code>.
+                  Without Object Lock: immutability depends on the retention of the
+                  target.
                 </>
               ) : (
                 <>
-                  La ruta física no aplica Object Lock: la inmutabilidad de los
-                  backups de archivo la garantiza la política de retención del
-                  repositorio Kopia del destino.
+                  The physical path does not apply Object Lock: immutability of file
+                  backups is guaranteed by the retention policy of the target's
+                  Kopia repository.
                 </>
               )}
             </div>
@@ -365,11 +365,11 @@ export default function StoragePage() {
           <div className="flex justify-end gap-2">
             {editingId ? (
               <Button type="button" variant="ghost" onClick={() => { setShowAdd(false); setEditingId(null); reset(); }}>
-                Cancelar
+                Cancel
               </Button>
             ) : null}
             <Button type="submit" loading={busy === "create"}>
-              {editingId ? "Guardar cambios" : "Registrar destino"}
+              {editingId ? "Save changes" : "Register target"}
             </Button>
           </div>
         </form>
@@ -382,21 +382,21 @@ export default function StoragePage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest2">
-                Contraseña del repo · {revealed.name} — custódiala: sirve para adoptar este repositorio desde otra instancia
+                Repo password · {revealed.name} — keep it safe: it is used to adopt this repository from another instance
               </p>
               <p className="mt-1 break-all font-mono text-xs text-slate-100">{revealed.password}</p>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setRevealed(null)}>Cerrar</Button>
+            <Button size="sm" variant="ghost" onClick={() => setRevealed(null)}>Close</Button>
           </div>
         </div>
       ) : null}
 
       <div className="mt-8 space-y-6">
         {loading ? (
-          <p className="text-sm text-slate-500">Cargando…</p>
+          <p className="text-sm text-slate-500">Loading…</p>
         ) : targets.length === 0 ? (
           <p className="text-sm text-slate-500">
-            Sin destinos. Añade un destino S3-compatible o una ruta física para la réplica.
+            No targets. Add an S3-compatible target or a physical path for replication.
           </p>
         ) : (
           targets.map((t) => (
@@ -407,54 +407,54 @@ export default function StoragePage() {
                   <p className="mt-1 font-mono text-[10px] text-slate-500">
                     {t.kind === "filesystem"
                       ? <>
-                          {t.path}{t.prefix ? "/" + t.prefix : ""} · {t.smb ? "SMB" : "ruta física"}
+                          {t.path}{t.prefix ? "/" + t.prefix : ""} · {t.smb ? "SMB" : "physical path"}
                           {t.smb && t.smb_user ? ` · ${t.smb_domain ? t.smb_domain + "\\" : ""}${t.smb_user}` : ""}
                         </>
                       : <>
                           {t.endpoint} · {t.bucket}{t.prefix ? "/" + t.prefix : ""} · {t.access_key}
-                          {t.no_tls ? " · sin TLS" : " · TLS"}
+                          {t.no_tls ? " · no TLS" : " · TLS"}
                         </>}
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => startEdit(t)}>Editar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => startEdit(t)}>Edit</Button>
                   {t.repo_password_set ? (
                     <Button size="sm" variant="ghost" loading={busy === t.id}
-                      onClick={() => revealRepoPassword(t)}>Contraseña repo</Button>
+                      onClick={() => revealRepoPassword(t)}>Repo password</Button>
                   ) : null}
                   <Button size="sm" variant="ghost" loading={busy === t.id}
-                    onClick={() => verify(t.id)}>Verificar</Button>
+                    onClick={() => verify(t.id)}>Verify</Button>
                   <Button size="sm" variant="ghost" loading={busy === t.id}
-                    onClick={() => sync(t.id)}>Replicar ahora</Button>
+                    onClick={() => sync(t.id)}>Replicate now</Button>
                   <Button size="sm" variant="ghost" loading={busy === t.id}
-                    onClick={() => remove(t.id)}>Eliminar</Button>
+                    onClick={() => remove(t.id)}>Delete</Button>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-3 font-mono text-[10px] text-slate-500">
                 <span className="border border-ink-600 px-2 py-0.5 text-slate-400">
-                  {t.kind === "filesystem" ? (t.smb ? "SMB" : "ruta física") : "S3"}
+                  {t.kind === "filesystem" ? (t.smb ? "SMB" : "physical path") : "S3"}
                 </span>
                 {t.kind === "filesystem" ? (
-                  <span className="border border-ink-600 px-2 py-0.5">sin Object Lock</span>
+                  <span className="border border-ink-600 px-2 py-0.5">no Object Lock</span>
                 ) : (
                   <span className={cx(
                     "border px-2 py-0.5",
                     t.object_lock ? "border-signal/30 text-signal" : "border-ink-600 text-slate-500",
                   )}>
-                    {t.object_lock ? `Object Lock ${t.retention_days}d` : "Sin lock"}
+                    {t.object_lock ? `Object Lock ${t.retention_days}d` : "No lock"}
                   </span>
                 )}
                 <span className="border border-ink-600 px-2 py-0.5">
-                  réplica cada {t.sync_interval_minutes} min
+                  replicate every {t.sync_interval_minutes} min
                 </span>
                 {t.enabled
-                  ? <span className="border border-emerald-600/30 text-emerald-400 px-2 py-0.5">activo</span>
-                  : <span className="border border-ink-600 px-2 py-0.5 text-slate-500">inactivo</span>}
+                  ? <span className="border border-emerald-600/30 text-emerald-400 px-2 py-0.5">active</span>
+                  : <span className="border border-ink-600 px-2 py-0.5 text-slate-500">inactive</span>}
                 {t.last_verify_status
-                  ? <span>verificado: {t.last_verify_status}</span>
+                  ? <span>verified: {t.last_verify_status}</span>
                   : null}
                 {t.last_sync_at
-                  ? <span>última réplica: {t.last_sync_at.slice(0, 16).replace("T", " ")}</span>
+                  ? <span>last replication: {t.last_sync_at.slice(0, 16).replace("T", " ")}</span>
                   : null}
                 {t.last_sync_status
                   ? <span className={t.last_sync_status === "ok" ? "text-emerald-400" : "text-alert"}>

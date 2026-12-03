@@ -42,7 +42,7 @@ export function ReconnectModal({
         if (alive) setCreated(out);
       })
       .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : "No se pudo generar el token de reconexión.");
+        if (alive) setError(err instanceof Error ? err.message : "Could not generate the reconnect token.");
       });
     return () => {
       alive = false;
@@ -62,12 +62,12 @@ export function ReconnectModal({
         ta.select();
         const ok = document.execCommand("copy");
         document.body.removeChild(ta);
-        if (!ok) throw new Error("execCommand falló");
+        if (!ok) throw new Error("execCommand failed");
       }
       setCopied(label);
       window.setTimeout(() => setCopied(null), 1600);
     } catch {
-      setError("El navegador no permitió copiar. Selecciona el texto manualmente.");
+      setError("The browser did not allow copying. Select the text manually.");
     }
   }
 
@@ -94,41 +94,41 @@ export function ReconnectModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Equipo offline
+              Agent offline
             </p>
             <h2
               id="reconnect-title"
               className="mt-1 font-display text-3xl uppercase tracking-wide text-slate-100"
             >
-              Reconectar agente
+              Reconnect agent
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Cerrar">
-            Cerrar
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
+            Close
           </Button>
         </div>
 
         <div className="mt-5 space-y-5">
           <p className="text-sm leading-relaxed text-slate-400">
-            Este equipo conserva su identidad: grupos, planes e historial no se tocan; solo se
-            rotan sus credenciales. Ejecuta el comando en el equipo{agent.os_family === "windows" ? " (PowerShell como Administrador)" : " (con sudo)"} y volverá a aparecer conectado con el mismo nombre.
+            This machine keeps its identity: groups, plans and history are untouched; only
+            its credentials are rotated. Run the command on the machine{agent.os_family === "windows" ? " (PowerShell as Administrator)" : " (with sudo)"} and it will reappear connected under the same name.
           </p>
 
           {error ? <ErrorBox message={error} /> : null}
 
           {!created && !error ? (
             <p className="border border-ink-700 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-slate-600">
-              Generando token…
+              Generating token…
             </p>
           ) : null}
 
           {created ? (
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Token de reconexión — {agent.hostname}
+                Reconnect token — {agent.hostname}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                De un solo uso; caduca el {formatDateTime(created.expires_at)}.
+                Single use; expires on {formatDateTime(created.expires_at)}.
               </p>
               {created.one_liner ? (
                 <div className="mt-3 flex items-start gap-2">
@@ -136,13 +136,13 @@ export function ReconnectModal({
                     {created.one_liner}
                   </code>
                   <Button size="sm" variant="ghost" onClick={() => copy("oneliner", created.one_liner ?? "")}>
-                    {copied === "oneliner" ? "Copiado" : "Copiar"}
+                    {copied === "oneliner" ? "Copied" : "Copy"}
                   </Button>
                 </div>
               ) : (
                 <div className="mt-3">
                   <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                    Sin instalador para {created.os}/{created.arch} — usa el token a mano:
+                    No installer for {created.os}/{created.arch} — use the token manually:
                   </p>
                   <pre className="scroll-thin overflow-x-auto border border-ink-600 bg-ink-950 p-3 font-mono text-[11px] text-slate-300">
                     {manualCommand}
@@ -152,21 +152,21 @@ export function ReconnectModal({
                       {created.token}
                     </code>
                     <Button size="sm" variant="ghost" onClick={() => copy("token", created.token)}>
-                      {copied === "token" ? "Copiado" : "Copiar"}
+                      {copied === "token" ? "Copied" : "Copy"}
                     </Button>
                   </div>
                 </div>
               )}
               <p className="mt-3 font-mono text-[10px] text-slate-500">
-                Si el agente sigue instalado pero desconectado (p. ej. DNS), este comando lo
-                recupera. Si el equipo se reinstaló desde cero, también sirve: no duplica el equipo.
+                If the agent is still installed but disconnected (e.g. DNS), this command
+                recovers it. If the machine was reinstalled from scratch, it also works: it does not duplicate the agent.
               </p>
             </div>
           ) : null}
 
           <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
             <Button variant="quiet" onClick={onClose}>
-              Cerrar
+              Close
             </Button>
             {created ? (
               <Button
@@ -176,7 +176,7 @@ export function ReconnectModal({
                   onClose();
                 }}
               >
-                Hecho, volver a la ficha
+                Done, back to details
               </Button>
             ) : null}
           </div>

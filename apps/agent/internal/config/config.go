@@ -47,16 +47,16 @@ func Load(dataDir string) (Config, error) {
 	b, err := os.ReadFile(Path(dataDir))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Config{}, fmt.Errorf("el agente no está enrolado en %s", dataDir)
+			return Config{}, fmt.Errorf("the agent is not enrolled in %s", dataDir)
 		}
 		return Config{}, err
 	}
 	var c Config
 	if err := json.Unmarshal(b, &c); err != nil {
-		return Config{}, fmt.Errorf("configuración corrupta: %w", err)
+		return Config{}, fmt.Errorf("corrupt configuration: %w", err)
 	}
 	if c.AgentID == "" || c.APIKey == "" || c.Endpoint() == "" {
-		return Config{}, errors.New("configuración incompleta")
+		return Config{}, errors.New("incomplete configuration")
 	}
 	return c, nil
 }

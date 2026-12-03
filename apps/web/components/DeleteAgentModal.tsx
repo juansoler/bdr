@@ -33,25 +33,25 @@ export function DeleteAgentModal({
       await onDone();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el equipo.");
+      setError(err instanceof Error ? err.message : "Could not delete the agent.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Acción destructiva" title="Eliminar equipo" onClose={onClose}>
+    <Modal kicker="Destructive action" title="Delete agent" onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          Se eliminará <span className="font-mono text-danger">{agent.hostname}</span> del
-          inventario junto con su credencial de repositorio, inventario, programación y alertas
-          abiertas. Los jobs y copias anteriores se conservan como rastro de auditoría. La operación
-          queda registrada en la auditoría y no se puede deshacer.
+          <span className="font-mono text-danger">{agent.hostname}</span> will be removed from the
+          inventory along with its repository credential, inventory, schedule and open alerts.
+          Previous jobs and backups are kept as an audit trail. The operation is recorded in the
+          audit log and cannot be undone.
         </div>
 
         <Field
-          label={`Confirma tecleando «${agent.hostname}»`}
-          hint="Escribe el hostname exacto para habilitar el botón."
+          label={`Confirm by typing «${agent.hostname}»`}
+          hint="Type the exact hostname to enable the button."
         >
           <input
             value={confirm}
@@ -67,10 +67,10 @@ export function DeleteAgentModal({
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancelar
+            Cancel
           </Button>
           <Button variant="danger" onClick={remove} loading={busy} disabled={!confirmed}>
-            Eliminar equipo
+            Delete agent
           </Button>
         </div>
       </div>

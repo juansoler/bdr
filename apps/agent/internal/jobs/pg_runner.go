@@ -112,7 +112,7 @@ func pgBin(name string) (string, error) {
 	p, err := exec.LookPath(name)
 	if err != nil {
 		return "", &CodeError{Code: "E_PG_CLIENT",
-			Message: "no se encontró " + name + " en el PATH del agente: instala el cliente PostgreSQL (postgresql-client / postgresql-client-16) en el host"}
+			Message: "could not find " + name + " in the agent PATH: install the PostgreSQL client (postgresql-client / postgresql-client-16) on the host"}
 	}
 	return p, nil
 }
@@ -129,7 +129,7 @@ func runPG(ctx context.Context, bin string, args []string) (string, error) {
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(out.String())
 		if c.Err() == context.DeadlineExceeded {
-			return msg, fmt.Errorf("%s excedió el tiempo límite", bin)
+			return msg, fmt.Errorf("%s exceeded the time limit", bin)
 		}
 		if msg != "" {
 			return msg, fmt.Errorf("%s: %s", bin, msg)
@@ -187,7 +187,7 @@ func (m *PGMotor) Dump(ctx context.Context, creds *contracts.RepositoryCredentia
 	payload contracts.PGDumpJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if payload.Database == "" {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el dump PG requiere database"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the PG dump requires a database"}
 	}
 
 	bin, err := pgBin("pg_dump")
@@ -212,7 +212,7 @@ func (m *PGMotor) Dump(ctx context.Context, creds *contracts.RepositoryCredentia
 	// se depuran.
 	path := pgDumpReutilizable(ctx, bin, payload.Database)
 	if path != "" {
-		progress(40, "reutilizando el dump del intento anterior ("+filepath.Base(path)+")", 0)
+		progress(40, "reusing the dump from the previous attempt ("+filepath.Base(path)+")", 0)
 	} else {
 		path = filepath.Join(pgStagingRoot(), pgRepoName(payload.Database, time.Now()))
 		progress(15, "pg_dump "+payload.Database, 0)
@@ -232,7 +232,7 @@ func (m *PGMotor) Dump(ctx context.Context, creds *contracts.RepositoryCredentia
 
 	fi, err := os.Stat(path)
 	if err != nil {
-		return nil, &CodeError{Code: "E_JOB_FAILED", Message: "stat del dump: " + err.Error()}
+		return nil, &CodeError{Code: "E_JOB_FAILED", Message: "dump stat: " + err.Error()}
 	}
 	progress(60, "dump generado ("+strconv.FormatInt(fi.Size(), 10)+" bytes); transfiriendo", fi.Size())
 
@@ -247,7 +247,7 @@ func (m *PGMotor) Dump(ctx context.Context, creds *contracts.RepositoryCredentia
 	if vb, verr := pgBin("pg_restore"); verr == nil {
 		if _, verr := runPG(ctx, vb, []string{"--list", path}); verr != nil {
 			verified = false
-			progress(95, "aviso: el índice del dump no verificó limpio: "+verr.Error(), fi.Size())
+			progress(95, "warning: the dump index did not verify clean: "+verr.Error(), fi.Size())
 		}
 	}
 
@@ -271,7 +271,7 @@ func (m *PGMotor) Verify(ctx context.Context, creds *contracts.RepositoryCredent
 	payload contracts.PGVerifyJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if payload.RepoURI == "" {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el verify PG requiere repo_uri"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the PG verify requires repo_uri"}
 	}
 	bin, err := pgBin("pg_restore")
 	if err != nil {
@@ -307,7 +307,7 @@ func (m *PGMotor) Verify(ctx context.Context, creds *contracts.RepositoryCredent
 		}
 	}
 
-	progress(100, "verificación OK", 0)
+	progress(100, "verification OK", 0)
 	out, err := json.Marshal(contracts.PGVerifyJobResult{
 		RepoURI:     payload.RepoURI,
 		OK:          true,
@@ -327,7 +327,7 @@ func (m *PGMotor) Restore(ctx context.Context, creds *contracts.RepositoryCreden
 	payload contracts.PGRestoreJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if payload.RepoURI == "" || payload.Database == "" {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el restore PG requiere repo_uri y database"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the PG restore requires repo_uri and database"}
 	}
 	rbin, err := pgBin("pg_restore")
 	if err != nil {
@@ -367,7 +367,7 @@ func (m *PGMotor) Restore(ctx context.Context, creds *contracts.RepositoryCreden
 		return nil, &CodeError{Code: "E_JOB_FAILED", Message: err.Error()}
 	}
 
-	progress(100, "restauración completada", 0)
+	progress(100, "restore completed", 0)
 	out, err := json.Marshal(contracts.PGRestoreJobResult{
 		Database:    payload.Database,
 		RepoURI:     payload.RepoURI,

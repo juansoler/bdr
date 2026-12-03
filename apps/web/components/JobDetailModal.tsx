@@ -41,7 +41,7 @@ export function JobDetailModal({
           setEvents((prev) => [...prev, ...incoming]);
         }
       } catch (err) {
-        if (!quiet) setError(err instanceof Error ? err.message : "No se pudo cargar el job.");
+        if (!quiet) setError(err instanceof Error ? err.message : "Could not load the job.");
       }
     },
     [jobId, token],
@@ -60,7 +60,7 @@ export function JobDetailModal({
   const finished = job ? FINAL_STATES.includes(job.state) : false;
 
   return (
-    <Modal kicker={`Job ${shortId(jobId)}`} title={job ? job.type.replace("_", " ") : "Detalle"} onClose={onClose} wide>
+    <Modal kicker={`Job ${shortId(jobId)}`} title={job ? job.type.replace("_", " ") : "Detail"} onClose={onClose} wide>
       <div className="mt-6 space-y-6">
         {error ? <ErrorBox message={error} onRetry={() => load()} /> : null}
 
@@ -74,29 +74,29 @@ export function JobDetailModal({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={job.state} />
-              <Badge tone="neutral">disparo: {triggerLabel(job.trigger)}</Badge>
+              <Badge tone="neutral">trigger: {triggerLabel(job.trigger)}</Badge>
               <Badge tone="neutral">
-                intento {job.attempts}/{job.max_attempts || "—"}
+                attempt {job.attempts}/{job.max_attempts || "—"}
               </Badge>
-              {job.retry_of ? <Badge tone="alert">reintento de {shortId(job.retry_of)}</Badge> : null}
+              {job.retry_of ? <Badge tone="alert">reattempt de {shortId(job.retry_of)}</Badge> : null}
             </div>
 
             <div className="grid gap-x-6 gap-y-3 border border-ink-700 p-4 font-mono text-[11px] sm:grid-cols-2">
               <InfoRow label="Job" value={job.id} />
-              <InfoRow label="Agente" value={shortId(job.agent_id)} />
+              <InfoRow label="Agent" value={shortId(job.agent_id)} />
               {job.plan_id ? <InfoRow label="Plan" value={shortId(job.plan_id)} /> : null}
               {job.restore_point_id ? (
-                <InfoRow label="Punto de recuperación" value={shortId(job.restore_point_id)} />
+                <InfoRow label="Restore point" value={shortId(job.restore_point_id)} />
               ) : null}
-              <InfoRow label="Creado" value={formatDateTime(job.created_at)} />
-              <InfoRow label="Iniciado" value={formatDateTime(job.started_at)} />
-              <InfoRow label="Terminado" value={formatDateTime(job.finished_at)} />
-              <InfoRow label="Actualizado" value={formatDateTime(job.updated_at)} />
+              <InfoRow label="Created" value={formatDateTime(job.created_at)} />
+              <InfoRow label="Started" value={formatDateTime(job.started_at)} />
+              <InfoRow label="Finished" value={formatDateTime(job.finished_at)} />
+              <InfoRow label="Updated" value={formatDateTime(job.updated_at)} />
             </div>
 
             <div>
               <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                <span>Progreso</span>
+                <span>Progress</span>
                 <span className="text-slate-300">
                   {job.bytes_total ? (
                     <>
@@ -117,7 +117,7 @@ export function JobDetailModal({
               ) : null}
               {job.error_code ? (
                 <p className="mt-2 font-mono text-[11px] text-danger">
-                  {job.error_code}: {job.error_message ?? "sin detalle"}
+                  {job.error_code}: {job.error_message ?? "no detail"}
                 </p>
               ) : null}
               <IncompleteCleanup token={token} jobId={jobId} job={job} onDone={() => load(true)} />
@@ -126,9 +126,9 @@ export function JobDetailModal({
                   {job.result.snapshots.map((s) => (
                     <p key={s.id} className="font-mono text-[10px] text-slate-400">
                       <span className="text-signal">{s.path}</span> · {formatBytes(s.size_bytes)} ·{" "}
-                      {s.files} archivos · {s.dirs} dirs
+                      {s.files} files · {s.dirs} dirs
                       {s.error_count > 0 ? (
-                        <span className="text-alert"> · {s.error_count} errores</span>
+                        <span className="text-alert"> · {s.error_count} errors</span>
                       ) : null}
                     </p>
                   ))}
@@ -139,10 +139,10 @@ export function JobDetailModal({
                   {job.result.restored.map((r) => (
                     <p key={`${r.item}-${r.destination}`} className="font-mono text-[10px] text-slate-400">
                       <span className="text-ice">{r.item || "/"}</span> → {r.destination} ·{" "}
-                      {formatBytes(r.bytes)} · {r.files} archivos
+                      {formatBytes(r.bytes)} · {r.files} files
                       {r.verified ? (
                         <span className="text-signal">
-                          {" "}· SHA-256 bit a bit OK ({r.verified_files ?? r.files} arch.)
+                          {" "}· SHA-256 bit-for-bit OK ({r.verified_files ?? r.files} files)
                         </span>
                       ) : null}
                     </p>
@@ -151,20 +151,20 @@ export function JobDetailModal({
               ) : null}
               {job.result?.verified && (!job.result.restored || job.result.restored.length === 0) ? (
                 <p className="mt-2 font-mono text-[10px] text-signal">
-                  Verificación física bit a bit (SHA-256) completada antes del arranque.
+                  Physical bit-for-bit verification (SHA-256) completed before boot.
                 </p>
               ) : null}
             </div>
 
             <div>
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                Registro de eventos {finished ? "" : "· refresco 2 s"}
+                Event log {finished ? "" : "· refresh 2 s"}
               </p>
               {events.length === 0 ? (
                 <EmptyState
                   index="00 / LOG"
-                  title="Sin eventos"
-                  description="El agente todavía no ha publicado eventos para este job."
+                  title="No events"
+                  description="The agent has not published events for this job yet."
                 />
               ) : (
                 <div className="scroll-thin max-h-72 space-y-0.5 overflow-y-auto border border-ink-700 bg-ink-950/70 p-3">
@@ -191,7 +191,7 @@ export function JobDetailModal({
 
             <div className="flex justify-end border-t border-ink-700 pt-5">
               <Button variant="secondary" size="sm" onClick={() => load()}>
-                Refrescar ahora
+                Refresh now
               </Button>
             </div>
           </>
@@ -236,7 +236,7 @@ function IncompleteCleanup({
   if (!showCard) {
     return cleaned ? (
       <p className="font-mono text-[10px] text-slate-500">
-        Objetos incompletos limpiados del destino.
+        Incomplete objects cleaned from the destination.
       </p>
     ) : null;
   }
@@ -251,11 +251,11 @@ function IncompleteCleanup({
       );
       setPreview(
         out.objects > 0
-          ? `${out.objects} objetos sin referenciar · ${formatBytes(out.bytes)}`
-          : "el destino ya no tiene objetos bajo ese prefijo",
+          ? `${out.objects} unreferenced objects · ${formatBytes(out.bytes)}`
+          : "the destination no longer has objects under that prefix",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo consultar el destino.");
+      setError(err instanceof Error ? err.message : "Could not query the destination.");
     } finally {
       setBusy(false);
     }
@@ -268,7 +268,7 @@ function IncompleteCleanup({
       await api(`/api/v1/admin/jobs/${jobId}/cleanup-incomplete`, token, { method: "POST" });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo limpiar el destino.");
+      setError(err instanceof Error ? err.message : "Could not clean the destination.");
     } finally {
       setBusy(false);
     }
@@ -277,7 +277,7 @@ function IncompleteCleanup({
   return (
     <div className="mt-3 space-y-2 border border-alert/40 bg-alert/5 p-3">
       <p className="font-mono text-[11px] text-alert">
-        El backup quedó a medias y dejó objetos sin referenciar en el destino:
+        The backup was left half-done and left unreferenced objects in the destination:
       </p>
       <p className="truncate font-mono text-[10px] text-slate-400" title={prefix}>
         {prefix}
@@ -289,20 +289,20 @@ function IncompleteCleanup({
       <div className="flex flex-wrap items-center gap-2">
         {!preview ? (
           <Button variant="secondary" size="sm" disabled={busy} onClick={previewCleanup}>
-            {busy ? "Consultando…" : "Comprobar cuánto ocupa"}
+            {busy ? "Querying…" : "Check how much it uses"}
           </Button>
         ) : (
           <>
             <Button variant="danger" size="sm" disabled={busy} onClick={runCleanup}>
-              {busy ? "Limpiando…" : "Confirmar limpieza"}
+              {busy ? "Cleaning…" : "Confirm cleanup"}
             </Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPreview(null)}>
-              Cancelar
+              Cancel
             </Button>
           </>
         )}
         <span className="font-mono text-[10px] text-slate-500">
-          Si vas a reintentar el backup, no limpies: el reintento reutiliza estos objetos.
+          Si vas a reintentar el backup, no limpies: el reattempt reutiliza estos objetos.
         </span>
       </div>
     </div>

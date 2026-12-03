@@ -211,7 +211,7 @@ func spawnServiceRestartHelper(newExe string) error {
 	var h windows.Handle
 	if err := windows.DuplicateHandle(windows.CurrentProcess(), windows.CurrentProcess(),
 		windows.CurrentProcess(), &h, 0, true, windows.DUPLICATE_SAME_ACCESS); err != nil {
-		return fmt.Errorf("handle heredable del proceso: %w", err)
+		return fmt.Errorf("inheritable process handle: %w", err)
 	}
 	cmd := exec.Command(newExe, "service-restart",
 		"--service", serviceName,
@@ -237,8 +237,8 @@ func spawnServiceRestartHelper(newExe string) error {
 // Vive en el propio binario del agente para no añadir otro ejecutable.
 func cmdServiceRestart(args []string) {
 	fs := flag.NewFlagSet("service-restart", flag.ExitOnError)
-	svcName := fs.String("service", serviceName, "nombre del servicio a arrancar")
-	parent := fs.String("parent", "", "handle heredable del proceso a esperar (hex)")
+	svcName := fs.String("service", serviceName, "name of the service to start")
+	parent := fs.String("parent", "", "inheritable process handle to wait for (hex)")
 	_ = fs.Parse(args)
 
 	if *parent != "" {

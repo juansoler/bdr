@@ -8,7 +8,7 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [health, setHealth] = useState<string>("comprobando API…");
+  const [health, setHealth] = useState<string>("checking API…");
 
   useEffect(() => {
     let alive = true;
@@ -25,7 +25,7 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
     e.preventDefault();
     const value = token.trim();
     if (!value) {
-      setError("Introduce el token de administración.");
+      setError("Enter the administration token.");
       return;
     }
     setBusy(true);
@@ -34,7 +34,7 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
       await api<AgentList>("/api/v1/admin/agents", value);
       onSignIn(value);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo validar el token.");
+      setError(err instanceof Error ? err.message : "Could not validate the token.");
     } finally {
       setBusy(false);
     }
@@ -50,19 +50,18 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
         <div className="relative">
           <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
             <span className="h-2 w-2 bg-signal" />
-            Consola de continuidad
+            Continuity console
           </div>
           <h1 className="mt-10 max-w-xl font-display text-7xl font-semibold uppercase leading-[0.86] tracking-wide text-slate-100">
-            Proteger.
+            Protect.
             <br />
-            Verificar.
+            Verify.
             <br />
-            <span className="text-signal">Recuperar.</span>
+            <span className="text-signal">Recover.</span>
           </h1>
           <p className="mt-8 max-w-md text-sm leading-relaxed text-slate-400">
-            Un plano de control para copias de seguridad, repositorios inmutables y
-            restauración de máquinas en Proxmox. Sin agentes huérfanos, sin estados
-            ambiguos.
+            A control plane for backups, immutable repositories and machine restoration in Proxmox.
+            No orphaned agents, no ambiguous states.
           </p>
         </div>
 
@@ -91,20 +90,20 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
 
           <div className="panel cut p-7">
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              01 / Autenticación
+              01 / Authentication
             </p>
             <h2 className="mt-2 font-display text-3xl uppercase tracking-wide text-slate-100">
-              Acceso administrativo
+              Administrative access
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-400">
-              Introduce el valor de <code className="font-mono text-xs text-ice">BDR_ADMIN_TOKEN</code>{" "}
-              del servidor. Se guarda solo en esta pestaña.
+              Enter the value of <code className="font-mono text-xs text-ice">BDR_ADMIN_TOKEN</code>{" "}
+              from the server. It is saved only in this tab.
             </p>
 
             <form onSubmit={submit} className="mt-7 space-y-4">
               <label className="block">
                 <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                  Token de administración
+                  Admin token
                 </span>
                 <input
                   type="password"
@@ -118,21 +117,21 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
               </label>
               {error ? <ErrorBox message={error} /> : null}
               <Button type="submit" loading={busy} className="w-full">
-                Entrar en la consola
+                Enter console
               </Button>
             </form>
 
             <div className="mt-7 border-t border-ink-700 pt-5 font-mono text-[10px] leading-relaxed tracking-wide text-slate-500">
-              <p className="text-slate-400">Sesión local, sin cookies.</p>
+              <p className="text-slate-400">Local session, no cookies.</p>
               <p className="mt-1">
-                Para desarrollo: <span className="text-ice">BDR_ADMIN_TOKEN=dev-admin-token</span>
+                For development: <span className="text-ice">BDR_ADMIN_TOKEN=dev-admin-token</span>
               </p>
             </div>
           </div>
 
           <p className="mt-6 text-center font-mono text-[9px] uppercase tracking-[0.24em] text-slate-600">
-            Acceso restringido · toda acción queda auditada
-          </p>
+  Access restricted · all actions audited
+</p>
         </div>
       </section>
     </div>

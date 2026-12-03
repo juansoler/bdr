@@ -126,7 +126,7 @@ func (s *sendInputInjector) sendOne(buf []byte, what string) error {
 		s.mu.Lock()
 		s.failN++
 		if s.logf != nil && s.failN <= 5 {
-			s.logf("SendInput falló (%s, rc=%d): %v", what, r1, err)
+			s.logf("SendInput failed (%s, rc=%d): %v", what, r1, err)
 		}
 		s.mu.Unlock()
 		return fmt.Errorf("SendInput %s: %v", what, err)
@@ -137,7 +137,7 @@ func (s *sendInputInjector) sendOne(buf []byte, what string) error {
 		s.firstIn = false
 		s.mu.Unlock()
 		if first {
-			s.logf("primera entrada inyectada con éxito (%s)", what)
+			s.logf("first input injected successfully (%s)", what)
 		}
 	}
 	return nil

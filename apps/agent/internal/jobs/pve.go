@@ -197,7 +197,7 @@ func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (
 		}
 		return dev, cleanup, nil
 	}
-	return "", nil, fmt.Errorf("sin /dev/nbdN libre — ejecuta en el nodo: modprobe nbd max_part=8 (y revisa procesos qemu-nbd activos)")
+	return "", nil, fmt.Errorf("no free /dev/nbdN — run on the node: modprobe nbd max_part=8 (and check active qemu-nbd processes)")
 }
 
 // blockDeviceSize devuelve la capacidad en bytes de un dispositivo de
@@ -272,7 +272,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		return nil, &CodeError{Code: "E_VM_DISKS", Message: err.Error()}
 	}
 	if len(disks) == 0 {
-		return nil, &CodeError{Code: "E_VM_DISKS", Message: "la VM no tiene discos capturables"}
+		return nil, &CodeError{Code: "E_VM_DISKS", Message: "the VM has no capturable disks"}
 	}
 
 	manifest := &pkgimg.Manifest{
@@ -332,7 +332,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		if disk.TotalBytes <= 0 {
 			cleanup()
 			return nil, &CodeError{Code: "E_VM_NBD",
-				Message: fmt.Sprintf("no se pudo determinar el tamaño de %s (%s)", d.Volid, dev)}
+				Message: fmt.Sprintf("could not determine the size of %s (%s)", d.Volid, dev)}
 		}
 		src, err := os.Open(dev)
 		if err != nil {
@@ -360,7 +360,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 	result.ManifestID = manifest.ManifestID
 	result.ManifestKey = out.manifestKey
 	result.DurationMS = time.Since(start).Milliseconds()
-	r.Log.Info("captura de VM completa",
+	r.Log.Info("full VM capture",
 		"leidos", humanBytes(result.BytesTotal), "subidos", humanBytes(result.BytesUploaded))
 
 	// Punto de restauración: el resultado viaja en el job; el servidor lo
@@ -396,11 +396,11 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	}
 	parsedManifest, err := pkgimg.UnManifestForRestore(mb)
 	if err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto inválido: " + err.Error()}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "invalid manifest: " + err.Error()}
 	}
 	manifest := *parsedManifest
 	if err := manifest.VerifyStructure(); err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto íntegro fallido: " + err.Error()}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifest integrity check failed: " + err.Error()}
 	}
 
 	targetVMID := payload.TargetVMID
@@ -412,10 +412,10 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	isP2V := manifest.VM == nil
 	if isP2V {
 		if manifest.Kind != "image" {
-			return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de una VM ni de una imagen de equipo"}
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "the manifest is neither a VM nor a machine image"}
 		}
 		if payload.Mode != "new" {
-			return nil, &CodeError{Code: "E_VALIDATION", Message: "restaurar una imagen completa en Proxmox requiere mode=new"}
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "restoring a full image in Proxmox requires mode=new"}
 		}
 		storage := strings.TrimSpace(payload.TargetStorage)
 		if storage == "" {
@@ -443,7 +443,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	if payload.Mode == "in_place" {
 		resume = loadRestoreState(r.DataDir, payload.ManifestKey, "vm:"+strconv.Itoa(targetVMID))
 		if len(resume.Done) > 0 {
-			r.Log.Info("reanudando restauración de VM", "vmid", targetVMID, "streams_completados", len(resume.Done))
+			r.Log.Info("resuming VM restore", "vmid", targetVMID, "streams_completados", len(resume.Done))
 		}
 	}
 
@@ -455,9 +455,9 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			return
 		}
 		if _, derr := runProbe(60, "qm", "destroy", strconv.Itoa(targetVMID), "--purge"); derr == nil {
-			r.Log.Info("VM creada destruida tras fallo de restauración", "vmid", targetVMID, "motivo", reason)
+			r.Log.Info("created VM destroyed after restore failure", "vmid", targetVMID, "motivo", reason)
 		} else {
-			r.Log.Warn("no se pudo destruir la VM tras el fallo; elimínala manualmente", "vmid", targetVMID)
+			r.Log.Warn("could not destroy the VM after the failure; delete it manually", "vmid", targetVMID)
 		}
 	}
 
@@ -478,7 +478,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		if required > 0 {
 			if free, ferr := storageFreeBytes(payload.TargetStorage); ferr == nil && free >= 0 && free < required {
 				return nil, &CodeError{Code: "E_VM_CREATE",
-					Message: fmt.Sprintf("espacio insuficiente en el storage %s: libres %s, se requieren %s (VM %d + discos)",
+					Message: fmt.Sprintf("insufficient space in storage %s: free %s, required %s (VM %d + disks)",
 						payload.TargetStorage, humanBytes(free), humanBytes(required), targetVMID)}
 			}
 		}
@@ -563,7 +563,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			progress(2+i, msg, 0)
 			r.Log.Info("qm set", "args", msg)
 			if _, err := runProbe(120, "qm", "set", strconv.Itoa(targetVMID), da); err != nil {
-				destroyIfNew(fmt.Sprintf("fallo adjuntando %s: %v", da, err))
+				destroyIfNew(fmt.Sprintf("failed attaching %s: %v", da, err))
 				return nil, &CodeError{Code: "E_VM_CREATE",
 					Message: fmt.Sprintf("%s: %v", da, err)}
 			}
@@ -571,7 +571,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		// La config de la VM nueva (pvesm genera volids distintos).
 		cfgOut, cerr := runProbe(60, "qm", "config", strconv.Itoa(targetVMID))
 		if cerr != nil {
-			destroyIfNew("no se pudo leer la config de la VM creada")
+			destroyIfNew("could not read the created VM config")
 			return nil, &CodeError{Code: "E_VM_CONFIG", Message: cerr.Error()}
 		}
 		targetCfg = parseQMConfig(cfgOut)
@@ -608,7 +608,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			}
 			volid := targetVolumes[origKey]
 			if volid == "" {
-				r.Log.Warn("sin volumen destino para el disco; se omite", "disk", origKey)
+				r.Log.Warn("no target volume for the disk; skipping", "disk", origKey)
 				continue
 			}
 			fields := strings.Split(volid, ",")
@@ -667,14 +667,14 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			}
 			verify := payload.Verify == nil || *payload.Verify
 			if verify {
-				progress(90, fmt.Sprintf("verificando bit a bit %s (%s) antes de arrancar", volid, origKey), bytesWritten)
+				progress(90, fmt.Sprintf("verifying bit-for-bit %s (%s) before booting", volid, origKey), bytesWritten)
 				_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
 				if verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, nil); verr != nil {
 					cleanup()
 					return nil, &CodeError{Code: "E_RESTORE_VERIFY",
-						Message: fmt.Sprintf("verificación física fallida en %s: %v", volid, verr)}
+						Message: fmt.Sprintf("physical verification failed at %s: %v", volid, verr)}
 				}
-				r.Log.Info("verificación física bit a bit OK", "volid", volid, "disk", origKey)
+				r.Log.Info("bit-for-bit physical verification OK", "volid", volid, "disk", origKey)
 			}
 			image.PruneExcludedPaths(ctx, dev, manifest, d.Index, func(warn string) {
 				r.Log.Warn(warn)
@@ -741,19 +741,19 @@ func writeStreams(ctx context.Context, dest uploadDest, manifest pkgimg.Manifest
 		// Recorte al dispositivo: lo que quede fuera de su tamaño no se
 		// escribe (solo tiene sentido si el volumen nuevo es algo menor).
 		if s.Offset >= devSize {
-			warn(fmt.Sprintf("segmento %s fuera del dispositivo destino (%d ≥ %d); omitido", s.Name, s.Offset, devSize))
+			warn(fmt.Sprintf("segment %s outside the target device (%d >= %d); skipped", s.Name, s.Offset, devSize))
 			continue
 		}
 		writeLen := s.Bytes
 		if s.Offset+writeLen > devSize {
 			writeLen = devSize - s.Offset
-			warn(fmt.Sprintf("segmento %s recortado de %d a %d bytes (tamaño del volumen destino)", s.Name, s.Bytes, writeLen))
+			warn(fmt.Sprintf("segment %s trimmed from %d to %d bytes (target volume size)", s.Name, s.Bytes, writeLen))
 		}
 		if s.Zero {
 			zero := make([]byte, writeLen)
 			if _, err := dst.WriteAt(zero, s.Offset); err != nil {
 				if strings.Contains(strings.ToLower(err.Error()), "no space left") {
-					return fmt.Errorf("segmento %s: escribir ceros: sin espacio — verifica la cuota ZFS del dataset (zfs get refquota <dataset>) o el espacio del storage del volumen", s.Name)
+					return fmt.Errorf("segment %s: write zeros: out of space — check the dataset ZFS quota (zfs get refquota <dataset>) or the volume storage space", s.Name)
 				}
 				return fmt.Errorf("segmento %s: escribir ceros: %w", s.Name, err)
 			}
@@ -764,13 +764,13 @@ func writeStreams(ctx context.Context, dest uploadDest, manifest pkgimg.Manifest
 			continue
 		}
 		if s.Blob == "" {
-			return fmt.Errorf("segmento %s sin blob en el manifiesto", s.Name)
+			return fmt.Errorf("segment %s has no blob in the manifest", s.Name)
 		}
 		h := sha256.New()
 		n, cerr := copyStream(ctx, dest, s, dst, writeLen, h, warn)
 		if cerr != nil {
 			if strings.Contains(strings.ToLower(cerr.Error()), "no space left") {
-				return fmt.Errorf("segmento %s: escribir: sin espacio — verifica la cuota ZFS del dataset (zfs get refquota <dataset>) o el espacio del storage del volumen", s.Name)
+				return fmt.Errorf("segment %s: write: out of space — check the dataset ZFS quota (zfs get refquota <dataset>) or the volume storage space", s.Name)
 			}
 			return fmt.Errorf("segmento %s: %w", s.Name, cerr)
 		}
@@ -882,7 +882,7 @@ func nextFreeVMID() (int, error) {
 		}
 		return max, nil
 	}
-	return 0, fmt.Errorf("no se pudo calcular un VMID libre (pvesh/qm)")
+	return 0, fmt.Errorf("could not compute a free VMID (pvesh/qm)")
 }
 
 // manifestKeyForDisk encuentra la clave qm (scsi0…) del disco N en el

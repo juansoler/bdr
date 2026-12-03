@@ -73,7 +73,7 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 	if _, err := exec.LookPath(r.binary); err != nil {
 		return SnapshotResult{}, &CodeError{
 			Code:    "E_KOPIA_MISSING",
-			Message: "no se encontró el binario de Kopia: " + r.binary,
+			Message: "Kopia binary not found: " + r.binary,
 		}
 	}
 	if err := r.ensureConnected(ctx, req.Credentials); err != nil {
@@ -104,7 +104,7 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 	if err != nil {
 		return SnapshotResult{}, &CodeError{
 			Code:    "E_KOPIA_OUTPUT",
-			Message: "la salida de Kopia no es JSON válido: " + err.Error(),
+			Message: "Kopia output is not valid JSON: " + err.Error(),
 		}
 	}
 
@@ -134,7 +134,7 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 		summary.ManifestObjectID = manObjID
 		summary.HotFiles = hotFiles
 	} else if r.log != nil {
-		r.log.Warn("no se pudo generar el manifiesto SHA-256 de integridad", "path", req.Path, "error", ierr.Error())
+		r.log.Warn("could not generate the SHA-256 integrity manifest", "path", req.Path, "error", ierr.Error())
 	}
 
 	return SnapshotResult{
@@ -147,12 +147,12 @@ func (r *KopiaRunner) Snapshot(ctx context.Context, req SnapshotRequest) (Snapsh
 // Restore restaura un snapshot o un elemento concreto en un destino.
 func (r *KopiaRunner) Restore(ctx context.Context, spec RestoreSpec) (RestoreResult, error) {
 	if strings.TrimSpace(spec.Source) == "" || strings.TrimSpace(spec.Destination) == "" {
-		return RestoreResult{}, &CodeError{Code: "E_PAYLOAD", Message: "origen y destino de restauración son obligatorios"}
+		return RestoreResult{}, &CodeError{Code: "E_PAYLOAD", Message: "restore source and destination are required"}
 	}
 	if _, err := exec.LookPath(r.binary); err != nil {
 		return RestoreResult{}, &CodeError{
 			Code:    "E_KOPIA_MISSING",
-			Message: "no se encontró el binario de Kopia: " + r.binary,
+			Message: "Kopia binary not found: " + r.binary,
 		}
 	}
 	if err := r.ensureConnected(ctx, spec.Credentials); err != nil {
@@ -221,7 +221,7 @@ func ConnectArgs(creds contracts.RepositoryCredentials, configFile, cacheDir str
 	switch kind {
 	case contracts.RepoKindServer:
 		if creds.URL == "" {
-			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "las credenciales del repositorio no incluyen URL"}
+			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "the repository credentials do not include a URL"}
 		}
 		args = []string{"repository", "connect", "server", "--url=" + creds.URL}
 		if fp := normalizeFingerprint(creds.Fingerprint); fp != "" {
@@ -235,12 +235,12 @@ func ConnectArgs(creds contracts.RepositoryCredentials, configFile, cacheDir str
 		}
 	case contracts.RepoKindFilesystem:
 		if creds.Path == "" {
-			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "las credenciales del repositorio no incluyen ruta"}
+			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "the repository credentials do not include a path"}
 		}
 		args = []string{"repository", "connect", "filesystem", "--path=" + creds.Path}
 	case contracts.RepoKindS3:
 		if creds.Endpoint == "" || creds.Bucket == "" {
-			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "las credenciales del repositorio S3 no incluyen endpoint o bucket"}
+			return nil, &CodeError{Code: "E_KOPIA_AUTH", Message: "the S3 repository credentials do not include an endpoint or bucket"}
 		}
 		args = []string{"repository", "connect", "s3",
 			"--endpoint=" + contracts.S3EndpointHost(creds.Endpoint), "--bucket=" + creds.Bucket}
@@ -291,20 +291,20 @@ func (r *KopiaRunner) ensureConnected(ctx context.Context, creds *contracts.Repo
 	r.mu.Unlock()
 
 	if !creds.ExpiresAt.IsZero() && time.Now().After(creds.ExpiresAt) {
-		return &CodeError{Code: "E_KOPIA_AUTH", Message: "las credenciales del repositorio han caducado"}
+		return &CodeError{Code: "E_KOPIA_AUTH", Message: "the repository credentials have expired"}
 	}
 	cfg := r.activeConfigFile(creds)
 	if cfg == "" {
-		return &CodeError{Code: "E_KOPIA_AUTH", Message: "no hay configuración de Kopia para conectar"}
+		return &CodeError{Code: "E_KOPIA_AUTH", Message: "no Kopia configuration to connect"}
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
-		return &CodeError{Code: "E_KOPIA_FAILED", Message: "no se pudo crear el directorio de configuración de Kopia"}
+		return &CodeError{Code: "E_KOPIA_FAILED", Message: "could not create the Kopia configuration directory"}
 	}
 	cache := ""
 	if r.dataDir != "" {
 		cache = filepath.Join(r.dataDir, "kopia", "cache")
 		if err := os.MkdirAll(cache, 0o700); err != nil {
-			return &CodeError{Code: "E_KOPIA_FAILED", Message: "no se pudo crear la caché de Kopia"}
+			return &CodeError{Code: "E_KOPIA_FAILED", Message: "could not create the Kopia cache"}
 		}
 	}
 	args, err := ConnectArgs(*creds, cfg, cache)
@@ -315,7 +315,7 @@ func (r *KopiaRunner) ensureConnected(ctx context.Context, creds *contracts.Repo
 	if err != nil {
 		// Una conexión fallida puede dejar un archivo a medias.
 		_ = os.Remove(cfg)
-		return r.classify(ctx, err, stderr, creds, "conectar con el repositorio")
+		return r.classify(ctx, err, stderr, creds, "connect to the repository")
 	}
 	r.mu.Lock()
 	r.connectedSig = sig
@@ -341,7 +341,7 @@ func (r *KopiaRunner) applyPolicy(ctx context.Context, creds *contracts.Reposito
 		if p, ok := IgnorePattern(ex, snapshotPath); ok {
 			patterns = append(patterns, p)
 		} else if r.log != nil {
-			r.log.Debug("exclusión ignorada por quedar fuera de la ruta", "exclude", ex, "path", snapshotPath)
+			r.log.Debug("exclusion ignored because it is outside the path", "exclude", ex, "path", snapshotPath)
 		}
 	}
 
@@ -364,7 +364,7 @@ func (r *KopiaRunner) applyPolicy(ctx context.Context, creds *contracts.Reposito
 	}
 	args = append(args, r.commandArgs(creds)...)
 	if _, stderr, err := r.runConnected(ctx, creds, args); err != nil {
-		return r.classify(ctx, err, stderr, creds, "aplicar política a "+snapshotPath)
+		return r.classify(ctx, err, stderr, creds, "apply policy to "+snapshotPath)
 	}
 	return nil
 }
@@ -432,7 +432,7 @@ func (r *KopiaRunner) runConnected(ctx context.Context, creds *contracts.Reposit
 		return out, stderr, nil
 	}
 	if ctx.Err() != nil {
-		return out, stderr, &CodeError{Code: "E_CANCELED", Message: "operación cancelada"}
+		return out, stderr, &CodeError{Code: "E_CANCELED", Message: "operation cancelled"}
 	}
 	if creds != nil && strings.Contains(strings.ToLower(string(stderr)), "not connected") {
 		r.resetConnected()
@@ -471,7 +471,7 @@ func (r *KopiaRunner) runRaw(ctx context.Context, creds *contracts.RepositoryCre
 	if _, err := exec.LookPath(r.binary); err != nil {
 		return nil, nil, &CodeError{
 			Code:    "E_KOPIA_MISSING",
-			Message: "no se encontró el binario de Kopia: " + r.binary,
+			Message: "Kopia binary not found: " + r.binary,
 		}
 	}
 	cmd := exec.CommandContext(ctx, r.binary, args...)
@@ -482,10 +482,10 @@ func (r *KopiaRunner) runRaw(ctx context.Context, creds *contracts.RepositoryCre
 	err := cmd.Run()
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, stderr.Bytes(), &CodeError{Code: "E_CANCELED", Message: "operación cancelada"}
+			return nil, stderr.Bytes(), &CodeError{Code: "E_CANCELED", Message: "operation cancelled"}
 		}
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, stderr.Bytes(), &CodeError{Code: "E_KOPIA_MISSING", Message: "no se encontró Kopia"}
+			return nil, stderr.Bytes(), &CodeError{Code: "E_KOPIA_MISSING", Message: "Kopia not found"}
 		}
 	}
 	return stdout.Bytes(), stderr.Bytes(), err
@@ -558,7 +558,7 @@ func sanitizeKopia(raw []byte, password string) string {
 	}
 	s = strings.Join(strings.Fields(s), " ")
 	if s == "" {
-		return "sin detalle"
+		return "no detail"
 	}
 	if len(s) > 500 {
 		s = s[:500] + "…"
@@ -636,7 +636,7 @@ func parseSnapshotJSON(data []byte) (kopiaSnapshotJSON, error) {
 	var out kopiaSnapshotJSON
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
-		return out, errors.New("salida vacía")
+		return out, errors.New("empty output")
 	}
 	// Por si el binario imprime alguna línea de progreso antes del JSON.
 	if i := bytes.IndexByte(trimmed, '{'); i > 0 {
@@ -646,7 +646,7 @@ func parseSnapshotJSON(data []byte) (kopiaSnapshotJSON, error) {
 		return out, err
 	}
 	if out.ID == "" {
-		return out, errors.New("falta el campo id")
+		return out, errors.New("missing the id field")
 	}
 	return out, nil
 }
@@ -778,7 +778,7 @@ func (r *KopiaRunner) VerifyRestored(ctx context.Context, spec VerifyRestoreSpec
 		}
 		fm, err := integrity.UnmarshalFileManifest(raw)
 		if err != nil {
-			return nil, fmt.Errorf("manifiesto de integridad inválido: %w", err)
+			return nil, fmt.Errorf("invalid integrity manifest: %w", err)
 		}
 		// Si se restauró un item concreto en dest = baseDest/<item>, el
 		// caller pasa Destination = baseDest/<item> cuando len(Items)==1, o
@@ -859,7 +859,7 @@ func (r *KopiaRunner) verifyAgainstKopiaTree(ctx context.Context, spec VerifyRes
 		if json.Unmarshal(raw, &dir) == nil && dir.Stream == "kopia:directory" {
 			fi, serr := os.Lstat(diskPath)
 			if serr != nil || !fi.IsDir() {
-				return fmt.Errorf("directorio ausente o inválido en destino: %s", diskPath)
+				return fmt.Errorf("missing or invalid directory at destination: %s", diskPath)
 			}
 			rep.DirsChecked++
 			for _, e := range dir.Entries {
@@ -883,7 +883,7 @@ func (r *KopiaRunner) verifyAgainstKopiaTree(ctx context.Context, spec VerifyRes
 		// Es un único archivo.
 		fi, serr := os.Lstat(diskPath)
 		if serr != nil {
-			return fmt.Errorf("archivo ausente tras restaurar: %s", diskPath)
+			return fmt.Errorf("file missing after restore: %s", diskPath)
 		}
 		if err := r.verifyFileAgainstKopia(ctx, spec.Credentials, objPath, diskPath, fi.Size()); err != nil {
 			return err
@@ -909,7 +909,7 @@ func (r *KopiaRunner) verifyFileAgainstKopia(ctx context.Context, creds *contrac
 		return err
 	}
 	if fi.Size() != expectedSize {
-		return fmt.Errorf("tamaño distinto en %s: %d ≠ %d", diskPath, fi.Size(), expectedSize)
+		return fmt.Errorf("size mismatch in %s: %d != %d", diskPath, fi.Size(), expectedSize)
 	}
 	integrity.DropFileCache(f, 0, fi.Size())
 	hDisk := sha256.New()
@@ -927,7 +927,7 @@ func (r *KopiaRunner) verifyFileAgainstKopia(ctx context.Context, creds *contrac
 		return cerr
 	}
 	if closeErr != nil {
-		return fmt.Errorf("leer objeto del snapshot %s: %w", objPath, closeErr)
+		return fmt.Errorf("read object from snapshot %s: %w", objPath, closeErr)
 	}
 	if !bytes.Equal(hDisk.Sum(nil), hSnap.Sum(nil)) {
 		return fmt.Errorf("SHA-256 no coincide en %s", diskPath)

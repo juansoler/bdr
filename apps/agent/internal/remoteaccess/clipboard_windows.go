@@ -57,7 +57,7 @@ func (c *clipboardTracker) readNew() (string, bool) {
 	c.lastSeq = uint32(seq)
 	text, ok := c.read()
 	if c.logf != nil && !ok {
-		c.logf("portapapeles remoto cambió a contenido no textual (ignorado)")
+		c.logf("remote clipboard changed to non-text content (ignored)")
 	}
 	if !ok {
 		return "", false
@@ -121,7 +121,7 @@ func (c *clipboardTracker) read() (string, bool) {
 func (c *clipboardTracker) setImpl(text string) error {
 	u16, err := syscall.UTF16FromString(text)
 	if err != nil {
-		return fmt.Errorf("portapapeles: texto inválido: %w", err)
+		return fmt.Errorf("clipboard: invalid text: %w", err)
 	}
 	size := len(u16) * 2
 	h, _, err := procGlobalAlloc.Call(gmemMoveable, uintptr(size))
@@ -131,7 +131,7 @@ func (c *clipboardTracker) setImpl(text string) error {
 	p, _, _ := procGlobalLock.Call(h)
 	if p == 0 {
 		procGlobalFree.Call(h)
-		return fmt.Errorf("GlobalLock falló")
+		return fmt.Errorf("GlobalLock failed")
 	}
 	slice := unsafe.Slice((*uint16)(unsafe.Pointer(p)), len(u16))
 	copy(slice, u16)
@@ -139,7 +139,7 @@ func (c *clipboardTracker) setImpl(text string) error {
 
 	if !openRetry() {
 		procGlobalFree.Call(h)
-		return fmt.Errorf("el portapapeles remoto está ocupado")
+		return fmt.Errorf("the remote clipboard is busy")
 	}
 	defer procCloseClipboard.Call(0)
 	procEmptyClipboard.Call(0)

@@ -49,7 +49,7 @@ func newScreenBackend() (screenBackend, error) {
 	}
 	log := screenBackendLogger()
 	if log != nil {
-		log.Info("pantalla: helper de sesión lanzado")
+		log.Info("screen: session helper launched")
 	}
 	b := &helperBackend{
 		helper: h,
@@ -84,7 +84,7 @@ func (b *helperBackend) readLoop() {
 					}
 					reason := b.helper.terminationReason()
 					if log := screenBackendLogger(); log != nil {
-						log.Warn("pantalla: helper terminó", "reason", reason)
+						log.Warn("screen: helper ended", "reason", reason)
 					}
 					b.failAnnotate(reason)
 				}
@@ -94,7 +94,7 @@ func (b *helperBackend) readLoop() {
 		if len(msg) > 0 && msg[0] == msgHelperError {
 			reason := string(msg[1:])
 			if log := screenBackendLogger(); log != nil {
-				log.Warn("pantalla: helper reporta fallo", "reason", reason)
+				log.Warn("screen: helper reports failure", "reason", reason)
 			}
 			b.helperError(reason)
 			continue // NUNCA reenviar al navegador: no es parte del protocolo
@@ -116,7 +116,7 @@ func (b *helperBackend) Done() <-chan struct{} { return b.done }
 // Handle enmarca el mensaje del navegador hacia el stdin del helper.
 func (b *helperBackend) Handle(msg []byte) {
 	if err := b.helper.writeFrame(msg); err != nil {
-		b.failf("no se pudo escribir al helper: %v", err)
+		b.failf("could not write to the helper: %v", err)
 	}
 }
 

@@ -137,16 +137,16 @@ export function Dot({ tone = "signal", live = false }: { tone?: Tone; live?: boo
 
 export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { tone: Tone; label: string; live?: boolean }> = {
-    online: { tone: "signal", label: "En línea", live: true },
-    pending: { tone: "alert", label: "Pendiente" },
-    offline: { tone: "danger", label: "Sin conexión" },
-    revoked: { tone: "neutral", label: "Revocado" },
-    running: { tone: "ice", label: "Ejecutando", live: true },
-    leased: { tone: "ice", label: "Asignado" },
-    succeeded: { tone: "signal", label: "Correcto" },
-    failed: { tone: "danger", label: "Fallido" },
-    canceled: { tone: "neutral", label: "Cancelado" },
-    expired: { tone: "alert", label: "Caducado" },
+    online: { tone: "signal", label: "Online", live: true },
+    pending: { tone: "alert", label: "Pending" },
+    offline: { tone: "danger", label: "Offline" },
+    revoked: { tone: "neutral", label: "Revoked" },
+    running: { tone: "ice", label: "Running", live: true },
+    leased: { tone: "ice", label: "Leased" },
+    succeeded: { tone: "signal", label: "Succeeded" },
+    failed: { tone: "danger", label: "Failed" },
+    canceled: { tone: "neutral", label: "Canceled" },
+    expired: { tone: "alert", label: "Expired" },
   };
   const item = map[status] ?? { tone: "neutral" as Tone, label: status };
   return (
@@ -160,12 +160,12 @@ export function StatusBadge({ status }: { status: string }) {
 // Estado de verificación de un punto de recuperación.
 export function VerifyBadge({ state }: { state: string }) {
   const map: Record<string, { tone: Tone; label: string; live?: boolean }> = {
-    unverified: { tone: "neutral", label: "Sin verificar" },
-    running: { tone: "ice", label: "Verificando", live: true },
-    structural_ok: { tone: "signal", label: "Estructura OK" },
-    content_ok: { tone: "signal", label: "Contenido OK" },
-    bit_exact_ok: { tone: "signal", label: "Bit a bit OK" },
-    failed: { tone: "danger", label: "Verificación fallida" },
+    unverified: { tone: "neutral", label: "Not verified" },
+    running: { tone: "ice", label: "Verifying", live: true },
+    structural_ok: { tone: "signal", label: "Structure OK" },
+    content_ok: { tone: "signal", label: "Content OK" },
+    bit_exact_ok: { tone: "signal", label: "Bit-for-bit OK" },
+    failed: { tone: "danger", label: "Verification failed" },
   };
   const item = map[state] ?? { tone: "neutral" as Tone, label: state };
   return (
@@ -193,13 +193,13 @@ export function severityTone(severity: string): Tone {
 export function severityLabel(severity: string): string {
   switch (severity) {
     case "critical":
-      return "Crítica";
+      return "Critical";
     case "high":
-      return "Alta";
+      return "High";
     case "medium":
-      return "Media";
+      return "Medium";
     case "low":
-      return "Baja";
+      return "Low";
     default:
       return severity;
   }
@@ -223,15 +223,15 @@ export function repoStatusTone(status: string): Tone {
 export function repoStatusLabel(status: string): string {
   switch (status) {
     case "ok":
-      return "Operativo";
+      return "Operational";
     case "limited":
-      return "Limitado";
+      return "Limited";
     case "error":
       return "Error";
     case "unconfigured":
-      return "Sin configurar";
+      return "Not configured";
     case "unknown":
-      return "Desconocido";
+      return "Unknown";
     default:
       return status;
   }
@@ -243,9 +243,9 @@ export function triggerLabel(trigger?: string): string {
     case "manual":
       return "Manual";
     case "schedule":
-      return "Programado";
+      return "Scheduled";
     case "retry":
-      return "Reintento";
+      return "Retry";
     case "api":
       return "API";
     default:
@@ -372,7 +372,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
       <p className="font-mono text-xs text-danger">{message}</p>
       {onRetry ? (
         <Button variant="quiet" size="sm" onClick={onRetry}>
-          Reintentar
+          Retry
         </Button>
       ) : null}
     </div>

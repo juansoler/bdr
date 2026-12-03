@@ -121,7 +121,7 @@ func TestDiscoverAndRestoreBareMetalMultiDisk(t *testing.T) {
 		},
 		Verify: true,
 	})
-	if smallErr == nil || !strings.Contains(smallErr.Error(), "menor que el disco") {
+	if smallErr == nil || !strings.Contains(smallErr.Error(), "smaller than original disk") {
 		t.Fatalf("esperaba error por disco destino pequeño, got: %v", smallErr)
 	}
 
@@ -181,7 +181,7 @@ func TestDiscoverAndRestoreBareMetalMultiDisk(t *testing.T) {
 	if !skipped[0] || !skipped[1] {
 		t.Fatalf("debían omitirse ambos discos, got %+v", skipped)
 	}
-	if len(avisos) != 2 || !strings.Contains(avisos[0], "omitida") {
+	if len(avisos) != 2 || !strings.Contains(avisos[0], "skipped") {
 		t.Fatalf("avisos de omisión inesperados: %+v", avisos)
 	}
 	got0b, err := os.ReadFile(dst0b)

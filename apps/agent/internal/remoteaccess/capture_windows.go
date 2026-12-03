@@ -111,7 +111,7 @@ func (g *gdiCapture) metrics() (w, h int, err error) {
 	v4, _, _ := procGetSystemMetrics.Call(smCYVirtualScreen)
 	h = int(int32(v4))
 	if w <= 0 || h <= 0 {
-		return 0, 0, fmt.Errorf("GDI: escritorio virtual inválido %dx%d (¿sesión bloqueada o sin escritorio?)", w, h)
+		return 0, 0, fmt.Errorf("GDI: invalid virtual desktop %dx%d (locked session or no desktop?)", w, h)
 	}
 	return w, h, nil
 }
@@ -143,7 +143,7 @@ func (g *gdiCapture) resize(sdc uintptr, w, h int) error {
 
 	hmem, _, err := procCreateCompatibleDC.Call(sdc)
 	if hmem == 0 {
-		return fmt.Errorf("GDI: CreateCompatibleDC falló: %v", err)
+		return fmt.Errorf("GDI: CreateCompatibleDC failed: %v", err)
 	}
 	g.memDC = syscall.Handle(hmem)
 
@@ -152,7 +152,7 @@ func (g *gdiCapture) resize(sdc uintptr, w, h int) error {
 		sdc, uintptr(unsafe.Pointer(&g.bmi[0])), dibRGBColors,
 		uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if hbmp == 0 {
-		return fmt.Errorf("GDI: CreateDIBSection falló: %v", err)
+		return fmt.Errorf("GDI: CreateDIBSection failed: %v", err)
 	}
 	g.bmp = syscall.Handle(hbmp)
 	g.bits = unsafe.Pointer(bits)
@@ -175,7 +175,7 @@ func (g *gdiCapture) Frame() ([]byte, int, int, error) {
 	}
 	sdc, _, errDC := procGetDC.Call(0)
 	if sdc == 0 {
-		return nil, 0, 0, fmt.Errorf("GDI: GetDC(NULL) falló: %v", errDC)
+		return nil, 0, 0, fmt.Errorf("GDI: GetDC(NULL) failed: %v", errDC)
 	}
 	defer procReleaseDC.Call(0, sdc)
 
@@ -189,7 +189,7 @@ func (g *gdiCapture) Frame() ([]byte, int, int, error) {
 		sdc, uintptr(int32(g.vx)), uintptr(int32(g.vy)), srccopy)
 	if r1 == 0 {
 		return nil, 0, 0, fmt.Errorf(
-			"GDI: BitBlt falló: %v (memDC=%#x bmp=%#x oldBmp=%#x vx=%d vy=%d %dx%d)",
+			"GDI: BitBlt failed: %v (memDC=%#x bmp=%#x oldBmp=%#x vx=%d vy=%d %dx%d)",
 			err, uintptr(g.memDC), uintptr(g.bmp), uintptr(g.oldBmp), g.vx, g.vy, w, h)
 	}
 	return g.pix, g.w, g.h, nil
@@ -204,9 +204,9 @@ func logSessionContext(logf func(string, ...any)) {
 	pid := windows.GetCurrentProcessId()
 	var sess uint32
 	if err := windows.ProcessIdToSessionId(pid, &sess); err == nil {
-		logf("contexto: pid=%d sesión=%d", pid, sess)
+		logf("context: pid=%d session=%d", pid, sess)
 	} else {
-		logf("contexto: pid=%d (sesión desconocida: %v)", pid, err)
+		logf("context: pid=%d (unknown session: %v)", pid, err)
 	}
 	if ws, _, _ := procGetProcessWindowStation.Call(); ws != 0 {
 		name := userObjectName(ws)
@@ -216,7 +216,7 @@ func logSessionContext(logf func(string, ...any)) {
 		logf("contexto: window station=%s", name)
 	}
 	if dn := currentThreadDesktopName(); dn != "" {
-		logf("contexto: escritorio del hilo=%s", dn)
+		logf("context: thread desktop=%s", dn)
 	}
 	var nb uint32
 	if err := windows.GetUserNameEx(windows.NameSamCompatible, nil, &nb); err == nil && nb > 0 {
@@ -287,20 +287,20 @@ func bindInteractiveDesktop(logf func(string, ...any)) string {
 
 	hdesk, _, _ := procOpenInputDesktop.Call(0, 0, uintptr(desktopAll))
 	if hdesk == 0 {
-		logf("escritorio interactivo no abrible ahora (¿UAC/pantalla de bloqueo?); se usa el heredado del proceso: %s", name)
+		logf("interactive desktop not openable now (UAC/lock screen?); using the process inherited one: %s", name)
 		return name
 	}
 	r1, _, _ := procSetThreadDesktop.Call(hdesk)
 	if r1 == 0 {
 		procCloseDesktop.Call(hdesk)
-		logf("SetThreadDesktop falló; se usa el heredado del proceso: %s", name)
+		logf("SetThreadDesktop failed; using the process inherited one: %s", name)
 		return name
 	}
 	procCloseDesktop.Call(hdesk) // el binding persiste; el handle no hace falta
 	if bound := currentThreadDesktopName(); bound != "" {
 		name = bound
 	}
-	logf("escritorio del hilo de captura: %s", name)
+	logf("capture thread desktop: %s", name)
 	return name
 }
 

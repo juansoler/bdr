@@ -160,7 +160,7 @@ func (a *Agent) Run(ctx context.Context, once bool) error {
 				chanCancel()
 			}
 			wg.Wait()
-			a.log.Info("agente detenido")
+			a.log.Info("agent stopped")
 			return nil
 		case <-jobTicker.C:
 			a.runOneJob(ctx)
@@ -225,7 +225,7 @@ func (a *Agent) screenLoop(ctx context.Context) {
 		}
 		conn, err := a.client.ConnectScreen(ctx, "/api/v1/agent/screen/connect")
 		if err != nil {
-			a.log.Debug("pantalla: canal no disponible, reintentando", "error", err.Error())
+			a.log.Debug("screen: channel unavailable, retrying", "error", err.Error())
 			select {
 			case <-ctx.Done():
 				return
@@ -233,11 +233,11 @@ func (a *Agent) screenLoop(ctx context.Context) {
 			}
 			continue
 		}
-		a.log.Info("canal de pantalla conectado")
+		a.log.Info("screen channel connected")
 		// Bloquea hasta que el canal se cierre; al volver, cierra las
 		// sesiones locales (sin canal = sin escritorio) y reconecta.
 		_ = rt.Run(conn)
-		a.log.Info("canal de pantalla perdido")
+		a.log.Info("screen channel lost")
 		select {
 		case <-ctx.Done():
 			return
@@ -292,20 +292,20 @@ func (a *Agent) beat(ctx context.Context) {
 		case state == contracts.StateIdle:
 			// Libre: se aplica ya (forzada o no).
 			if u.Force {
-				a.log.Info("autoactualización forzada por el operador", "version", u.Version)
+				a.log.Info("self-update forced by the operator", "version", u.Version)
 			}
 			a.applyUpgrade(ctx, *u)
 		case u.Force:
 			// Forzada con trabajo en curso: no se interrumpe el job; el
 			// próximo heartbeat en idle traerá la oferta de nuevo.
-			a.log.Warn("autoactualización forzada aplazada: hay trabajo en curso",
+			a.log.Warn("forced self-update postponed: work in progress",
 				"version", u.Version, "state", state)
 		}
 	}
 	if resp.AgentURL != "" && resp.AgentURL != a.cfg.Endpoint() {
-		a.log.Info("agente: URL del plano de control actualizada por el servidor", "agent_url", resp.AgentURL, "anterior", a.cfg.Endpoint())
+		a.log.Info("agent: control plane URL updated by the server", "agent_url", resp.AgentURL, "anterior", a.cfg.Endpoint())
 		if err := a.updateEndpoint(ctx, resp.AgentURL); err != nil {
-			a.log.Warn("no se pudo actualizar la URL del agente", "error", err.Error())
+			a.log.Warn("could not update the agent URL", "error", err.Error())
 		}
 	}
 }
@@ -351,13 +351,13 @@ func (a *Agent) tryEndpointRecovery(ctx context.Context) {
 	}
 	fb, err := client.NewWithOptions(opts)
 	if err != nil {
-		a.log.Warn("recuperación de endpoint: URL de enrolamiento inválida", "url", serverURL, "error", err.Error())
+		a.log.Warn("endpoint recovery: invalid enrollment URL", "url", serverURL, "error", err.Error())
 		return
 	}
 	if strings.HasPrefix(strings.ToLower(serverURL), "http://") {
-		a.log.Warn("recuperación de endpoint por HTTP sin TLS: la API key viaja en claro", "url", serverURL)
+		a.log.Warn("endpoint recovery over plain HTTP: the API key travels in cleartext", "url", serverURL)
 	}
-	a.log.Warn("endpoint inalcanzable; reintentando heartbeat contra la URL de enrolamiento",
+	a.log.Warn("unreachable endpoint; retrying heartbeat against the enrollment URL",
 		"endpoint", endpoint, "fallback", serverURL)
 
 	state, jobID := a.current()
@@ -369,18 +369,18 @@ func (a *Agent) tryEndpointRecovery(ctx context.Context) {
 		CurrentJobID: jobID,
 	})
 	if err != nil {
-		a.log.Debug("recuperación de endpoint fallida", "url", serverURL, "error", err.Error())
+		a.log.Debug("endpoint recovery failed", "url", serverURL, "error", err.Error())
 		return
 	}
 	switch {
 	case resp.AgentURL == "":
-		a.log.Warn("heartbeat recuperado vía la URL de enrolamiento, pero el servidor no anuncia URL de agentes; revisa --agent-url del control")
+		a.log.Warn("heartbeat recovered via the enrollment URL, but the server does not announce an agent URL; check the control --agent-url")
 	case resp.AgentURL == endpoint:
-		a.log.Warn("recuperación sin efecto: el servidor sigue anunciando el mismo endpoint inalcanzable; revisa su DNS o --agent-url", "endpoint", endpoint)
+		a.log.Warn("recovery had no effect: the server still announces the same unreachable endpoint; check its DNS or --agent-url", "endpoint", endpoint)
 	default:
-		a.log.Info("adoptando la URL de agentes anunciada por el servidor", "nueva", resp.AgentURL, "anterior", endpoint)
+		a.log.Info("adopting the agent URL announced by the server", "nueva", resp.AgentURL, "anterior", endpoint)
 		if err := a.updateEndpoint(ctx, resp.AgentURL); err != nil {
-			a.log.Warn("no se pudo adoptar la URL anunciada", "error", err.Error())
+			a.log.Warn("could not adopt the announced URL", "error", err.Error())
 		}
 	}
 }
@@ -425,7 +425,7 @@ func (a *Agent) applyUpgrade(ctx context.Context, u contracts.AgentUpgrade) {
 	if strings.HasPrefix(u.URL, "/") {
 		u.URL = strings.TrimRight(a.cfg.Endpoint(), "/") + u.URL
 	}
-	a.log.Info("autoactualización disponible", "version", u.Version)
+	a.log.Info("self-update available", "version", u.Version)
 	// La URL de la oferta suele ser relativa al listener mTLS del control
 	// (https://host:8443): la descarga necesita confiar en la CA del control
 	// y presentar el certificado de cliente del agente — el mismo par que
@@ -433,13 +433,13 @@ func (a *Agent) applyUpgrade(ctx context.Context, u contracts.AgentUpgrade) {
 	// ("tls: failed to verify certificate") y bloqueaba el auto-update.
 	hc, err := a.upgradeHTTPClient()
 	if err != nil {
-		a.log.Warn("autoactualización fallida", "error", err.Error())
+		a.log.Warn("self-update failed", "error", err.Error())
 		return
 	}
 	dlCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	if err := upgrade.Replace(dlCtx, a.log, u, a.restartSelf, hc); err != nil {
-		a.log.Warn("autoactualización fallida", "error", err.Error())
+		a.log.Warn("self-update failed", "error", err.Error())
 	}
 }
 
@@ -450,13 +450,13 @@ func (a *Agent) upgradeHTTPClient() (*http.Client, error) {
 	keyPEM, certPEM, caPEM, err := identity.Load(a.dataDir)
 	if err != nil || len(caPEM) == 0 {
 		if err != nil && len(certPEM) > 0 {
-			return nil, fmt.Errorf("identidad del agente: %w", err)
+			return nil, fmt.Errorf("agent identity: %w", err)
 		}
 		return nil, nil
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(caPEM) {
-		return nil, fmt.Errorf("la CA del control no es un PEM válido")
+		return nil, fmt.Errorf("the control CA is not valid PEM")
 	}
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
@@ -465,7 +465,7 @@ func (a *Agent) upgradeHTTPClient() (*http.Client, error) {
 	if len(certPEM) > 0 && len(keyPEM) > 0 {
 		pair, err := tls.X509KeyPair(certPEM, keyPEM)
 		if err != nil {
-			return nil, fmt.Errorf("par de certificados del agente: %w", err)
+			return nil, fmt.Errorf("agent certificate pair: %w", err)
 		}
 		tlsCfg.Certificates = []tls.Certificate{pair}
 	}
@@ -477,28 +477,28 @@ func (a *Agent) upgradeHTTPClient() (*http.Client, error) {
 func (a *Agent) renewCertificate(ctx context.Context) {
 	keyPEM, _, _, err := identity.Load(a.dataDir)
 	if err != nil {
-		a.log.Warn("no se puede renovar el certificado: falta la clave", "error", err.Error())
+		a.log.Warn("cannot renew the certificate: missing key", "error", err.Error())
 		return
 	}
 	hostname := a.hostname()
 	csrPEM, err := identity.NewCSR(keyPEM, hostname)
 	if err != nil {
-		a.log.Warn("no se pudo crear la CSR de renovación", "error", err.Error())
+		a.log.Warn("could not create the renewal CSR", "error", err.Error())
 		return
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	resp, err := a.client.RenewCert(reqCtx, string(csrPEM))
 	if err != nil {
-		a.log.Warn("renovación de certificado fallida", "error", err.Error())
+		a.log.Warn("certificate renewal failed", "error", err.Error())
 		return
 	}
 	if err := identity.Save(a.dataDir, keyPEM, []byte(resp.CertificatePEM), []byte(resp.CAPEM)); err != nil {
-		a.log.Error("no se pudo guardar el certificado renovado", "error", err.Error())
+		a.log.Error("could not save the renewed certificate", "error", err.Error())
 		return
 	}
 	if err := a.client.SetTLS([]byte(resp.CertificatePEM), keyPEM, []byte(resp.CAPEM)); err != nil {
-		a.log.Error("no se pudo aplicar el certificado renovado", "error", err.Error())
+		a.log.Error("could not apply the renewed certificate", "error", err.Error())
 		return
 	}
 	a.cfgMu.Lock()
@@ -506,7 +506,7 @@ func (a *Agent) renewCertificate(ctx context.Context) {
 	cfg := a.cfg
 	a.cfgMu.Unlock()
 	if err := config.Save(a.dataDir, cfg); err != nil {
-		a.log.Warn("no se pudo persistir la fecha del certificado", "error", err.Error())
+		a.log.Warn("could not persist the certificate date", "error", err.Error())
 	}
 	a.log.Info("certificado mTLS renovado", "expira", resp.CertificateExpiry.Format(time.RFC3339))
 }
@@ -553,7 +553,7 @@ func (a *Agent) runOneJob(ctx context.Context) {
 	job, err := a.client.LeaseJob(leaseCtx, wait)
 	if err != nil {
 		if ctx.Err() == nil {
-			a.log.Warn("no se pudo pedir job", "error", err.Error())
+			a.log.Warn("could not request a job", "error", err.Error())
 		}
 		return
 	}
@@ -583,17 +583,17 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 	var creds *contracts.RepositoryCredentials
 	var err error
 	if targetID != "" {
-		a.log.Info("usando repositorio del destino", "target", targetID)
+		a.log.Info("using target repository", "target", targetID)
 		creds, err = a.client.RepositoryCredentialsFor(ctx, targetID)
 	} else {
 		creds, err = a.client.RepositoryCredentials(ctx)
 	}
 	if err != nil {
-		a.completeWithError(ctx, job.ID, jobs.ErrorCode(err), "no se pudieron obtener las credenciales del repositorio: "+err.Error())
+		a.completeWithError(ctx, job.ID, jobs.ErrorCode(err), "could not obtain repository credentials: "+err.Error())
 		return
 	}
 	if creds == nil {
-		a.log.Info("repositorio no configurado en el servidor; se usará la configuración local de Kopia")
+		a.log.Info("repository not configured on the server; local Kopia configuration will be used")
 	}
 	if creds != nil {
 		a.log.Debug("credenciales de repositorio recibidas", "kind", creds.Kind, "version", creds.Version)
@@ -618,7 +618,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 				return
 			}
 			if resp.CancelRequested {
-				a.log.Info("cancelación solicitada por el servidor", "job_id", job.ID)
+				a.log.Info("cancellation requested by the server", "job_id", job.ID)
 				a.requestCancel(job.ID)
 			}
 		},
@@ -635,7 +635,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 			a.complete(ctx, job.ID, contracts.JobCompleteRequest{
 				State:        contracts.JobCanceled,
 				ErrorCode:    "E_CANCELED",
-				ErrorMessage: "cancelado a petición del administrador",
+				ErrorMessage: "cancelled at the administrator's request",
 				Result:       jobs.FailureResult(execErr),
 			})
 			a.log.Info("job cancelado", "job_id", job.ID)
@@ -657,7 +657,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 	if err := a.complete(ctx, job.ID, contracts.JobCompleteRequest{
 		State: contracts.JobSucceeded, Result: result,
 	}); err != nil {
-		a.log.Warn("no se pudo cerrar el job", "job_id", job.ID, "error", err.Error())
+		a.log.Warn("could not close the job", "job_id", job.ID, "error", err.Error())
 		return
 	}
 	a.log.Info("job completado", "job_id", job.ID)
@@ -667,7 +667,7 @@ func (a *Agent) completeWithError(ctx context.Context, jobID, code, message stri
 	if err := a.complete(ctx, jobID, contracts.JobCompleteRequest{
 		State: contracts.JobFailed, ErrorCode: code, ErrorMessage: message,
 	}); err != nil {
-		a.log.Warn("no se pudo reportar el fallo del job", "job_id", jobID, "error", err.Error())
+		a.log.Warn("could not report the job failure", "job_id", jobID, "error", err.Error())
 	}
 }
 

@@ -166,7 +166,7 @@ func TestJoinNetBirdWithoutClient(t *testing.T) {
 	if _, err := JoinNetBird(context.Background(), "A1B2C3D4E5F6G7H8", io.Discard); !errors.Is(err, errNetBirdUnavailable) {
 		t.Fatalf("esperaba errNetBirdUnavailable, got: %v", err)
 	}
-	if _, err := JoinNetBird(context.Background(), "   ", io.Discard); err == nil || !strings.Contains(err.Error(), "vacía") {
+	if _, err := JoinNetBird(context.Background(), "   ", io.Discard); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("clave vacía debe fallar antes de tocar nada, got: %v", err)
 	}
 	if _, err := QueryNetBird(context.Background()); !errors.Is(err, errNetBirdUnavailable) {

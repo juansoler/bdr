@@ -25,12 +25,12 @@ func newScreenBackend() (screenBackend, error) {
 	// Fallback: x11vnc + bridge (reutiliza el puente de macOS).
 	proc, serr := startX11VNC()
 	if serr != nil {
-		return nil, fmt.Errorf("sin captura X11 (%v) y sin x11vnc: %w", err, serr)
+		return nil, fmt.Errorf("no X11 capture (%v) and no x11vnc: %w", err, serr)
 	}
 	bridge, berr := newRFBBridgeBackend(vncLocalAddr)
 	if berr != nil {
 		stopProcess(proc)
-		return nil, fmt.Errorf("x11vnc no abrió %s a tiempo: %w", vncLocalAddr, berr)
+		return nil, fmt.Errorf("x11vnc did not open %s in time: %w", vncLocalAddr, berr)
 	}
 	return &bridgedBackend{rfbBridgeBackend: bridge, stopVNC: func() { stopProcess(proc) }}, nil
 }
@@ -52,7 +52,7 @@ func (b *bridgedBackend) Close() {
 func startX11VNC() (*os.Process, error) {
 	bin, err := exec.LookPath("x11vnc")
 	if err != nil {
-		return nil, fmt.Errorf("x11vnc no está instalado: %w", err)
+		return nil, fmt.Errorf("x11vnc is not installed: %w", err)
 	}
 	display := os.Getenv("DISPLAY")
 	if display == "" {
@@ -68,7 +68,7 @@ func startX11VNC() (*os.Process, error) {
 		"-quiet",
 	)
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("no se pudo lanzar x11vnc: %w", err)
+		return nil, fmt.Errorf("could not launch x11vnc: %w", err)
 	}
 	return cmd.Process, nil
 }
@@ -105,4 +105,4 @@ func xauthorityCandidates() []string {
 }
 
 // errNoX11 indica que no hay servidor X accesible.
-var errNoX11 = errors.New("no hay servidor X accesible (¿Wayland o sesión cerrada?)")
+var errNoX11 = errors.New("no accessible X server (Wayland or closed session?)")

@@ -66,7 +66,7 @@ func (r *ScreenRuntime) Close() {
 	conn := r.conn
 	r.mu.Unlock()
 	if conn != nil {
-		_ = conn.Close(websocket.StatusNormalClosure, "agente detenido")
+		_ = conn.Close(websocket.StatusNormalClosure, "agent stopped")
 	}
 	r.manager.CloseAll()
 }
@@ -79,7 +79,7 @@ func (r *ScreenRuntime) screenReadLoop() error {
 		conn := r.conn
 		r.mu.Unlock()
 		if conn == nil {
-			return errors.New("sin conexión")
+			return errors.New("not connected")
 		}
 
 		typ, data, err := conn.Read(r.ctx)
@@ -178,7 +178,7 @@ func (r *ScreenRuntime) pumpSession(s *ScreenSession) {
 func (r *ScreenRuntime) finishSession(s *ScreenSession) {
 	if reason := s.backend.Err(); reason != "" {
 		if r.log != nil {
-			r.log.Warn("sesión de pantalla terminada con error",
+			r.log.Warn("screen session ended with an error",
 				"session_id", s.ID, "reason", reason)
 		}
 		_ = r.sendScreenJSON(contracts.ScreenMessage{
@@ -214,7 +214,7 @@ func (r *ScreenRuntime) sendScreenJSON(msg contracts.ScreenMessage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.conn == nil {
-		return errors.New("sin conexión")
+		return errors.New("not connected")
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
@@ -226,7 +226,7 @@ func (r *ScreenRuntime) sendScreenBinary(frame []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.conn == nil {
-		return errors.New("sin conexión")
+		return errors.New("not connected")
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()

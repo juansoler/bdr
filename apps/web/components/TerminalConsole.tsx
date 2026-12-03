@@ -125,12 +125,12 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
                 break;
               case "exit":
                 setStatus("error");
-                setErrorMsg(`El shell terminó (código ${msg.payload?.code ?? "?"}).`);
+                setErrorMsg(`The shell exited (code ${msg.payload?.code ?? "?"}).`);
                 break;
               case "closed":
                 setStatus("error");
                 setErrorMsg(
-                  `Sesión cerrada${msg.payload?.reason ? `: ${msg.payload.reason}` : "."}`,
+                  `Session closed${msg.payload?.reason ? `: ${msg.payload.reason}` : "."}`,
                 );
                 break;
               case "error":
@@ -146,14 +146,14 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         ws.onerror = () => {
           setStatus((prev) => {
             if (prev === "error") return prev;
-            setErrorMsg("Error de conexión WebSocket con el servidor.");
+            setErrorMsg("WebSocket connection error with the server.");
             return "error";
           });
         };
 
         ws.onclose = () => {
           setStatus((prev) => (prev === "error" ? prev : "open"));
-          term.write("\r\n\u001b[38;5;245m— conexión finalizada —\u001b[0m\r\n");
+          term.write("\r\n\u001b[38;5;245m— connection closed —\u001b[0m\r\n");
         };
       } catch (e) {
         if (disposed) return;
@@ -184,7 +184,7 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         <div className="absolute inset-0 flex items-center justify-center bg-[#282a36]">
           <span className="h-8 w-8 animate-spin border border-signal border-t-transparent" />
           <span className="ml-4 font-mono text-sm text-slate-300">
-            Conectando consola remota…
+            Connecting remote console…
           </span>
         </div>
       ) : null}
@@ -192,12 +192,12 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
       {status === "error" ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#282a36]/95 px-6 text-center">
           <p className="font-mono text-xs uppercase tracking-widest2 text-signal">
-            La consola no está disponible
+            The console is not available
           </p>
           <p className="max-w-md break-all text-sm text-slate-300">{errorMsg}</p>
           <p className="max-w-md text-xs text-slate-500">
-            Comprueba que el equipo esté online y que el agente tenga la versión
-            con canal de terminal (≥ 0.12.2).
+            Check that the machine is online and that the agent has the version
+            with a terminal channel (≥ 0.12.2).
           </p>
         </div>
       ) : null}

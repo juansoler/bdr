@@ -19,10 +19,10 @@ import (
 // para escribir los segmentos sin pisar efidisk0 ni tpmstate0.
 func synthesizeP2VConfig(manifest pkgimg.Manifest, payload contracts.RestoreVMJobPayload, storage string) (*pkgimg.VM, map[int]string, error) {
 	if strings.TrimSpace(storage) == "" {
-		return nil, nil, fmt.Errorf("se requiere un storage de Proxmox para crear la VM P2V")
+		return nil, nil, fmt.Errorf("a Proxmox storage is required to create the P2V VM")
 	}
 	if len(manifest.Disks) == 0 {
-		return nil, nil, fmt.Errorf("el manifiesto de imagen no contiene discos")
+		return nil, nil, fmt.Errorf("the image manifest contains no disks")
 	}
 
 	isWindows := strings.EqualFold(manifest.Host.OSFamily, "windows")
@@ -46,10 +46,10 @@ func synthesizeP2VConfig(manifest pkgimg.Manifest, payload contracts.RestoreVMJo
 		}
 	}
 	if bus != "sata" && bus != "scsi" {
-		return nil, nil, fmt.Errorf("bus de disco no soportado para P2V: %q (usa sata o scsi)", bus)
+		return nil, nil, fmt.Errorf("unsupported disk bus for P2V: %q (use sata or scsi)", bus)
 	}
 	if bus == "sata" && len(manifest.Disks) > 6 {
-		return nil, nil, fmt.Errorf("el controlador SATA de QEMU admite máximo 6 discos (imagen tiene %d); usa bus scsi", len(manifest.Disks))
+		return nil, nil, fmt.Errorf("the QEMU SATA controller supports at most 6 disks (image has %d); use the scsi bus", len(manifest.Disks))
 	}
 
 	cores := payload.Cores
@@ -74,7 +74,7 @@ func synthesizeP2VConfig(manifest pkgimg.Manifest, payload contracts.RestoreVMJo
 		}
 	}
 	if netModel != "e1000" && netModel != "virtio" {
-		return nil, nil, fmt.Errorf("modelo de red no soportado para P2V: %q", netModel)
+		return nil, nil, fmt.Errorf("unsupported network model for P2V: %q", netModel)
 	}
 
 	vmName := sanitizePVEName(payload.TargetName)
@@ -213,7 +213,7 @@ func defaultPVEImageStorage() (string, error) {
 			return f[0], nil
 		}
 	}
-	return "", fmt.Errorf("no se encontró ningún storage activo con contenido 'images' en Proxmox")
+	return "", fmt.Errorf("no active storage with 'images' content found in Proxmox")
 }
 
 // finalizeP2VDiskBoot ajusta la tabla GPT secundaria cuando el disco virtual de
@@ -230,7 +230,7 @@ func finalizeP2VDiskBoot(
 	if strings.EqualFold(disk.Table, "gpt") && devSize > disk.TotalBytes {
 		if _, err := exec.LookPath("sgdisk"); err == nil {
 			if out, err := runProbe(30, "sgdisk", "-e", dev); err != nil && log != nil {
-				log.Warn("aviso sgdisk -e en P2V", "dev", dev, "error", err.Error(), "out", out)
+				log.Warn("warning sgdisk -e in P2V", "dev", dev, "error", err.Error(), "out", out)
 			}
 		}
 	}

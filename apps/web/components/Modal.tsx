@@ -50,8 +50,8 @@ export function Modal({
               {title}
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Cerrar">
-            Cerrar
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
+            Close
           </Button>
         </div>
         {children}

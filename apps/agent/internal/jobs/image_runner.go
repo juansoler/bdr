@@ -86,7 +86,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		return nil, &CodeError{Code: "E_IMAGE_ENUM", Message: err.Error()}
 	}
 	if len(disks) == 0 {
-		return nil, &CodeError{Code: "E_IMAGE_ENUM", Message: "sin discos fijos que capturar"}
+		return nil, &CodeError{Code: "E_IMAGE_ENUM", Message: "no fixed disks to capture"}
 	}
 	disks, err = filterImageDisks(disks, payload.Disks)
 	if err != nil {
@@ -123,7 +123,7 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 			return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
 		}
 		basePct := (i * 90) / len(disks)
-		progress(basePct, fmt.Sprintf("capturando disco %d (%s) de %d", disks[i].Index, disks[i].DevicePath, len(disks)), result.BytesTotal)
+		progress(basePct, fmt.Sprintf("capturing disk %d (%s) of %d", disks[i].Index, disks[i].DevicePath, len(disks)), result.BytesTotal)
 
 		capHandle, oerr := openDiskCaptureSource(ctx, r.DataDir, &disks[i], payload.Excludes, r.Log, func(msg string) {
 			progress(basePct, msg, result.BytesTotal)
@@ -180,7 +180,7 @@ func filterImageDisks(disks []pkgimg.Disk, want []int) ([]pkgimg.Disk, error) {
 		}
 	}
 	if len(filtered) == 0 {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el filtro de discos no coincide con ningún disco"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the disk filter does not match any disk"}
 	}
 	return filtered, nil
 }
@@ -250,15 +250,15 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 			if seg > 0 {
 				disk.TotalBytes = offset
 				progress(*bytesDone, 0, fmt.Sprintf(
-					"aviso: disco %d: cola ilegible desde el offset %d; se recorta al final legible", idx, offset))
+					"warning: disk %d: unreadable tail from offset %d; trimmed to the readable end", idx, offset))
 				break
 			}
 			return stats, &CodeError{Code: "E_IMAGE_CAPTURE",
-				Message: fmt.Sprintf("disco %d seg %d: %v", idx, seg, rerr)}
+				Message: fmt.Sprintf("disk %d seg %d: %v", idx, seg, rerr)}
 		}
 		if n == 0 && offset < total {
 			return stats, &CodeError{Code: "E_IMAGE_CAPTURE",
-				Message: fmt.Sprintf("disco %d seg %d: lectura corta en offset %d de %d (¿dispositivo no listo?)", idx, seg, offset, total)}
+				Message: fmt.Sprintf("disk %d seg %d: short read at offset %d of %d (device not ready?)", idx, seg, offset, total)}
 		}
 		chunk := buf[:n]
 		diskHasher.Write(chunk)
@@ -268,7 +268,7 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 			return stats, err
 		}
 		if stats.Streams%20 == 0 || n < int(imageSegmentSize) {
-			progress(*bytesDone, 0, fmt.Sprintf("disco %d: segmento %d (%s leídos, %s subidos)",
+			progress(*bytesDone, 0, fmt.Sprintf("disk %d: segment %d (%s read, %s uploaded)",
 				idx, seg, humanBytes(stats.BytesRead), humanBytes(stats.BytesUploaded)))
 		}
 		if n < int(imageSegmentSize) {
@@ -328,7 +328,7 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 		key, err := dest.putSegment(ctx, dest.Prefix()+base+"-"+sum, chunk, now)
 		if err != nil {
 			return &CodeError{Code: "E_IMAGE_UPLOAD",
-				Message: fmt.Sprintf("disco %d seg %d: %v", diskIdx, seg, err)}
+				Message: fmt.Sprintf("disk %d seg %d: %v", diskIdx, seg, err)}
 		}
 		manifest.Streams = append(manifest.Streams, pkgimg.Stream{
 			Disk: diskIdx, Segment: seg, Name: base,
@@ -368,7 +368,7 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, data, now)
 		if err != nil {
 			return &CodeError{Code: "E_IMAGE_UPLOAD",
-				Message: fmt.Sprintf("disco %d seg %d run %d: %v", diskIdx, seg, i, err)}
+				Message: fmt.Sprintf("disk %d seg %d run %d: %v", diskIdx, seg, i, err)}
 		}
 		manifest.Streams = append(manifest.Streams, pkgimg.Stream{
 			Disk: diskIdx, Segment: seg, Name: name,
@@ -440,7 +440,7 @@ func finishCapture(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 	if err := dest.putRaw(ctx, manifestKey, mb, time.Now().UTC()); err != nil {
 		return captureResult{}, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "manifiesto: " + err.Error()}
 	}
-	progress(100, fmt.Sprintf("captura completa en el destino (%s)", manifestKey), bytesDone)
+	progress(100, fmt.Sprintf("capture complete on the target (%s)", manifestKey), bytesDone)
 	return captureResult{manifestKey: manifestKey, result: mb}, nil
 }
 
@@ -478,7 +478,7 @@ func (r *ImageRunner) enumerateDisks() ([]pkgimg.Disk, error) {
 	case "windows":
 		return enumerateDisksWindows()
 	default:
-		return nil, fmt.Errorf("captura de imagen no soportada en %s", runtime.GOOS)
+		return nil, fmt.Errorf("image capture not supported on %s", runtime.GOOS)
 	}
 }
 

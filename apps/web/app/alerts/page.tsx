@@ -20,11 +20,11 @@ type SeverityFilter = "all" | "critical" | "high" | "medium" | "low";
 type StateFilter = "open" | "acknowledged" | "resolved";
 
 const SEVERITY_FILTERS: Array<{ id: SeverityFilter; label: string }> = [
-  { id: "all", label: "Todas" },
-  { id: "critical", label: "Críticas" },
-  { id: "high", label: "Altas" },
-  { id: "medium", label: "Medias" },
-  { id: "low", label: "Bajas" },
+  { id: "all", label: "All" },
+  { id: "critical", label: "Critical" },
+  { id: "high", label: "High" },
+  { id: "medium", label: "Medium" },
+  { id: "low", label: "Low" },
 ];
 
 export default function AlertsPage() {
@@ -48,7 +48,7 @@ export default function AlertsPage() {
       setAgents(ag.items);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar las alertas.");
+      setError(err instanceof Error ? err.message : "Could not load alerts.");
     } finally {
       setLoading(false);
     }
@@ -85,10 +85,10 @@ export default function AlertsPage() {
     setNotice(null);
     try {
       await api(`/api/v1/admin/alerts/${alert.id}/${action}`, token, { method: "POST" });
-      setNotice(action === "ack" ? "Alerta marcada con acuse." : "Alerta resuelta.");
+      setNotice(action === "ack" ? "Alert acknowledged." : "Alert resolved.");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo actualizar la alerta.");
+      setError(err instanceof Error ? err.message : "Could not update the alert.");
     } finally {
       setBusyId(null);
     }
@@ -97,12 +97,12 @@ export default function AlertsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="06 / Operaciones"
-        title="Alertas"
-        description="Incidencias deduplicadas por equipo y plan: fallos de backup, equipos sin contacto, verificaciones fallidas y leases perdidos. El acuse indica que alguien lo está mirando; la resolución lo cierra."
+        kicker="06 / Operations"
+        title="Alerts"
+        description="Incidents deduplicated per agent and plan: backup failures, unreachable agents, failed verifications and lost leases. Acknowledgement means someone is looking at it; resolution closes it."
         actions={
           <Button variant="secondary" onClick={load} loading={loading}>
-            Actualizar
+            Refresh
           </Button>
         }
       />
@@ -161,12 +161,12 @@ export default function AlertsPage() {
                     : "border-transparent text-slate-500 hover:text-slate-200",
                 )}
               >
-                {st === "open" ? "Abiertas" : st === "acknowledged" ? "Con acuse" : "Resueltas"}
+                {st === "open" ? "Open" : st === "acknowledged" ? "Acknowledged" : "Resolved"}
               </button>
             ))}
           </div>
           <span className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-            {visible.length} registros · refresco 15 s
+            {visible.length} records · refresh 15 s
           </span>
         </div>
 
@@ -174,11 +174,11 @@ export default function AlertsPage() {
           <div className="p-5">
             <EmptyState
               index="00 / ALERTS"
-              title={alerts.length === 0 ? "Sin alertas" : "Sin coincidencias"}
+              title={alerts.length === 0 ? "No alerts" : "No matches"}
               description={
                 alerts.length === 0
-                  ? "Cuando un backup falle, un equipo deje de reportar o una verificación no pase, aparecerá aquí con su severidad."
-                  : "Cambia los filtros de severidad o estado."
+                  ? "When a backup fails, an agent stops reporting or a verification does not pass, it will appear here with its severity."
+                  : "Change the severity or state filters."
               }
             />
           </div>
@@ -202,14 +202,14 @@ export default function AlertsPage() {
                           <Badge tone="neutral">×{a.count}</Badge>
                         ) : null}
                         {a.state === "acknowledged" ? (
-                          <Badge tone="ice">acuse: {a.ack_by ?? "—"}</Badge>
+                          <Badge tone="ice">ack: {a.ack_by ?? "—"}</Badge>
                         ) : null}
                       </div>
                       {a.detail ? (
                         <p className="mt-1.5 break-words text-sm text-slate-400">{a.detail}</p>
                       ) : null}
                       <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-600">
-                        {a.kind} · primera {formatDateTime(a.first_at)} · última{" "}
+                        {a.kind} · first {formatDateTime(a.first_at)} · last{" "}
                         {timeAgo(a.last_at)}
                         {a.agent_id
                           ? ` · ${hostnames.get(a.agent_id) ?? shortId(a.agent_id)}`
@@ -225,7 +225,7 @@ export default function AlertsPage() {
                           loading={busyId === a.id}
                           onClick={() => act(a, "ack")}
                         >
-                          Acuse
+                          Acknowledge
                         </Button>
                       ) : null}
                       {actionable ? (
@@ -234,11 +234,11 @@ export default function AlertsPage() {
                           loading={busyId === a.id}
                           onClick={() => act(a, "resolve")}
                         >
-                          Resolver
+                          Resolve
                         </Button>
                       ) : (
                         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-600">
-                          resuelta {a.resolved_by ? `por ${a.resolved_by}` : ""}
+                          resolved {a.resolved_by ? `by ${a.resolved_by}` : ""}
                         </span>
                       )}
                     </div>
@@ -251,8 +251,8 @@ export default function AlertsPage() {
       </Card>
 
       <p className="border-t border-ink-800 pt-4 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-        Las alertas se deduplican por clave (equipo+plan o identificador) y se re-notifican
-        según el periodo configurado en ajustes · severidad mínima configurable
+        Alerts are deduplicated by key (agent+plan or identifier) and re-notified
+        according to the period configured in settings · minimum severity configurable
       </p>
     </div>
   );

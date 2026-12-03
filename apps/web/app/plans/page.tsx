@@ -102,7 +102,7 @@ export default function PlansPage() {
       setTargets(s.items ?? []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar los planes.");
+      setError(err instanceof Error ? err.message : "Could not load plans.");
     }
   }, [token]);
 
@@ -140,16 +140,16 @@ export default function PlansPage() {
     const pathList = splitLines(form.paths);
     const excludeList = splitLines(form.excludes);
     if (!form.name.trim() || (!isImage && pathList.length === 0)) {
-      setError("El plan necesita un nombre" + (isImage ? "." : " y al menos una ruta."));
+      setError("The plan needs a name" + (isImage ? "." : " and at least one path."));
       return;
     }
     if (isImage && !form.storageTargetId) {
-      setError("Los planes de imagen requieren un destino de almacenamiento (S3 o ruta física; créalo en la sección Almacenamiento).");
+      setError("Image plans require a storage target (S3 or a physical path; create it in the Storage section).");
       return;
     }
     const diskList = isImage ? parseDisks(form.disks) : [];
     if (diskList === null) {
-      setError("Discos a capturar: introduce índices numéricos separados por comas (p. ej. 0, 1). Vacío = todos los discos fijos.");
+      setError("Disks to capture: enter numeric indexes separated by commas (e.g. 0, 1). Empty = all fixed disks.");
       return;
     }
     setBusy(true);
@@ -188,12 +188,12 @@ export default function PlansPage() {
         token,
         { method: editingPlan ? "PATCH" : "POST", body },
       );
-      setNotice(`Plan «${plan.name}» ${editingPlan ? "actualizado" : "creado"}.`);
+      setNotice(`Plan «${plan.name}» ${editingPlan ? "updated" : "created"}.`);
       setEditingPlan(null);
       setForm(INITIAL_FORM);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el plan.");
+      setError(err instanceof Error ? err.message : "Could not save the plan.");
     } finally {
       setBusy(false);
     }
@@ -236,7 +236,7 @@ export default function PlansPage() {
       );
       setValidation((prev) => ({ ...prev, [plan.id]: out }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo validar el plan.");
+      setError(err instanceof Error ? err.message : "Could not validate the plan.");
     } finally {
       setValidating(null);
     }
@@ -245,12 +245,12 @@ export default function PlansPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="03 / Políticas"
-        title="Planes de protección"
-        description="Define qué se copia (rutas o imagen completa del equipo), con qué programación y retención, y asígnalas a equipos o grupos."
+        kicker="03 / Policies"
+        title="Protection plans"
+        description="Define what is copied (paths or a full machine image), with what schedule and retention, and assign it to agents or groups."
         actions={
           <Button variant="secondary" onClick={load}>
-            Actualizar
+            Refresh
           </Button>
         }
       />
@@ -265,27 +265,27 @@ export default function PlansPage() {
       <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
         <Card cut className="h-fit p-5 sm:p-6">
           <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-            {editingPlan ? "Editar plan" : "Nuevo plan"}
+            {editingPlan ? "Edit plan" : "New plan"}
           </p>
           <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-            {editingPlan ? `«${editingPlan.name}»` : "Definir selección"}
+            {editingPlan ? `«${editingPlan.name}»` : "Define selection"}
           </h2>
           <form onSubmit={create} className="mt-5 space-y-4">
-            <Field label="Nombre">
+            <Field label="Name">
               <Input
                 value={form.name}
                 onChange={(e) => set("name", e.target.value)}
-                placeholder="Archivos servidores"
+                placeholder="Server files"
               />
             </Field>
-            <Field label="Descripción (opcional)">
+            <Field label="Description (optional)">
               <Input
                 value={form.description}
                 onChange={(e) => set("description", e.target.value)}
-                placeholder="Copia nocturna de datos críticos"
+                placeholder="Nightly copy of critical data"
               />
             </Field>
-            <Field label="Tipo de plan">
+            <Field label="Plan type">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -298,8 +298,8 @@ export default function PlansPage() {
                       : "border-ink-600 text-slate-400 hover:border-ink-500",
                   )}
                 >
-                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Archivos</span>
-                  <span className="text-xs text-slate-500">Rutas concretas con Kopia (deduplicado)</span>
+                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Files</span>
+                  <span className="text-xs text-slate-500">Specific paths with Kopia (deduplicated)</span>
                 </button>
                 <button
                   type="button"
@@ -312,39 +312,39 @@ export default function PlansPage() {
                       : "border-ink-600 text-slate-400 hover:border-ink-500",
                   )}
                 >
-                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Imagen completa</span>
-                  <span className="text-xs text-slate-500">Equipo íntegro a un destino de almacenamiento (S3 o ruta física), para desplegar en otro equipo</span>
+                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Full image</span>
+                  <span className="text-xs text-slate-500">Whole machine to a storage target (S3 or a physical path), to deploy on another machine</span>
                 </button>
               </div>
             </Field>
             {form.kind === "image" ? (
               <>
               <div className="border border-ink-600 bg-ink-900/40 p-3 text-xs text-slate-400">
-                La captura de imagen lee <strong className="text-slate-200">todos los discos fijos</strong> del
-                equipo y sube cada segmento <strong className="text-slate-200">directamente al destino
-                de almacenamiento</strong> (no ocupa espacio en el equipo; los segmentos que no cambian no se
-                vuelven a subir). Incluye tabla de particiones, ESP, sistema y datos. En Windows usa
-                instantáneas <strong className="text-slate-200">VSS</strong> consistentes y omite automáticamente{" "}
-                <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> y el espacio
-                libre NTFS. El despliegue en otro equipo se hace arrancando con la{" "}
-                <strong className="text-signal">ISO de rescate BDR Rescue</strong> (descargable en Equipos,
-                Sistema o Puntos de recuperación) o restaurando como VM en Proxmox.
+                Image capture reads <strong className="text-slate-200">all fixed disks</strong> on the
+                machine and uploads each segment <strong className="text-slate-200">directly to the storage
+                target</strong> (it does not use space on the machine; unchanged segments are not
+                re-uploaded). It includes the partition table, ESP, system and data. On Windows it uses
+                consistent <strong className="text-slate-200">VSS</strong> snapshots and automatically skips{" "}
+                <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and NTFS free
+                space. Deployment to another machine is done by booting the{" "}
+                <strong className="text-signal">BDR Rescue ISO</strong> (downloadable in Agents,
+                System or Restore points) or by restoring as a VM in Proxmox.
               </div>
               <Field
-                label="Discos a capturar (opcional)"
-                hint="Índices separados por comas. Vacío = todos los discos fijos. Los discos fuera de la selección quedan excluidos de la imagen (no se restaurarán en un despliegue bare-metal)."
+                label="Disks to capture (optional)"
+                hint="Comma-separated indexes. Empty = all fixed disks. Disks outside the selection are excluded from the image (they will not be restored in a bare-metal deployment)."
               >
                 <Input
                   value={form.disks}
                   onChange={(e) => set("disks", e.target.value)}
-                  placeholder="0, 1   (vacío = todos)"
+                  placeholder="0, 1   (empty = all)"
                   spellCheck={false}
                   className="font-mono"
                 />
               </Field>
               <Field
-                label="Carpetas excluidas (opcional)"
-                hint="Una ruta absoluta por línea (p. ej. C:\DATA). Se omiten sus bloques de datos en la captura y al restaurar el sistema se conserva la carpeta raíz vacía."
+                label="Excluded folders (optional)"
+                hint="One absolute path per line (e.g. C:\DATA). Their data blocks are skipped during capture, and on restore the empty root folder is kept."
               >
                 <Textarea
                   value={form.excludes}
@@ -356,19 +356,19 @@ export default function PlansPage() {
               </>
             ) : (
               <>
-            <Field label="Rutas" hint="Una ruta por línea. Ejemplo: C:\\Datos o /srv/datos">
+            <Field label="Paths" hint="One path per line. Example: C:\\Data or /srv/data">
               <Textarea
                 value={form.paths}
                 onChange={(e) => set("paths", e.target.value)}
-                placeholder={"/srv/datos\n/home"}
+                placeholder={"/srv/data\n/home"}
                 rows={4}
               />
             </Field>
-            <Field label="Exclusiones (opcional)" hint="Una ruta por línea.">
+            <Field label="Exclusions (optional)" hint="One path per line.">
               <Textarea
                 value={form.excludes}
                 onChange={(e) => set("excludes", e.target.value)}
-                placeholder={"/srv/datos/cache\n/var/tmp"}
+                placeholder={"/srv/data/cache\n/var/tmp"}
                 rows={2}
               />
             </Field>
@@ -376,18 +376,18 @@ export default function PlansPage() {
             )}
 
             <Field
-              label="Destino de almacenamiento"
+              label="Storage target"
               hint={
                 targets.length === 0
-                  ? "Sin destinos: se usa el repositorio central."
-                  : "Los destinos se definen en la sección Almacenamiento."
+                  ? "No targets: the central repository is used."
+                  : "Targets are defined in the Storage section."
               }
             >
               <Select
                 value={form.storageTargetId}
                 onChange={(e) => set("storageTargetId", e.target.value)}
               >
-                <option value="">Repositorio central (con réplicas)</option>
+                <option value="">Central repository (with replicas)</option>
                 {targets.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}
@@ -398,12 +398,12 @@ export default function PlansPage() {
 
             <div className="border-t border-ink-700 pt-4">
               <p className="mb-3 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                Programación
+                Schedule
               </p>
               <div className="space-y-4">
                 <Field
-                  label="Expresión cron"
-                  hint="@daily, @hourly o cron de 5 campos (0 3 * * *). Vacío = solo manual."
+                  label="Cron expression"
+                  hint="@daily, @hourly or a 5-field cron (0 3 * * *). Empty = manual only."
                 >
                   <Input
                     value={form.schedule}
@@ -413,7 +413,7 @@ export default function PlansPage() {
                     className="font-mono"
                   />
                 </Field>
-                <Field label="Zona horaria" hint="IANA, p. ej. Europe/Madrid.">
+                <Field label="Timezone" hint="IANA, e.g. Europe/Madrid.">
                   <Input
                     value={form.timezone}
                     onChange={(e) => set("timezone", e.target.value)}
@@ -423,7 +423,7 @@ export default function PlansPage() {
                   />
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Ventana inicio" hint="HH:MM (opcional).">
+                  <Field label="Window start" hint="HH:MM (optional).">
                     <Input
                       value={form.windowStart}
                       onChange={(e) => set("windowStart", e.target.value)}
@@ -431,7 +431,7 @@ export default function PlansPage() {
                       className="font-mono"
                     />
                   </Field>
-                  <Field label="Ventana fin" hint="HH:MM; si es menor, cruza medianoche.">
+                  <Field label="Window end" hint="HH:MM; if lower, it crosses midnight.">
                     <Input
                       value={form.windowEnd}
                       onChange={(e) => set("windowEnd", e.target.value)}
@@ -445,10 +445,10 @@ export default function PlansPage() {
 
             <div className="border-t border-ink-700 pt-4">
               <p className="mb-3 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                Retención GFS
+                GFS retention
               </p>
               <div className="grid grid-cols-3 gap-3">
-                <Field label="Últimas">
+                <Field label="Latest">
                   <Input
                     type="number"
                     min={0}
@@ -456,7 +456,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepLatest", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Horarias">
+                <Field label="Hourly">
                   <Input
                     type="number"
                     min={0}
@@ -464,7 +464,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepHourly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Diarias">
+                <Field label="Daily">
                   <Input
                     type="number"
                     min={0}
@@ -472,7 +472,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepDaily", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Semanales">
+                <Field label="Weekly">
                   <Input
                     type="number"
                     min={0}
@@ -480,7 +480,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepWeekly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Mensuales">
+                <Field label="Monthly">
                   <Input
                     type="number"
                     min={0}
@@ -488,7 +488,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepMonthly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Anuales">
+                <Field label="Annual">
                   <Input
                     type="number"
                     min={0}
@@ -500,15 +500,15 @@ export default function PlansPage() {
             </div>
 
             <div className="flex items-center justify-between border-t border-ink-700 pt-4">
-              <Badge tone="ice">kind: {form.kind === "image" ? "image (equipo completo)" : "file"}</Badge>
+              <Badge tone="ice">kind: {form.kind === "image" ? "image (full machine)" : "file"}</Badge>
               <div className="flex gap-2">
                 {editingPlan ? (
                   <Button type="button" variant="ghost" onClick={() => { setEditingPlan(null); setForm(INITIAL_FORM); }}>
-                    Cancelar
+                    Cancel
                   </Button>
                 ) : null}
                 <Button type="submit" loading={busy}>
-                  {editingPlan ? "Guardar cambios" : "Crear plan"}
+                  {editingPlan ? "Save changes" : "Create plan"}
                 </Button>
               </div>
             </div>
@@ -519,8 +519,8 @@ export default function PlansPage() {
           {plans.length === 0 ? (
             <EmptyState
               index="00 / PLANS"
-              title="Sin planes"
-              description="Crea un plan con al menos una ruta y asígnalo a un equipo o grupo para que pueda ejecutar backups."
+              title="No plans"
+              description="Create a plan with at least one path and assign it to an agent or group so it can run backups."
             />
           ) : (
             plans.map((plan) => {
@@ -534,13 +534,13 @@ export default function PlansPage() {
                           {plan.name}
                         </h3>
                         <Badge tone={plan.enabled ? "signal" : "neutral"}>
-                          {plan.enabled ? "Activo" : "Inactivo"}
+                          {plan.enabled ? "Active" : "Inactive"}
                         </Badge>
                         <Badge tone="ice">{plan.kind}</Badge>
                         <Badge tone="neutral">{retentionSummary(plan.retention)}</Badge>
                       </div>
                       <p className="mt-1 font-mono text-[10px] text-slate-600" title={plan.id}>
-                        {shortId(plan.id)} · creado {formatDateTime(plan.created_at)}
+                        {shortId(plan.id)} · created {formatDateTime(plan.created_at)}
                         {plan.timezone ? ` · ${plan.timezone}` : ""}
                       </p>
                       {plan.description ? (
@@ -553,7 +553,7 @@ export default function PlansPage() {
                         variant="secondary"
                         onClick={() => startEdit(plan)}
                       >
-                        Editar
+                        Edit
                       </Button>
                       <Button
                         size="sm"
@@ -561,13 +561,13 @@ export default function PlansPage() {
                         loading={validating === plan.id}
                         onClick={() => validate(plan)}
                       >
-                        Validar
+                        Validate
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => setAssignPlan(plan)}>
-                        Asignar
+                        Assign
                       </Button>
                       <Button size="sm" variant="danger" onClick={() => setDeletePlan(plan)}>
-                        Eliminar
+                        Delete
                       </Button>
                     </div>
                   </div>
@@ -575,7 +575,7 @@ export default function PlansPage() {
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <div>
                       <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                        Rutas
+                        Paths
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {plan.kind === "image" ? (
@@ -585,12 +585,12 @@ export default function PlansPage() {
                                 key={d}
                                 className="border border-signal/40 bg-ink-950 px-2 py-1 font-mono text-[10px] text-signal"
                               >
-                                disco {d}
+                                disk {d}
                               </code>
                             ))
                           ) : (
                             <code className="border border-signal/40 bg-ink-950 px-2 py-1 font-mono text-[10px] text-signal">
-                              equipo completo (imagen)
+                              full machine (image)
                             </code>
                           )
                         ) : (
@@ -607,7 +607,7 @@ export default function PlansPage() {
                     </div>
                     <div>
                       <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                        Exclusiones
+                        Exclusions
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {plan.excludes && plan.excludes.length > 0 ? (
@@ -620,7 +620,7 @@ export default function PlansPage() {
                             </code>
                           ))
                         ) : (
-                          <span className="font-mono text-[10px] text-slate-600">ninguna</span>
+                          <span className="font-mono text-[10px] text-slate-600">none</span>
                         )}
                       </div>
                     </div>
@@ -628,18 +628,18 @@ export default function PlansPage() {
 
                   <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-ink-700 pt-3 font-mono text-[10px]">
                     <span className="text-slate-500">
-                      <span className="text-slate-600">programación:</span>{" "}
-                      <span className="text-slate-300">{plan.schedule || "solo manual"}</span>
+                      <span className="text-slate-600">schedule:</span>{" "}
+                      <span className="text-slate-300">{plan.schedule || "manual only"}</span>
                       {plan.window ? (
                         <span className="text-slate-600">
                           {" "}
-                          · ventana {plan.window.start}–{plan.window.end}
+                          · window {plan.window.start}–{plan.window.end}
                         </span>
                       ) : null}
                     </span>
                     {plan.next_runs && plan.next_runs.length > 0 ? (
                       <span className="text-slate-500">
-                        <span className="text-slate-600">próxima:</span>{" "}
+                        <span className="text-slate-600">next:</span>{" "}
                         <span className="text-ice">{formatDateTime(plan.next_runs[0])}</span>
                         {plan.next_runs.length > 1 ? (
                           <span className="text-slate-600"> (+{plan.next_runs.length - 1})</span>
@@ -662,7 +662,7 @@ export default function PlansPage() {
                     >
                       <div className="flex items-center gap-2">
                         <Badge tone={v.valid ? "signal" : "danger"}>
-                          {v.valid ? "Configuración válida" : "Configuración inválida"}
+                          {v.valid ? "Valid configuration" : "Invalid configuration"}
                         </Badge>
                       </div>
                       {v.errors && v.errors.length > 0 ? (
@@ -681,7 +681,7 @@ export default function PlansPage() {
                       ) : null}
                       {v.next_runs && v.next_runs.length > 0 ? (
                         <p className="mt-2 font-mono text-[10px] text-slate-500">
-                          próximas ejecuciones:{" "}
+                          next runs:{" "}
                           {v.next_runs.map((t) => formatDateTime(t)).join(" · ")}
                         </p>
                       ) : null}
@@ -695,7 +695,7 @@ export default function PlansPage() {
       </div>
 
       <p className="border-t border-ink-800 pt-4 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-        Un equipo sin plan asignado devuelve E_PLAN_REQUIRED al lanzar un backup
+        An agent without an assigned plan returns E_PLAN_REQUIRED when starting a backup
       </p>
 
       {assignPlan ? (
@@ -706,7 +706,7 @@ export default function PlansPage() {
           groups={groups}
           onClose={() => setAssignPlan(null)}
           onDone={async (label) => {
-            setNotice(`Plan «${assignPlan.name}» asignado a ${label}.`);
+            setNotice(`Plan «${assignPlan.name}» assigned to ${label}.`);
             setAssignPlan(null);
             await load();
           }}
@@ -719,7 +719,7 @@ export default function PlansPage() {
           plan={deletePlan}
           onClose={() => setDeletePlan(null)}
           onDone={async () => {
-            setNotice(`Plan «${deletePlan.name}» eliminado.`);
+            setNotice(`Plan «${deletePlan.name}» deleted.`);
             setDeletePlan(null);
             await load();
           }}
@@ -754,7 +754,7 @@ function AssignModal({
 
   async function assign() {
     if (!targetId) {
-      setError("Selecciona un destino para la asignación.");
+      setError("Select a target for the assignment.");
       return;
     }
     setBusy(true);
@@ -770,15 +770,15 @@ function AssignModal({
           : groups.find((g) => g.id === targetId)?.name ?? shortId(targetId);
       await onDone(label);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo asignar el plan.");
+      setError(err instanceof Error ? err.message : "Could not assign the plan.");
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Asignación" title={`Asignar «${plan.name}»`} onClose={onClose}>
+    <Modal kicker="Assignment" title={`Assign «${plan.name}»`} onClose={onClose}>
       <div className="mt-6 space-y-5">
-        <Field label="Tipo de destino">
+        <Field label="Target type">
           <Select
             value={targetType}
             onChange={(e) => {
@@ -786,25 +786,25 @@ function AssignModal({
               setTargetId("");
             }}
           >
-            <option value="agent">Equipo</option>
-            <option value="group">Grupo</option>
+            <option value="agent">Agent</option>
+            <option value="group">Group</option>
           </Select>
         </Field>
         <Field
-          label={targetType === "agent" ? "Equipo destino" : "Grupo destino"}
+          label={targetType === "agent" ? "Target agent" : "Target group"}
           hint={
             targetType === "agent"
-              ? "La asignación directa prevalece sobre la del grupo."
-              : "Todos los miembros del grupo heredan el plan."
+              ? "Direct assignment takes precedence over the group one."
+              : "All group members inherit the plan."
           }
         >
           <Select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
             <option value="">
               {options.length === 0
                 ? targetType === "agent"
-                  ? "No hay equipos enrolados"
-                  : "No hay grupos creados"
-                : "Selecciona…"}
+                  ? "No enrolled agents"
+                  : "No groups created"
+                : "Select…"}
             </option>
             {targetType === "agent"
               ? agents.map((a) => (
@@ -814,7 +814,7 @@ function AssignModal({
                 ))
               : groups.map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name} · {g.member_ids?.length ?? 0} miembro(s)
+                    {g.name} · {g.member_ids?.length ?? 0} member(s)
                   </option>
                 ))}
           </Select>
@@ -824,10 +824,10 @@ function AssignModal({
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancelar
+            Cancel
           </Button>
           <Button onClick={assign} loading={busy} disabled={!targetId}>
-            Asignar plan
+            Assign plan
           </Button>
         </div>
       </div>
@@ -857,28 +857,28 @@ function DeleteModal({
       await api(`/api/v1/admin/backup-plans/${plan.id}`, token, { method: "DELETE" });
       await onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el plan.");
+      setError(err instanceof Error ? err.message : "Could not delete the plan.");
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Acción destructiva" title="Eliminar plan" onClose={onClose}>
+    <Modal kicker="Destructive action" title="Delete plan" onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          Se eliminará el plan <span className="font-mono text-danger">{plan.name}</span> y sus
-          asignaciones. Los puntos de recuperación ya creados no se borran. La operación queda
-          registrada en la auditoría.
+          Plan <span className="font-mono text-danger">{plan.name}</span> and its
+          assignments will be deleted. Restore points already created are not deleted. The operation
+          is recorded in the audit log.
         </div>
 
         {error ? <ErrorBox message={error} /> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancelar
+            Cancel
           </Button>
           <Button variant="danger" onClick={remove} loading={busy}>
-            Eliminar plan
+            Delete plan
           </Button>
         </div>
       </div>

@@ -82,12 +82,12 @@ func TestS3ErrDetailAvisaDesfaseReloj(t *testing.T) {
 	}
 	for _, err := range []error{skew, fmt.Errorf("listar: %w", skew)} {
 		msg := s3ErrDetail(err)
-		if !strings.Contains(msg, "opción 5") || !strings.Contains(msg, "ntpd") {
+		if !strings.Contains(msg, "option 5") || !strings.Contains(msg, "ntpd") {
 			t.Fatalf("el aviso de reloj falta en %q", msg)
 		}
 	}
 	otro := minio.ErrorResponse{Code: "AccessDenied", Message: "Access Denied", StatusCode: http.StatusForbidden}
-	if msg := s3ErrDetail(otro); strings.Contains(msg, "opción 5") {
+	if msg := s3ErrDetail(otro); strings.Contains(msg, "option 5") {
 		t.Fatalf("un error ajeno no debe llevar el aviso de reloj: %q", msg)
 	}
 }
@@ -361,7 +361,7 @@ func TestPutObjectErrorConDiagnostico(t *testing.T) {
 		t.Fatal("putRaw debía fallar")
 	}
 	msg := err.Error()
-	for _, quiero := range []string{"manifest.json", "respuesta del backend:", "→ 400", "respuesta=", "put, put-sin-firma, put-md5, multipart"} {
+	for _, quiero := range []string{"manifest.json", "backend response:", "→ 400", "respuesta=", "put, put-sin-firma, put-md5, multipart"} {
 		if !strings.Contains(msg, quiero) {
 			t.Errorf("error sin %q: %s", quiero, msg)
 		}

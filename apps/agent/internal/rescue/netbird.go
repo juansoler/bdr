@@ -56,11 +56,11 @@ const (
 // unix:///var/run/netbird.sock). Variable para que los tests lo redirijan.
 var netbirdSocket = "/var/run/netbird.sock"
 
-var errNetBirdUnavailable = errors.New("esta ISO no incluye el cliente NetBird (descarga la ISO actual desde el panel)")
+var errNetBirdUnavailable = errors.New("this ISO does not include the NetBird client (download the current ISO from the panel)")
 
 // errNetBirdDaemon indica que la CLI no pudo hablar con el daemon (no está
 // arrancado o murió).
-var errNetBirdDaemon = errors.New("el daemon de NetBird no responde")
+var errNetBirdDaemon = errors.New("the NetBird daemon is not responding")
 
 // NetBirdStatus es el resumen de `netbird status --json` que usa el
 // asistente (las claves son las del propio NetBird).
@@ -149,7 +149,7 @@ func parseNetBirdStatus(raw []byte) (NetBirdStatus, error) {
 	var st NetBirdStatus
 	start := bytes.IndexByte(raw, '{')
 	if start < 0 {
-		return st, fmt.Errorf("respuesta de netbird status sin JSON: %q", strings.TrimSpace(string(raw)))
+		return st, fmt.Errorf("netbird status response without JSON: %q", strings.TrimSpace(string(raw)))
 	}
 	if err := json.Unmarshal(raw[start:], &st); err != nil {
 		return st, fmt.Errorf("respuesta de netbird status no interpretable: %w", err)
@@ -163,7 +163,7 @@ func parseNetBirdStatus(raw []byte) (NetBirdStatus, error) {
 func JoinNetBird(ctx context.Context, setupKey string, out io.Writer) (NetBirdStatus, error) {
 	key := strings.TrimSpace(setupKey)
 	if key == "" {
-		return NetBirdStatus{}, errors.New("la setup key de NetBird está vacía")
+		return NetBirdStatus{}, errors.New("the NetBird setup key is empty")
 	}
 	if !NetBirdAvailable() {
 		return NetBirdStatus{}, errNetBirdUnavailable
@@ -174,9 +174,9 @@ func JoinNetBird(ctx context.Context, setupKey string, out io.Writer) (NetBirdSt
 
 	if out != nil {
 		if !netbirdDaemonUp() {
-			fmt.Fprintln(out, "  Arrancando el cliente NetBird…")
+			fmt.Fprintln(out, "  Starting the NetBird client…")
 		} else {
-			fmt.Fprintln(out, "  Cliente NetBird ya en marcha.")
+			fmt.Fprintln(out, "  NetBird client already running.")
 		}
 	}
 	if err := ensureNetBirdDaemon(ctx); err != nil {
@@ -184,7 +184,7 @@ func JoinNetBird(ctx context.Context, setupKey string, out io.Writer) (NetBirdSt
 	}
 
 	if out != nil {
-		fmt.Fprintln(out, "  Registrando el equipo en la malla con la setup key…")
+		fmt.Fprintln(out, "  Registering the machine on the mesh with the setup key…")
 	}
 	upCtx, cancel := context.WithTimeout(ctx, netbirdUpTimeout)
 	defer cancel()
@@ -194,7 +194,7 @@ func JoinNetBird(ctx context.Context, setupKey string, out io.Writer) (NetBirdSt
 		msg := fmt.Errorf("netbird up: %v%s", err, netbirdHint(upOut, key))
 		low := strings.ToLower(string(upOut))
 		if strings.Contains(low, "setup-key") || strings.Contains(low, "setup key") || strings.Contains(low, "login failed") {
-			return NetBirdStatus{}, fmt.Errorf("%w\n         Comprueba que la setup key sea válida, no haya expirado, no esté revocada y conserve usos", msg)
+			return NetBirdStatus{}, fmt.Errorf("%w\n         Check that the setup key is valid, has not expired, is not revoked and still has uses left", msg)
 		}
 		return NetBirdStatus{}, msg
 	}
@@ -206,12 +206,12 @@ func JoinNetBird(ctx context.Context, setupKey string, out io.Writer) (NetBirdSt
 		case err == nil && st.Connected():
 			return st, nil
 		case err == nil && st.loginFailed():
-			return st, fmt.Errorf("NetBird rechazó el registro (%s): comprueba que la setup key sea válida, no haya expirado, no esté revocada y conserve usos", st.DaemonStatus)
+			return st, fmt.Errorf("NetBird rejected the registration (%s): check that the setup key is valid, has not expired, is not revoked and still has uses left", st.DaemonStatus)
 		case time.Now().After(deadline):
 			if err != nil {
 				return NetBirdStatus{}, err
 			}
-			return st, fmt.Errorf("NetBird no alcanzó el estado Connected en %s (%s); revisa la salida en %s", netbirdJoinTimeout, st.describe(), netbirdLog)
+			return st, fmt.Errorf("NetBird did not reach the Connected state within %s (%s); check the output at %s", netbirdJoinTimeout, st.describe(), netbirdLog)
 		}
 		select {
 		case <-ctx.Done():
@@ -251,7 +251,7 @@ func ensureNetBirdDaemon(ctx context.Context) error {
 		return errNetBirdUnavailable
 	}
 	if runtime.GOOS != "linux" {
-		return errors.New("NetBird solo está disponible en el entorno live de la ISO (Linux)")
+		return errors.New("NetBird is only available in the ISO live environment (Linux)")
 	}
 	exited, err := startNetBirdDaemon()
 	if err != nil {
@@ -268,7 +268,7 @@ func ensureNetBirdDaemon(ctx context.Context) error {
 		}
 		select {
 		case derr := <-exited:
-			return fmt.Errorf("el daemon de NetBird terminó al arrancar: %v (salida en %s)", derr, netbirdLog)
+			return fmt.Errorf("the NetBird daemon exited on startup: %v (output at %s)", derr, netbirdLog)
 		default:
 		}
 		if time.Now().After(deadline) {
@@ -286,7 +286,7 @@ func ensureNetBirdDaemon(ctx context.Context) error {
 func netbirdSummary() string {
 	st, err := QueryNetBird(context.Background())
 	if err != nil || !st.Connected() {
-		return "no conectado (opción 4)"
+		return "not connected (option 4)"
 	}
 	if st.FQDN != "" {
 		return st.IP + " · " + st.FQDN
@@ -301,7 +301,7 @@ func printNetBirdStatus(out io.Writer, st NetBirdStatus) {
 		fmt.Fprintf(out, " (%s)", st.FQDN)
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "    Indica el servidor BDR con su nombre NetBird, p. ej. https://<equipo>.netbird.cloud")
+	fmt.Fprintln(out, "    Enter the BDR server by its NetBird name, e.g. https://<host>.netbird.cloud")
 }
 
 // hostOfURL devuelve el host de una URL (vacío si no se puede interpretar).

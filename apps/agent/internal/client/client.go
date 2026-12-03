@@ -39,9 +39,9 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	if e.Code != "" {
-		return fmt.Sprintf("servidor %d (%s): %s", e.Status, e.Code, e.Detail)
+		return fmt.Sprintf("server %d (%s): %s", e.Status, e.Code, e.Detail)
 	}
-	return fmt.Sprintf("servidor %d: %s", e.Status, e.Detail)
+	return fmt.Sprintf("server %d: %s", e.Status, e.Detail)
 }
 
 // Options configura el cliente HTTP del agente.
@@ -78,13 +78,13 @@ func New(baseURL, apiKey string) (*Client, error) {
 func NewWithOptions(opts Options) (*Client, error) {
 	u, err := url.Parse(strings.TrimRight(opts.BaseURL, "/"))
 	if err != nil {
-		return nil, fmt.Errorf("URL inválida: %w", err)
+		return nil, fmt.Errorf("invalid URL: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, errors.New("la URL debe empezar por http:// o https://")
+		return nil, errors.New("the URL must start with http:// or https://")
 	}
 	if u.Host == "" {
-		return nil, errors.New("la URL no tiene host")
+		return nil, errors.New("the URL has no host")
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -210,7 +210,7 @@ func (c *Client) CompleteJob(ctx context.Context, jobID string, req contracts.Jo
 func (c *Client) ConnectTerminal(ctx context.Context, path string) (*websocket.Conn, error) {
 	ref, err := url.Parse(path)
 	if err != nil {
-		return nil, fmt.Errorf("ruta de terminal inválida %q: %w", path, err)
+		return nil, fmt.Errorf("invalid terminal path %q: %w", path, err)
 	}
 	u := *c.base
 	u.Path = strings.TrimRight(u.Path, "/") + ref.Path
@@ -280,7 +280,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any,
 	// u.Path no admite "?" (el servidor vería una ruta inexistente → 404).
 	ref, perr := url.Parse(path)
 	if perr != nil {
-		return fmt.Errorf("ruta de API inválida %q: %w", path, perr)
+		return fmt.Errorf("invalid API path %q: %w", path, perr)
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + ref.Path
 	u.RawQuery = ref.RawQuery
@@ -355,18 +355,18 @@ func buildTLSConfig(u *url.URL, opts Options) (*tls.Config, error) {
 	if len(opts.CAPEM) > 0 {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(opts.CAPEM) {
-			return nil, errors.New("ca_pem no contiene certificados válidos")
+			return nil, errors.New("ca_pem does not contain valid certificates")
 		}
 		cfg.RootCAs = pool
 	}
 
 	if len(opts.CertPEM) > 0 || len(opts.KeyPEM) > 0 {
 		if len(opts.CertPEM) == 0 || len(opts.KeyPEM) == 0 {
-			return nil, errors.New("el certificado de cliente y la clave deben ir juntos")
+			return nil, errors.New("the client certificate and key must be provided together")
 		}
 		cert, err := tls.X509KeyPair(opts.CertPEM, opts.KeyPEM)
 		if err != nil {
-			return nil, fmt.Errorf("certificado de cliente inválido: %w", err)
+			return nil, fmt.Errorf("invalid client certificate: %w", err)
 		}
 		cfg.Certificates = []tls.Certificate{cert}
 	}
@@ -408,20 +408,20 @@ func VerifyPinnedChain(rawCerts [][]byte, pin, host string) error {
 		}
 		cert, err := x509.ParseCertificate(raw)
 		if err != nil {
-			return fmt.Errorf("certificado fijado inválido: %w", err)
+			return fmt.Errorf("invalid pinned certificate: %w", err)
 		}
 		pinned = cert
 		break
 	}
 	if pinned == nil {
-		return errors.New("la huella del servidor no coincide con ningún certificado presentado")
+		return errors.New("the server fingerprint does not match any presented certificate")
 	}
 	if len(rawCerts) == 0 {
-		return errors.New("el servidor no presentó certificados")
+		return errors.New("the server presented no certificates")
 	}
 	leaf, err := x509.ParseCertificate(rawCerts[0])
 	if err != nil {
-		return fmt.Errorf("certificado del servidor inválido: %w", err)
+		return fmt.Errorf("invalid server certificate: %w", err)
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(pinned)

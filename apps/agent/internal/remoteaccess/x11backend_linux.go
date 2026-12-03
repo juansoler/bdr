@@ -59,7 +59,7 @@ func newX11Backend() (*x11Backend, error) {
 	}
 	if b.keymap, err = loadKeymap(conn); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("X11: no se pudo leer el keymap: %w", err)
+		return nil, fmt.Errorf("X11: could not read the keymap: %w", err)
 	}
 	go b.run()
 	return b, nil
@@ -108,7 +108,7 @@ func (s *x11Source) Frame() ([]byte, int, int, error) {
 	// mejor fallar claro que pintar basura o desbordar.
 	if len(reply.Data) < s.b.w*s.b.h*4 {
 		return nil, 0, 0, fmt.Errorf(
-			"X11: framebuffer inesperado (%d bytes para %dx%d; ¿profundidad != 24/32?)",
+			"X11: unexpected framebuffer (%d bytes for %dx%d; depth != 24/32?)",
 			len(reply.Data), s.b.w, s.b.h)
 	}
 	return reply.Data, s.b.w, s.b.h, nil
@@ -133,7 +133,7 @@ func (b *x11Backend) run() {
 	}, nil, b.stop)
 	if err != nil && err != errStopped {
 		// Fallo persistente de captura: el motivo llega al visor.
-		b.failf("la captura X11 falló de forma persistente: %v", err)
+		b.failf("X11 capture failed persistently: %v", err)
 	}
 }
 

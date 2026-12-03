@@ -36,7 +36,7 @@ import { formatBytes, formatDateTime, shortId, timeAgo } from "@/lib/format";
 
 const PAGE_SIZE = 25;
 const BROWSE_NOTICE =
-  "Navegación no disponible: el plano de control no tiene acceso directo al repositorio";
+  "Browsing unavailable: the control plane has no direct access to the repository";
 
 export default function RestorePointsPage() {
   const { token } = useAuth();
@@ -73,7 +73,7 @@ export default function RestorePointsPage() {
         setError(null);
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : "No se pudieron cargar los puntos de recuperación.",
+          err instanceof Error ? err.message : "Could not load restore points.",
         );
       } finally {
         setLoading(false);
@@ -99,12 +99,12 @@ export default function RestorePointsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="05 / Recuperación"
-        title="Puntos de recuperación"
-        description="Snapshots completados por equipo y ruta. Verifica su contenido, explora los ficheros o restaura lo que necesites sobre el original o en otra máquina."
+        kicker="05 / Recovery"
+        title="Restore points"
+        description="Snapshots completed per agent and path. Verify their contents, browse the files or restore what you need over the original or on another machine."
         actions={
           <Button variant="secondary" onClick={() => load(limit)} loading={loading}>
-            Actualizar
+            Refresh
           </Button>
         }
       />
@@ -120,7 +120,7 @@ export default function RestorePointsPage() {
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-ink-700 px-4 py-3">
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-48">
-              <Field label="Equipo">
+              <Field label="Agent">
                 <Select
                   value={agentFilter}
                   onChange={(e) => {
@@ -129,7 +129,7 @@ export default function RestorePointsPage() {
                   }}
                   className="py-2 text-xs"
                 >
-                  <option value="">Todos los equipos</option>
+                  <option value="">All agents</option>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.hostname}
@@ -148,7 +148,7 @@ export default function RestorePointsPage() {
                   }}
                   className="py-2 text-xs"
                 >
-                  <option value="">Todos los planes</option>
+                  <option value="">All plans</option>
                   {plans.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -158,7 +158,7 @@ export default function RestorePointsPage() {
               </Field>
             </div>
             <span className="pb-2.5 font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-              {points.length} puntos · refresco 15 s
+              {points.length} points · refresh 15 s
             </span>
           </div>
         </div>
@@ -167,11 +167,11 @@ export default function RestorePointsPage() {
           {points.length === 0 ? (
             <EmptyState
               index="00 / RPS"
-              title={loading ? "Cargando…" : "Sin puntos de recuperación"}
+              title={loading ? "Loading…" : "No restore points"}
               description={
                 loading
-                  ? "Consultando el catálogo de snapshots."
-                  : "Cuando un backup termine correctamente, su punto de recuperación aparecerá aquí. Ajusta los filtros si buscas algo concreto."
+                  ? "Querying the snapshot catalog."
+                  : "When a backup finishes successfully, its restore point will appear here. Adjust the filters if you are looking for something specific."
               }
             />
           ) : (
@@ -179,13 +179,13 @@ export default function RestorePointsPage() {
               <table className="w-full min-w-[1020px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                    <th className="px-3 py-3 font-normal">Equipo</th>
-                    <th className="px-3 py-3 font-normal">Ruta origen</th>
-                    <th className="px-3 py-3 font-normal">Fecha</th>
-                    <th className="px-3 py-3 font-normal">Tamaño</th>
-                    <th className="px-3 py-3 font-normal">Contenido</th>
-                    <th className="px-3 py-3 font-normal">Verificación</th>
-                    <th className="px-3 py-3 text-right font-normal">Acciones</th>
+                    <th className="px-3 py-3 font-normal">Agent</th>
+                    <th className="px-3 py-3 font-normal">Source path</th>
+                    <th className="px-3 py-3 font-normal">Date</th>
+                    <th className="px-3 py-3 font-normal">Size</th>
+                    <th className="px-3 py-3 font-normal">Content</th>
+                    <th className="px-3 py-3 font-normal">Verification</th>
+                    <th className="px-3 py-3 text-right font-normal">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -214,7 +214,7 @@ export default function RestorePointsPage() {
                         {formatBytes(rp.size_bytes)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-[10px] text-slate-500">
-                        {rp.files} arch. · {rp.dirs} dirs
+                        {rp.files} files · {rp.dirs} dirs
                         {rp.error_count > 0 ? (
                           <span className="text-alert"> · {rp.error_count} err.</span>
                         ) : null}
@@ -243,12 +243,12 @@ export default function RestorePointsPage() {
                                 variant="secondary"
                                 onClick={() => setExplore(rp)}
                               >
-                                Explorar
+                                Browse
                               </Button>
                             ) : null}
                             {rp.verifiable || rp.browsable ? (
                               <Button size="sm" variant="secondary" onClick={() => setVerify(rp)}>
-                                Verificar
+                                Verify
                               </Button>
                             ) : null}
                             {rp.kind === "file" && rp.manifest_object_id ? (
@@ -270,7 +270,7 @@ export default function RestorePointsPage() {
                                     a.remove();
                                     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
                                   } catch (err) {
-                                    setError(err instanceof Error ? err.message : "No se pudo descargar SHA256SUMS.");
+                                    setError(err instanceof Error ? err.message : "Could not download SHA256SUMS.");
                                   }
                                 }}
                               >
@@ -282,21 +282,21 @@ export default function RestorePointsPage() {
                                 href="/sql"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restaurar en SQL Server →
+                                restore in SQL Server →
                               </Link>
                             ) : rp.kind === "pg" ? (
                               <Link
                                 href="/pg"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restaurar en PostgreSQL →
+                                restore in PostgreSQL →
                               </Link>
                             ) : rp.kind === "vm" || rp.kind === "lxc" ? (
                               <Link
                                 href="/proxmox"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restaurar en Proxmox →
+                                restore in Proxmox →
                               </Link>
                             ) : (
                               <>
@@ -305,16 +305,16 @@ export default function RestorePointsPage() {
                                     href={`/proxmox?restore_image=${encodeURIComponent(rp.id)}`}
                                     className="border border-ice/40 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest2 text-ice transition hover:bg-ice/10"
                                   >
-                                    Crear VM en Proxmox
+                                    Create VM in Proxmox
                                   </Link>
                                 ) : null}
                                 <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
-                                  {rp.kind === "image" ? "Restaurar equipo" : "Restaurar"}
+                                  {rp.kind === "image" ? "Restore machine" : "Restore"}
                                 </Button>
                               </>
                             )}
                             <Button size="sm" variant="danger" onClick={() => setDeleting(rp)}>
-                              Eliminar
+                              Delete
                             </Button>
                           </div>
                         </div>
@@ -330,7 +330,7 @@ export default function RestorePointsPage() {
         {points.length >= limit ? (
           <div className="flex items-center justify-center border-t border-ink-700 px-4 py-3">
             <Button variant="quiet" size="sm" onClick={() => setLimit((prev) => prev + PAGE_SIZE)}>
-              Cargar más
+              Load more
             </Button>
           </div>
         ) : null}
@@ -410,36 +410,36 @@ function DeleteModal({
       onClose();
       onNotice(
         out?.detail
-          ? `Backup eliminado: ${out.detail}.`
-          : "Backup eliminado del almacenamiento.",
+          ? `Backup deleted: ${out.detail}.`
+          : "Backup deleted from storage.",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el punto de recuperación.");
+      setError(err instanceof Error ? err.message : "Could not delete the restore point.");
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Acción destructiva" title="Eliminar punto de recuperación" onClose={onClose}>
+    <Modal kicker="Destructive action" title="Delete restore point" onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          Se eliminará el backup de <span className="font-mono text-danger">{formatDateTime(rp.created_at)}</span>{" "}
-          del equipo <span className="font-mono text-danger">{rp.hostname || rp.agent_id}</span>
+          The backup from <span className="font-mono text-danger">{formatDateTime(rp.created_at)}</span>{" "}
+          of agent <span className="font-mono text-danger">{rp.hostname || rp.agent_id}</span>
           {rp.kind === "file"
-            ? " del repositorio (los bloques compartidos con otros snapshots se conservan hasta el mantenimiento del repositorio)."
-            : " del destino de almacenamiento (manifiesto y segmentos)."}
-          {" "}Si el destino aplica Object Lock, los objetos retenidos no se podrán borrar hasta que
-          expire la retención. La operación queda registrada en la auditoría.
+            ? " from the repository (blocks shared with other snapshots are kept until repository maintenance)."
+            : " from the storage target (manifest and segments)."}
+          {" "}If the target applies Object Lock, retained objects cannot be deleted until
+          retention expires. The operation is recorded in the audit log.
         </div>
 
         {error ? <ErrorBox message={error} /> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancelar
+            Cancel
           </Button>
           <Button variant="danger" onClick={remove} loading={busy}>
-            Eliminar backup
+            Delete backup
           </Button>
         </div>
       </div>
@@ -473,7 +473,7 @@ function VerifyModal({
         setPhase("done");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo consultar el estado.");
+      setError(err instanceof Error ? err.message : "Could not query the status.");
       setPhase("done");
     }
   }, [rp.id, token]);
@@ -502,9 +502,9 @@ function VerifyModal({
       setPhase("polling");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError("Ya hay una verificación en curso para este punto.");
+        setError("A verification is already running for this point.");
       } else {
-        setError(err instanceof Error ? err.message : "No se pudo iniciar la verificación.");
+        setError(err instanceof Error ? err.message : "Could not start the verification.");
       }
     } finally {
       setBusy(false);
@@ -512,39 +512,39 @@ function VerifyModal({
   }
 
   return (
-    <Modal kicker="Verificación de contenido" title={`Snapshot ${shortId(rp.snapshot_id)}`} onClose={onClose}>
+    <Modal kicker="Content verification" title={`Snapshot ${shortId(rp.snapshot_id)}`} onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-ink-700 p-4 font-mono text-[11px]">
           <p className="text-slate-300">{rp.hostname || shortId(rp.agent_id)} · {rp.source_path}</p>
           <p className="mt-1 text-slate-500">
-            {formatBytes(rp.size_bytes)} · {rp.files} archivos · {rp.dirs} directorios
+            {formatBytes(rp.size_bytes)} · {rp.files} files · {rp.dirs} directories
           </p>
         </div>
 
         {phase === "form" ? (
           <>
             <Field
-              label="Profundidad de la verificación"
+              label="Verification depth"
               hint={
                 rp.kind === "file"
-                  ? "0 % = solo estructura del snapshot. 100 % lee el contenido de todos los archivos (más lento)."
-                  : "0 % = integridad del manifiesto y presencia/tamaño de todos los segmentos. 100 % = lectura y comprobación SHA-256 bit a bit de todos los segmentos en el destino."
+                  ? "0 % = snapshot structure only. 100 % reads the content of all files (slower)."
+                  : "0 % = manifest integrity and presence/size of all segments. 100 % = read and bit-for-bit SHA-256 check of all segments on the target."
               }
             >
               <Select value={String(percent)} onChange={(e) => setPercent(Number(e.target.value))}>
-                <option value="0">0 % · estructura y presencia</option>
-                <option value="5">5 % · muestra rápida SHA-256</option>
-                <option value="25">25 % · muestreo medio SHA-256</option>
-                <option value="100">100 % · verificación bit a bit completa</option>
+                <option value="0">0 % · structure and presence</option>
+                <option value="5">5 % · quick SHA-256 sample</option>
+                <option value="25">25 % · medium SHA-256 sample</option>
+                <option value="100">100 % · full bit-for-bit verification</option>
               </Select>
             </Field>
             {error ? <ErrorBox message={error} /> : null}
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancelar
+                Cancel
               </Button>
               <Button onClick={start} loading={busy}>
-                Iniciar verificación
+                Start verification
               </Button>
             </div>
           </>
@@ -555,12 +555,12 @@ function VerifyModal({
                 <>
                   <span className="h-6 w-6 animate-spin border border-ice border-t-transparent" />
                   <p className="font-mono text-[10px] uppercase tracking-widest2 text-ice">
-                    Verificando… sondeo cada 3 s
+                    Verifying… polling every 3 s
                   </p>
                 </>
               ) : (
                 <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
-                  Verificación terminada
+                  Verification finished
                 </p>
               )}
               <VerifyBadge state={current.verify_state} />
@@ -578,7 +578,7 @@ function VerifyModal({
             {error ? <ErrorBox message={error} /> : null}
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="secondary" onClick={onClose}>
-                Cerrar
+                Close
               </Button>
             </div>
           </>
@@ -621,7 +621,7 @@ function BareMetalRestoreModal({
       );
       setGenerated(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo generar el código de rescate.");
+      setError(err instanceof Error ? err.message : "Could not generate the rescue code.");
     } finally {
       setBusy(false);
     }
@@ -636,15 +636,15 @@ function BareMetalRestoreModal({
 
   const fallbackServer =
     generated?.server_url ||
-    (typeof window !== "undefined" ? window.location.origin : "https://bdr.empresa.local");
+    (typeof window !== "undefined" ? window.location.origin : "https://bdr.company.local");
   const liveOneLiner = generated
     ? `curl -fsSL "${fallbackServer}/api/v1/download/agent/linux-amd64" -o /tmp/bdr-agent && chmod 0755 /tmp/bdr-agent && sudo /tmp/bdr-agent rescue --server "${fallbackServer}" --code "${generated.code}"`
     : "";
 
   return (
     <Modal
-      kicker="Recuperación Bare-Metal · Imagen completa"
-      title={`Restaurar equipo ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`}
+      kicker="Bare-metal recovery · Full image"
+      title={`Restore machine ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`}
       onClose={onClose}
       wide
     >
@@ -655,20 +655,20 @@ function BareMetalRestoreModal({
               {rp.hostname || rp.source_host || shortId(rp.agent_id)} · {formatBytes(rp.size_bytes)}
             </p>
             <p className="mt-1 text-slate-500">
-              captura {formatDateTime(rp.created_at)} · manifiesto {shortId(rp.snapshot_id)}
+              captured {formatDateTime(rp.created_at)} · manifest {shortId(rp.snapshot_id)}
             </p>
           </div>
           <Link
             href="/proxmox"
             className="text-[10px] uppercase tracking-widest2 text-ice hover:text-signal"
           >
-            ¿Restaurar como VM en Proxmox (P2V)? →
+            Restore as a VM in Proxmox (P2V)? →
           </Link>
         </div>
 
         <div className="space-y-2">
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
-            Paso 1 · Obtén la ISO de arranque BDR Rescue y arranca el equipo nuevo
+            Step 1 · Get the BDR Rescue boot ISO and boot the new machine
           </p>
           <RescueMediaPanel token={token} compact />
         </div>
@@ -677,31 +677,31 @@ function BareMetalRestoreModal({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-300">
-                Paso 2 · Genera un código de rescate de un solo uso
+                Step 2 · Generate a one-time rescue code
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Introdúcelo junto con la URL del servidor en la pantalla del asistente{" "}
-                <code className="text-signal">BDR Rescue</code>: no tendrás que teclear claves S3 ni
-                SMB en el equipo físico.
+                Enter it together with the server URL on the assistant screen{" "}
+                <code className="text-signal">BDR Rescue</code>: you will not have to type S3 or
+                SMB keys on the physical machine.
               </p>
             </div>
             <div className="flex items-end gap-2">
               <div className="w-36">
-                <Field label="Validez">
+                <Field label="Validity">
                   <Select
                     value={String(ttlMinutes)}
                     onChange={(e) => setTtlMinutes(Number(e.target.value))}
                     className="py-2 text-xs"
                   >
-                    <option value="60">1 hora</option>
-                    <option value="120">2 horas</option>
-                    <option value="480">8 horas</option>
-                    <option value="1440">24 horas</option>
+                    <option value="60">1 hour</option>
+                    <option value="120">2 hours</option>
+                    <option value="480">8 hours</option>
+                    <option value="1440">24 hours</option>
                   </Select>
                 </Field>
               </div>
               <Button onClick={generateCode} loading={busy}>
-                {generated ? "Generar nuevo código" : "Generar código de rescate"}
+                {generated ? "Generate new code" : "Generate rescue code"}
               </Button>
             </div>
           </div>
@@ -711,7 +711,7 @@ function BareMetalRestoreModal({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
-                    URL del servidor BDR
+                    BDR server URL
                   </span>
                   <div className="mt-1 flex items-center justify-between gap-2 border border-ink-700 bg-ink-950 px-3 py-2 font-mono text-xs text-slate-200">
                     <span className="truncate">{generated.server_url}</span>
@@ -720,13 +720,13 @@ function BareMetalRestoreModal({
                       onClick={() => copyField("url", generated.server_url)}
                       className="shrink-0 text-[10px] uppercase tracking-widest2 text-signal hover:underline"
                     >
-                      {copiedKey === "url" ? "Copiado" : "Copiar"}
+                      {copiedKey === "url" ? "Copied" : "Copy"}
                     </button>
                   </div>
                 </div>
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
-                    Código de rescate (1 solo uso · expira {formatDateTime(generated.expires_at)})
+                    Rescue code (single use · expires {formatDateTime(generated.expires_at)})
                   </span>
                   <div className="mt-1 flex items-center justify-between gap-2 border border-signal/50 bg-ink-950 px-3 py-2 font-mono text-sm font-bold tracking-wider text-signal">
                     <span>{generated.code}</span>
@@ -735,7 +735,7 @@ function BareMetalRestoreModal({
                       onClick={() => copyField("code", generated.code)}
                       className="shrink-0 text-[10px] font-normal uppercase tracking-widest2 text-slate-200 hover:text-signal"
                     >
-                      {copiedKey === "code" ? "Copiado" : "Copiar"}
+                      {copiedKey === "code" ? "Copied" : "Copy"}
                     </button>
                   </div>
                 </div>
@@ -743,7 +743,7 @@ function BareMetalRestoreModal({
 
               <details className="text-xs text-slate-400">
                 <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-widest2 text-slate-400 hover:text-slate-200">
-                  Alternativa: ejecutar desde cualquier otro Linux Live USB por SSH
+                  Alternative: run from any other Linux Live USB over SSH
                 </summary>
                 <div className="mt-2 space-y-1.5">
                   <pre className="overflow-x-auto border border-ink-800 bg-ink-950 p-2.5 font-mono text-[10px] text-slate-300">
@@ -754,7 +754,7 @@ function BareMetalRestoreModal({
                     onClick={() => copyField("cmd", liveOneLiner)}
                     className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:underline"
                   >
-                    {copiedKey === "cmd" ? "Comando copiado" : "Copiar comando"}
+                    {copiedKey === "cmd" ? "Command copied" : "Copy command"}
                   </button>
                 </div>
               </details>
@@ -766,10 +766,10 @@ function BareMetalRestoreModal({
 
         <div className="flex items-center justify-between border-t border-ink-700 pt-4">
           <span className="font-mono text-[10px] text-slate-500">
-            El disco físico del equipo destino debe tener al menos {formatBytes(rp.size_bytes)}.
+            The destination machine's physical disk must be at least {formatBytes(rp.size_bytes)}.
           </span>
           <Button variant="secondary" onClick={onClose}>
-            Cerrar
+            Close
           </Button>
         </div>
       </div>
@@ -806,7 +806,7 @@ function RestoreModal({
 
   async function submit() {
     if (!inPlace && !destination.trim()) {
-      setError("Indica una ruta de destino absoluta en el equipo destino.");
+      setError("Enter an absolute destination path on the target machine.");
       return;
     }
     setBusy(true);
@@ -826,24 +826,24 @@ function RestoreModal({
       });
       setResult(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo lanzar la restauración.");
+      setError(err instanceof Error ? err.message : "Could not start the restore.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Restauración de ficheros" title={`Restaurar ${rp.source_path}`} onClose={onClose} wide>
+    <Modal kicker="File restore" title={`Restore ${rp.source_path}`} onClose={onClose} wide>
       <div className="mt-6 space-y-5">
         {result ? (
           <div className="space-y-4">
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Restauración en cola
+                Restore queued
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                El agente ejecutará la restauración como job{" "}
-                <span className="font-mono text-ice">{shortId(result.job_id)}</span> con estado{" "}
+                The agent will run the restore as job{" "}
+                <span className="font-mono text-ice">{shortId(result.job_id)}</span> with state{" "}
                 <span className="font-mono">{result.state}</span>.
               </p>
             </div>
@@ -852,10 +852,10 @@ function RestoreModal({
                 href="/jobs"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                Ver en trabajos →
+                View in jobs →
               </a>
               <Button variant="secondary" onClick={onClose}>
-                Cerrar
+                Close
               </Button>
             </div>
           </div>
@@ -869,11 +869,11 @@ function RestoreModal({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Equipo destino" hint="Por defecto, el equipo de origen.">
+              <Field label="Target agent" hint="By default, the source agent.">
                 <Select value={targetAgent} onChange={(e) => setTargetAgent(e.target.value)}>
                   {agents.some((a) => a.id === rp.agent_id) ? (
                     <option value={rp.agent_id}>
-                      {rp.hostname || shortId(rp.agent_id)} (origen)
+                      {rp.hostname || shortId(rp.agent_id)} (source)
                     </option>
                   ) : null}
                   {agents
@@ -885,7 +885,7 @@ function RestoreModal({
                     ))}
                 </Select>
               </Field>
-              <Field label="Ruta destino" hint="Ruta absoluta en el equipo destino.">
+              <Field label="Destination path" hint="Absolute path on the target machine.">
                 <Input
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
@@ -898,13 +898,13 @@ function RestoreModal({
             </div>
 
             <Field
-              label="Elementos (opcional)"
-              hint="Rutas relativas dentro del snapshot, una por línea. Vacío = restaurar todo."
+              label="Items (optional)"
+              hint="Relative paths inside the snapshot, one per line. Empty = restore everything."
             >
               <Textarea
                 value={items}
                 onChange={(e) => setItems(e.target.value)}
-                placeholder={"docs/contrato.pdf\nfotos/2024"}
+                placeholder={"docs/contract.pdf\nphotos/2024"}
                 rows={3}
                 className="font-mono"
               />
@@ -912,31 +912,31 @@ function RestoreModal({
 
             <div className="space-y-3 border border-ink-700 p-4">
               <Check
-                label="Restaurar en el lugar original"
-                hint="Sobrescribe los archivos originales; se ignora la ruta destino."
+                label="Restore in the original location"
+                hint="Overwrites the original files; the destination path is ignored."
                 checked={inPlace}
                 onChange={setInPlace}
               />
               {inPlace ? (
                 <p className="border border-alert/30 bg-alert/5 px-3 py-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                  Atención: sobrescribe los archivos originales
+                  Warning: overwrites the original files
                 </p>
               ) : null}
               <Check
-                label="Sobrescribir existentes"
-                hint="Sin esto, el agente no reemplaza ficheros que ya existen en el destino."
+                label="Overwrite existing"
+                hint="Without this, the agent does not replace files that already exist at the destination."
                 checked={overwrite}
                 onChange={setOverwrite}
               />
               <Check
-                label="Verificar integridad bit a bit tras restaurar (SHA-256)"
-                hint="Relee los archivos escritos en disco y verifica su SHA-256 contra el backup."
+                label="Verify bit-for-bit integrity after restoring (SHA-256)"
+                hint="Re-reads the files written to disk and verifies their SHA-256 against the backup."
                 checked={verify}
                 onChange={setVerify}
               />
               {!verify ? (
                 <p className="border border-alert/30 bg-alert/5 px-3 py-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                  Modo emergencia RTO: se omitirá la comprobación SHA-256 tras escribir en disco
+                  RTO emergency mode: the SHA-256 check after writing to disk will be skipped
                 </p>
               ) : null}
             </div>
@@ -945,10 +945,10 @@ function RestoreModal({
 
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancelar
+                Cancel
               </Button>
               <Button onClick={submit} loading={busy}>
-                Lanzar restauración
+                Start restore
               </Button>
             </div>
           </>
@@ -993,7 +993,7 @@ function ExplorerDrawer({
       const out = await api<FileListing>(`/api/v1/admin/restore-points/${rp.id}/files${qs}`, token);
       setListing(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo listar el directorio.");
+      setError(err instanceof Error ? err.message : "Could not list the directory.");
     } finally {
       setLoading(false);
     }
@@ -1020,7 +1020,7 @@ function ExplorerDrawer({
       );
       setResults(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo buscar.");
+      setError(err instanceof Error ? err.message : "Could not search.");
     } finally {
       setSearching(false);
     }
@@ -1045,7 +1045,7 @@ function ExplorerDrawer({
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo descargar el directorio.");
+      setError(err instanceof Error ? err.message : "Could not download the directory.");
     } finally {
       setDownloading(null);
     }
@@ -1068,7 +1068,7 @@ function ExplorerDrawer({
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo descargar el fichero.");
+      setError(err instanceof Error ? err.message : "Could not download the file.");
     } finally {
       setDownloading(null);
     }
@@ -1097,13 +1097,13 @@ function ExplorerDrawer({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Explorador del snapshot"
+        aria-label="Snapshot browser"
         className="panel flex h-full w-full max-w-3xl flex-col border-l border-ink-700"
       >
         <div className="flex items-start justify-between gap-4 border-b border-ink-700 px-5 py-4">
           <div className="min-w-0">
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Explorador de copia
+              Backup browser
             </p>
             <h2 className="mt-1 truncate font-display text-2xl uppercase tracking-wide text-slate-100">
               {rp.hostname || shortId(rp.agent_id)} · {rp.source_path}
@@ -1113,8 +1113,8 @@ function ExplorerDrawer({
               {formatBytes(rp.size_bytes)}
             </p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Cerrar explorador">
-            Cerrar
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close browser">
+            Close
           </Button>
         </div>
 
@@ -1131,7 +1131,7 @@ function ExplorerDrawer({
                 segments.length === 0 && !results ? "text-signal" : "text-slate-400",
               )}
             >
-              raíz
+              root
             </button>
             {segments.map((seg, i) => {
               const target = segments.slice(0, i + 1).join("/");
@@ -1160,12 +1160,12 @@ function ExplorerDrawer({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="buscar en el snapshot…"
-              aria-label="Buscar ficheros por nombre"
+              placeholder="search in the snapshot…"
+              aria-label="Search files by name"
               className="w-44 border border-ink-600 bg-ink-900 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-signal focus:outline-none"
             />
             <Button size="sm" variant="ghost" type="submit" loading={searching}>
-              Buscar
+              Search
             </Button>
             <Button
               size="sm"
@@ -1173,7 +1173,7 @@ function ExplorerDrawer({
               type="button"
               loading={downloading === (listing?.path ?? path)}
               onClick={downloadZip}
-              title="Descargar este directorio en ZIP"
+              title="Download this directory as ZIP"
             >
               ZIP
             </Button>
@@ -1184,14 +1184,14 @@ function ExplorerDrawer({
           <div className="border-b border-ink-700 bg-white/[0.02] px-5 py-3 font-mono text-[11px]">
             <div className="flex items-center justify-between gap-3">
               <span className="text-slate-300">
-                {results.items.length} resultado(s) para «{results.query}»
-                {results.truncated ? " · recorrido truncado" : ""}
+                {results.items.length} result(s) for «{results.query}»
+                {results.truncated ? " · traversal truncated" : ""}
               </span>
               <button
                 onClick={() => setResults(null)}
                 className="uppercase tracking-widest2 text-slate-400 transition hover:text-signal"
               >
-                volver al directorio
+                back to directory
               </button>
             </div>
             {results.items.length > 0 ? (
@@ -1209,7 +1209,7 @@ function ExplorerDrawer({
                         loading={downloading === item.path}
                         onClick={() => download(item)}
                       >
-                        Descargar
+                        Download
                       </Button>
                     ) : item.type === "dir" ? (
                       <Button
@@ -1221,7 +1221,7 @@ function ExplorerDrawer({
                           setPath(item.path);
                         }}
                       >
-                        Abrir
+                        Open
                       </Button>
                     ) : null}
                   </li>
@@ -1243,8 +1243,8 @@ function ExplorerDrawer({
           ) : entries.length === 0 ? (
             <EmptyState
               index="00 / DIR"
-              title="Directorio vacío"
-              description="Este directorio no contiene elementos en el snapshot."
+              title="Empty directory"
+              description="This directory contains no items in the snapshot."
             />
           ) : (
             <table className="w-full border-collapse text-left">
@@ -1286,7 +1286,7 @@ function ExplorerDrawer({
                       <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[10px] text-slate-500">
                         {isDir
                           ? entry.files
-                            ? `${entry.files} elementos`
+                            ? `${entry.files} items`
                             : "—"
                           : formatBytes(entry.size)}
                       </td>
@@ -1301,7 +1301,7 @@ function ExplorerDrawer({
                             loading={downloading === entry.path}
                             onClick={() => download(entry)}
                           >
-                            Descargar
+                            Download
                           </Button>
                         ) : null}
                       </td>
@@ -1314,8 +1314,8 @@ function ExplorerDrawer({
         </div>
 
         <div className="flex items-center justify-between border-t border-ink-700 px-5 py-3 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-          <span>{entries.length} elemento(s)</span>
-          <span>Descarga vía plano de control · autenticada</span>
+          <span>{entries.length} item(s)</span>
+          <span>Download via control plane · authenticated</span>
         </div>
       </div>
     </div>

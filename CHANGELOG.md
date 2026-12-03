@@ -2,6 +2,25 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.0] — 2026-12-03
+
+### Añadido
+
+- **Selector de idioma en el panel (English / Español), con inglés por
+  defecto**: la preferencia se guarda en `localStorage` (`bdr_language`) y el
+  selector vive en la barra lateral. Toda la interfaz del panel (navegación,
+  agentes, trabajos, planes, almacenamiento, SQL, PostgreSQL, Proxmox, puntos
+  de recuperación, ajustes, alertas, modales y mensajes de error) se ha
+  traducido al inglés.
+
+### Cambiado
+
+- **CLI del agente y asistente de la ISO de rescate en inglés**: mensajes de
+  `bdr-agent` (`enroll`, `run`, `rescue`, `image-fetch`, `image-write`,
+  `renew-cert`, `status`), del asistente interactivo de la ISO y de los errores
+  de jobs y restauración que se muestran en el panel, para que los diagnósticos
+  sean coherentes con la interfaz.
+
 ## [0.19.4] — 2026-12-02
 
 ### Corregido

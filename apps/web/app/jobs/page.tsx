@@ -11,10 +11,10 @@ import { shortId } from "@/lib/format";
 type Filter = "all" | "active" | "succeeded" | "failed";
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
-  { id: "all", label: "Todos" },
-  { id: "active", label: "En curso" },
-  { id: "succeeded", label: "Correctos" },
-  { id: "failed", label: "Fallidos" },
+  { id: "all", label: "All" },
+  { id: "active", label: "Running" },
+  { id: "succeeded", label: "Succeeded" },
+  { id: "failed", label: "Failed" },
 ];
 
 const PAGE_SIZE = 25;
@@ -42,7 +42,7 @@ export default function JobsPage() {
         setAgents(a.items ?? []);
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "No se pudieron cargar los trabajos.");
+        setError(err instanceof Error ? err.message : "Could not load jobs.");
       } finally {
         setLoading(false);
       }
@@ -66,13 +66,13 @@ export default function JobsPage() {
     setNotice(null);
     try {
       await api(`/api/v1/admin/jobs/${job.id}/cancel`, token, { method: "POST" });
-      setNotice(`Cancelación solicitada para ${shortId(job.id)}.`);
+      setNotice(`Cancellation requested for ${shortId(job.id)}.`);
       await load(limit);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError(`No se pudo cancelar ${shortId(job.id)}: el trabajo ya terminó.`);
+        setError(`Could not cancel ${shortId(job.id)}: the job already finished.`);
       } else {
-        setError(err instanceof Error ? err.message : "No se pudo cancelar el trabajo.");
+        setError(err instanceof Error ? err.message : "Could not cancel the job.");
       }
     } finally {
       setBusyId(null);
@@ -85,17 +85,17 @@ export default function JobsPage() {
     setNotice(null);
     try {
       await api(`/api/v1/admin/jobs/${job.id}/retry`, token, { method: "POST" });
-      setNotice(`Reintento en cola (nuevo job a partir de ${shortId(job.id)}).`);
+      setNotice(`Retry queued (new job from ${shortId(job.id)}).`);
       await load(limit);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setError(
           `No se puede reintentar ${shortId(job.id)}: ${
-            err.message || "el trabajo no es reintentable ahora mismo."
+            err.message || "the job is not retryable right now."
           }`,
         );
       } else {
-        setError(err instanceof Error ? err.message : "No se pudo reintentar el trabajo.");
+        setError(err instanceof Error ? err.message : "Could not retry the job.");
       }
     } finally {
       setBusyId(null);
@@ -118,12 +118,12 @@ export default function JobsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="04 / Operaciones"
-        title="Trabajos"
-        description="Cola de ejecución, progreso y errores. Los jobs se asignan por lease al agente; si el lease caduca, vuelven a la cola."
+        kicker="04 / Operations"
+        title="Jobs"
+        description="Execution queue, progress and errors. Jobs are leased to the agent; if the lease expires, they return to the queue."
         actions={
           <Button variant="secondary" onClick={() => load(limit)} loading={loading}>
-            Actualizar
+            Refresh
           </Button>
         }
       />
@@ -137,15 +137,15 @@ export default function JobsPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Card cut className="p-4">
-          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">En curso</p>
+          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">Running</p>
           <p className="mt-2 font-display text-3xl text-ice">{counts.active}</p>
         </Card>
         <Card cut className="p-4">
-          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">Correctos</p>
+          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">Succeeded</p>
           <p className="mt-2 font-display text-3xl text-signal">{counts.succeeded}</p>
         </Card>
         <Card cut className="p-4">
-          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">Fallidos</p>
+          <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">Failed</p>
           <p className="mt-2 font-display text-3xl text-danger">{counts.failed}</p>
         </Card>
       </div>
@@ -169,18 +169,18 @@ export default function JobsPage() {
             ))}
           </div>
           <span className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-            {visible.length} registros · refresco 5 s
+            {visible.length} records · refresh 5 s
           </span>
         </div>
         <div className="p-2 sm:p-3">
           {visible.length === 0 ? (
             <EmptyState
               index="00 / QUEUE"
-              title={jobs.length === 0 ? "Cola vacía" : "Sin coincidencias"}
+              title={jobs.length === 0 ? "Queue empty" : "No matches"}
               description={
                 jobs.length === 0
-                  ? "Lanza un backup desde Equipos o espera a la programación. Los jobs aparecerán aquí con su progreso."
-                  : "Cambia el filtro para ver otros estados."
+                  ? "Start a backup from Agents or wait for the schedule. Jobs will appear here with their progress."
+                  : "Change the filter to see other states."
               }
             />
           ) : (
@@ -197,7 +197,7 @@ export default function JobsPage() {
         {jobs.length >= limit ? (
           <div className="flex items-center justify-center border-t border-ink-700 px-4 py-3">
             <Button variant="quiet" size="sm" onClick={loadMore}>
-              Cargar más
+              Load more
             </Button>
           </div>
         ) : null}
@@ -205,8 +205,8 @@ export default function JobsPage() {
 
       <div className="flex flex-wrap items-center gap-2 border-t border-ink-800 pt-4">
         <Badge tone="ice">lease 10 min</Badge>
-        <Badge tone="signal">renovación por progreso</Badge>
-        <Badge tone="neutral">un job por agente</Badge>
+        <Badge tone="signal">progress renewal</Badge>
+        <Badge tone="neutral">one job per agent</Badge>
       </div>
 
       {detailJob ? (

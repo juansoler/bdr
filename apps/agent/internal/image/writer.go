@@ -58,10 +58,10 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 		return manifest, fmt.Errorf("manifiesto: %w", err)
 	}
 	if err := json.Unmarshal(mb, &manifest); err != nil {
-		return manifest, fmt.Errorf("manifiesto inválido: %w", err)
+		return manifest, fmt.Errorf("invalid manifest: %w", err)
 	}
 	if err := manifest.VerifyStructure(); err != nil {
-		return manifest, fmt.Errorf("manifiesto inválido: %w", err)
+		return manifest, fmt.Errorf("invalid manifest: %w", err)
 	}
 
 	// Filtrado opcional por disco; si el manifiesto contiene múltiples discos y
@@ -76,10 +76,10 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 		streams = append(streams, s)
 	}
 	if opts.DiskIndex == nil && len(disksPresent) > 1 {
-		return manifest, fmt.Errorf("el manifiesto contiene %d discos; indica --disk <índice> o usa 'bdr-agent rescue' para mapear cada disco", len(disksPresent))
+		return manifest, fmt.Errorf("the manifest contains %d disks; specify --disk <index> or use 'bdr-agent rescue' to map each disk", len(disksPresent))
 	}
 	if len(streams) == 0 {
-		return manifest, fmt.Errorf("no hay segmentos para el disco solicitado")
+		return manifest, fmt.Errorf("no segments for the requested disk")
 	}
 
 	// Orden determinista: disco, luego offset.
@@ -92,7 +92,7 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 
 	dst, err := os.OpenFile(opts.Target, os.O_WRONLY|os.O_CREATE, 0o644)
 	if err != nil {
-		return manifest, fmt.Errorf("abrir destino %s: %w", opts.Target, err)
+		return manifest, fmt.Errorf("open target %s: %w", opts.Target, err)
 	}
 	defer dst.Close()
 
@@ -144,7 +144,7 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 			got := hex.EncodeToString(h.Sum(nil))
 			if !strings.EqualFold(got, s.SHA256) {
 				_ = f.Close()
-				return manifest, fmt.Errorf("segmento %s: SHA-256 no coincide (imagen incompleta o destino defectuoso)", s.Name)
+				return manifest, fmt.Errorf("segment %s: SHA-256 mismatch (incomplete image or faulty target)", s.Name)
 			}
 			if n != s.Bytes {
 				_ = f.Close()

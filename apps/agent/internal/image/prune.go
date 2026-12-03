@@ -57,7 +57,7 @@ func PruneExcludedPaths(
 	}
 
 	if runtime.GOOS != "linux" {
-		emitWarn(warn, fmt.Sprintf("poda post-restauración omitida en %s: el sistema arrancará con los bloques excluidos a cero", runtime.GOOS))
+		emitWarn(warn, fmt.Sprintf("post-restore pruning skipped on %s: the system will boot with excluded blocks zeroed", runtime.GOOS))
 		return
 	}
 
@@ -69,7 +69,7 @@ func PruneExcludedPaths(
 			return
 		}
 		if err := pruneLinuxPartition(ctx, targetPath, part); err != nil {
-			emitWarn(warn, fmt.Sprintf("aviso: disco %d partición %d: no se pudo podar metadatos de rutas excluidas (%v); los datos ya están a cero y el SO arrancará con normalidad",
+			emitWarn(warn, fmt.Sprintf("warning: disk %d partition %d: could not prune excluded-path metadata (%v); the data is already zeroed and the OS will boot normally",
 				diskIndex, part.Index, err))
 		}
 	}
@@ -133,7 +133,7 @@ func attachLoopSlice(ctx context.Context, targetPath string, offset, size int64)
 	}
 	loop := firstLoopDevicePath(out)
 	if loop == "" {
-		return "", fmt.Errorf("losetup -f no devolvió dispositivo (%q)", strings.TrimSpace(out))
+		return "", fmt.Errorf("losetup -f returned no device (%q)", strings.TrimSpace(out))
 	}
 	if out, err := runCmdOutput(ctx, 30*time.Second, "losetup", "-o", off, loop, targetPath); err != nil {
 		return "", fmt.Errorf("losetup -o %s %s %s: %w (%s)", off, loop, targetPath, err, strings.TrimSpace(out))
@@ -187,7 +187,7 @@ func mountPartitionForPrune(ctx context.Context, loopDev, mntDir, fsType string)
 		} else {
 			errs = append(errs, "mount.ntfs-3g: "+err.Error())
 		}
-		return fmt.Errorf("no se pudo montar NTFS (%s)", strings.Join(errs, "; "))
+		return fmt.Errorf("could not mount NTFS (%s)", strings.Join(errs, "; "))
 	}
 	return runCmdTimeout(ctx, 30*time.Second, "mount", "-o", "rw", loopDev, mntDir)
 }
@@ -236,12 +236,12 @@ func EmptyExcludedDirectory(rootMount, relSlash string) error {
 	}
 	for _, seg := range strings.Split(norm, "/") {
 		if seg == ".." || seg == "." {
-			return fmt.Errorf("ruta excluida insegura: %q", relSlash)
+			return fmt.Errorf("unsafe excluded path: %q", relSlash)
 		}
 	}
 	cleanRel := path.Clean(norm)
 	if cleanRel == "/" || cleanRel == "." {
-		return fmt.Errorf("no se permite vaciar la raíz del volumen")
+		return fmt.Errorf("wiping the volume root is not allowed")
 	}
 
 	parts := strings.Split(strings.TrimPrefix(cleanRel, "/"), "/")

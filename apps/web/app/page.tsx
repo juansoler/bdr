@@ -46,7 +46,7 @@ export default function DashboardPage() {
       setLastLoaded(new Date().toISOString());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo cargar el resumen.");
+      setError(err instanceof Error ? err.message : "Could not load the summary.");
     } finally {
       setLoading(false);
     }
@@ -69,12 +69,12 @@ export default function DashboardPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        kicker="01 / Panorama"
-        title="Resumen de protección"
-        description="Equipos protegidos, eficacia de las copias, actividad y estado del repositorio. Los datos se refrescan cada cinco segundos."
+        kicker="01 / Overview"
+        title="Protection summary"
+        description="Protected machines, backup effectiveness, activity and repository status. Data refreshes every five seconds."
         actions={
           <Button variant="secondary" onClick={load} loading={loading}>
-            Actualizar
+            Refresh
           </Button>
         }
       />
@@ -85,18 +85,18 @@ export default function DashboardPage() {
         <div className="rise" style={{ animationDelay: "0ms" }}>
           <Stat
             index="A1"
-            label="Equipos protegidos"
-            value={`${protectedCount} de ${total}`}
-            hint={`${summary?.agents_online ?? 0} en línea · ${summary?.agents_revoked ?? 0} revocados`}
+            label="Protected agents"
+            value={`${protectedCount} of ${total}`}
+            hint={`${summary?.agents_online ?? 0} online · ${summary?.agents_revoked ?? 0} revoked`}
             tone={total > 0 && protectedCount >= total ? "signal" : total > 0 ? "alert" : "neutral"}
           />
         </div>
         <div className="rise" style={{ animationDelay: "60ms" }}>
           <Stat
             index="A2"
-            label="Éxito 24 h"
+            label="24-hour success"
             value={successPct >= 0 ? `${successPct}%` : "—"}
-            hint={`${ratio?.succeeded ?? 0} correctos · ${ratio?.failed ?? 0} fallidos`}
+            hint={`${ratio?.succeeded ?? 0} succeeded · ${ratio?.failed ?? 0} failed`}
             tone={
               successPct < 0
                 ? "neutral"
@@ -111,18 +111,18 @@ export default function DashboardPage() {
         <div className="rise" style={{ animationDelay: "120ms" }}>
           <Stat
             index="A3"
-            label="Trabajos activos"
+            label="Active jobs"
             value={summary?.jobs_active ?? 0}
-            hint="en cola o en ejecución"
+            hint="in queue or running"
             tone="ice"
           />
         </div>
         <div className="rise" style={{ animationDelay: "180ms" }}>
           <Stat
             index="A4"
-            label="Puntos de recuperación"
+            label="Recovery points"
             value={summary?.restore_points ?? 0}
-            hint={`${formatBytes(summary?.logical_bytes)} lógicos en el repositorio`}
+            hint={`${formatBytes(summary?.logical_bytes)} logical bytes in repository`}
             tone="signal"
           />
         </div>
@@ -131,11 +131,11 @@ export default function DashboardPage() {
       {total === 0 && !loading ? (
         <EmptyState
           index="00 / ONBOARDING"
-          title="Todavía no hay equipos"
-          description="Genera un token de un solo uso e instala el agente en el primer equipo. Cuando envíe su primer heartbeat aparecerá aquí."
+          title="Not yet any teams"
+          description="Generate a one-time token and install the agent on the first machine. When you send your first heartbeat it will appear here."
           action={
             <Link href="/agents">
-              <Button>Instalar primer agente</Button>
+              <Button>Install first agent</Button>
             </Link>
           }
         />
@@ -146,17 +146,17 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between border-b border-ink-700 px-5 py-4">
             <div>
               <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                Actividad
+                Activity
               </p>
               <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                Últimos trabajos
+                Latest jobs
               </h2>
             </div>
             <Link
               href="/jobs"
               className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
             >
-              Ver todos →
+              View all →
             </Link>
           </div>
           <div className="p-2 sm:p-3">
@@ -169,17 +169,17 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Programación
+                  Scheduling
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Próximos backups
+                  Upcoming backups
                 </h2>
               </div>
               <Link
                 href="/plans"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                Planes →
+                Plans →
               </Link>
             </div>
             <div className="mt-4 space-y-2">
@@ -201,7 +201,7 @@ export default function DashboardPage() {
               ))}
               {upcoming.length === 0 ? (
                 <p className="border border-ink-700 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-slate-600">
-                  Sin ejecuciones programadas
+                  No scheduled runs
                 </p>
               ) : null}
             </div>
@@ -211,22 +211,22 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Incidencias
+                  Incidents
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Alertas abiertas
+                  Open alerts
                 </h2>
               </div>
               <Link
                 href="/alerts"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                Ver alertas →
+                View alerts →
               </Link>
             </div>
             {alertsTotal === 0 ? (
               <p className="mt-4 border border-signal/20 bg-signal/5 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-                Sin alertas abiertas
+                No open alerts
               </p>
             ) : (
               <div className="mt-4 space-y-2">
@@ -250,10 +250,10 @@ export default function DashboardPage() {
 
           <Card className="p-5">
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-              Repositorio
+              Repository
             </p>
             <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-              Estado del destino
+              Destination status
             </h2>
             <div className="mt-4 flex items-center justify-between gap-3 border border-ink-700 px-3 py-3">
               <span className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
@@ -264,23 +264,23 @@ export default function DashboardPage() {
               </Badge>
             </div>
             <p className="mt-3 font-mono text-[10px] text-slate-600">
-              Scheduler: {summary?.last_scheduler_tick ? timeAgo(summary.last_scheduler_tick) : "sin señal"}
+              Scheduler: {summary?.last_scheduler_tick ? timeAgo(summary.last_scheduler_tick) : "no signal"}
             </p>
           </Card>
 
           <Card className="p-5">
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-              Accesos
+              Access
             </p>
             <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-              Operaciones
+              Operations
             </h2>
             <div className="mt-4 grid gap-2">
               {[
-                { href: "/agents", label: "Instalar agente" },
-                { href: "/plans", label: "Crear plan" },
-                { href: "/restore-points", label: "Explorar copias" },
-                { href: "/jobs", label: "Revisar fallos" },
+                { href: "/agents", label: "Install agent" },
+                { href: "/plans", label: "Create plan" },
+                { href: "/restore-points", label: "Browse backups" },
+                { href: "/jobs", label: "Review failures" },
               ].map((item) => (
                 <Link
                   key={item.href}
@@ -299,8 +299,8 @@ export default function DashboardPage() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-800 pt-4 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-        <span>Última lectura: {formatDateTime(lastLoaded ?? undefined)}</span>
-        <span>Refresco automático · 5 s</span>
+        <span>Last read: {formatDateTime(lastLoaded ?? undefined)}</span>
+        <span>Automatic refresh · 5 s</span>
       </div>
 
       {detailJob ? (

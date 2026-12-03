@@ -60,7 +60,7 @@ func sqlOpen(ctx context.Context, server, instance string) (*connector.DB, error
 func sqlTargetTransferer(ctx context.Context, creds *contracts.RepositoryCredentials, retainDays int) (storage.Transferer, error) {
 	if creds == nil {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "el job SQL requiere un destino de almacenamiento (storage_target_id)"}
+			Message: "the SQL job requires a storage target (storage_target_id)"}
 	}
 	tr, err := storage.NewTransfererFor(ctx, creds, retainDays)
 	if err != nil {
@@ -155,7 +155,7 @@ func (m *SQLMotor) Backup(ctx context.Context, creds *contracts.RepositoryCreden
 	defer db.Close()
 
 	stagingDir := resolveSQLStaging(ctx, db)
-	progress(10, "preparando staging y destino (staging: "+stagingDir+")", 0)
+	progress(10, "preparing staging and target (staging: "+stagingDir+")", 0)
 	sm, err := backup.NewStagingManager(stagingDir)
 	if err != nil {
 		return nil, &CodeError{Code: "E_INTERNAL", Message: err.Error()}
@@ -198,7 +198,7 @@ func (m *SQLMotor) Backup(ctx context.Context, creds *contracts.RepositoryCreden
 	if lerr != nil {
 		// El fichero ya está en el repositorio; LSNs ausentes se reportan
 		// vacíos y el administrador puede re-capturarlos con el CLI.
-		progress(95, "aviso: no se pudieron capturar LSNs ("+lerr.Error()+")", res.SizeBytes)
+		progress(95, "warning: could not capture LSNs ("+lerr.Error()+")", res.SizeBytes)
 		lsns = connector.LSNSet{}
 	}
 
@@ -232,7 +232,7 @@ func (m *SQLMotor) Restore(ctx context.Context, creds *contracts.RepositoryCrede
 	payload contracts.SQLRestoreJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if len(payload.Files) == 0 {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el restore SQL requiere al menos un fichero (files)"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the SQL restore requires at least one file (files)"}
 	}
 
 	progress(5, "conectando a SQL Server ("+payload.Server+")", 0)
@@ -269,7 +269,7 @@ func (m *SQLMotor) Restore(ctx context.Context, creds *contracts.RepositoryCrede
 	if payload.StopAt != "" {
 		t, perr := time.Parse(time.RFC3339, payload.StopAt)
 		if perr != nil {
-			return nil, &CodeError{Code: "E_VALIDATION", Message: "stop_at inválido (RFC3339): " + perr.Error()}
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "invalid stop_at (RFC3339): " + perr.Error()}
 		}
 		stopT = &t
 	}
@@ -288,7 +288,7 @@ func (m *SQLMotor) Restore(ctx context.Context, creds *contracts.RepositoryCrede
 		return nil, &CodeError{Code: "E_JOB_FAILED", Message: err.Error()}
 	}
 
-	progress(100, "restauración completada", 0)
+	progress(100, "restore completed", 0)
 	out, err := json.Marshal(contracts.SQLRestoreJobResult{
 		Database:    res.Database,
 		Files:       payload.Files,
@@ -307,7 +307,7 @@ func (m *SQLMotor) Verify(ctx context.Context, creds *contracts.RepositoryCreden
 	payload contracts.SQLVerifyJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if payload.RepoURI == "" {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el verify SQL requiere repo_uri"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the SQL verify requires repo_uri"}
 	}
 
 	progress(5, "conectando a SQL Server ("+payload.Server+")", 0)
@@ -337,7 +337,7 @@ func (m *SQLMotor) Verify(ctx context.Context, creds *contracts.RepositoryCreden
 		return nil, &CodeError{Code: "E_VERIFY_FAILED", Message: err.Error()}
 	}
 
-	progress(100, "verificación OK", 0)
+	progress(100, "verification OK", 0)
 	out, err := json.Marshal(contracts.SQLVerifyJobResult{
 		RepoURI:     payload.RepoURI,
 		OK:          true,
@@ -399,7 +399,7 @@ func (m *SQLMotor) CertBackup(ctx context.Context, creds *contracts.RepositoryCr
 
 	if payload.CertName == "" || payload.CertPassword == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "la custodia requiere cert_name y cert_password"}
+			Message: "custody requires cert_name and cert_password"}
 	}
 
 	progress(10, "conectando a SQL Server ("+payload.Server+")", 0)
@@ -435,7 +435,7 @@ func (m *SQLMotor) CertBackup(ctx context.Context, creds *contracts.RepositoryCr
 		return nil, &CodeError{Code: "E_JOB_FAILED", Message: "BACKUP CERTIFICATE: " + err.Error()}
 	}
 
-	progress(70, "transfiriendo custodia al destino", 0)
+	progress(70, "transferring custody to the target", 0)
 	start := time.Now()
 	// La custodia comparte la jerarquía de los medios: máquina/instancia/fecha.
 	relDir := sqlRelDir(payload.Instance, time.Now())
@@ -485,7 +485,7 @@ func (m *SQLMotor) CheckDB(ctx context.Context, payload contracts.SQLCheckDBJobP
 	progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error) {
 
 	if payload.Database == "" {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el checkdb requiere database"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "checkdb requires a database"}
 	}
 
 	progress(20, "conectando a SQL Server ("+payload.Server+")", 0)

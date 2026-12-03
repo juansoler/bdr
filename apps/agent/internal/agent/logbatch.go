@@ -75,7 +75,7 @@ func (b *logBatcher) loop() {
 		err := b.client.JobLog(ctx, b.jobID, contracts.JobLogRequest{Lines: buf})
 		cancel()
 		if err != nil && b.log != nil {
-			b.log.Debug("no se pudo enviar el log del job", "job_id", b.jobID, "error", err.Error())
+			b.log.Debug("could not send the job log", "job_id", b.jobID, "error", err.Error())
 		}
 		buf = buf[:0]
 	}

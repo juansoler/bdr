@@ -29,8 +29,8 @@ export function JobTable({
     return (
       <EmptyState
         index="00 / JOBS"
-        title="Sin trabajos todavía"
-        description="Cuando lances un backup, el job aparecerá aquí con su progreso y resultado."
+        title="No jobs yet"
+        description="When you start a backup, the job will appear here with its progress and result."
       />
     );
   }
@@ -44,15 +44,15 @@ export function JobTable({
         <thead>
           <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
             <th className="px-3 py-3 font-normal">Job</th>
-            <th className="px-3 py-3 font-normal">Equipo</th>
-            {!compact ? <th className="px-3 py-3 font-normal">Tipo</th> : null}
-            {!compact ? <th className="px-3 py-3 font-normal">Disparo</th> : null}
-            <th className="px-3 py-3 font-normal">Estado</th>
-            <th className="px-3 py-3 font-normal">Progreso</th>
-            <th className="px-3 py-3 font-normal">Mensaje</th>
-            <th className="px-3 py-3 font-normal">Actualizado</th>
+            <th className="px-3 py-3 font-normal">Agent</th>
+            {!compact ? <th className="px-3 py-3 font-normal">Type</th> : null}
+            {!compact ? <th className="px-3 py-3 font-normal">Trigger</th> : null}
+            <th className="px-3 py-3 font-normal">Status</th>
+            <th className="px-3 py-3 font-normal">Progress</th>
+            <th className="px-3 py-3 font-normal">Message</th>
+            <th className="px-3 py-3 font-normal">Updated</th>
             {hasActions ? (
-              <th className="px-3 py-3 text-right font-normal">Acciones</th>
+              <th className="px-3 py-3 text-right font-normal">Actions</th>
             ) : null}
           </tr>
         </thead>
@@ -67,7 +67,7 @@ export function JobTable({
                 : job.result?.snapshots && job.result.snapshots.length > 0
                   ? job.result.snapshots.map((s) => s.path).join(", ")
                   : job.result?.restored && job.result.restored.length > 0
-                    ? `${job.result.restored.length} elemento(s) restaurados`
+                    ? `${job.result.restored.length} element(s) restored`
                     : "—";
             return (
               <tr
@@ -124,7 +124,7 @@ export function JobTable({
                     <div className="flex justify-end gap-1.5">
                       {onView ? (
                         <Button variant="ghost" size="sm" onClick={() => onView(job)}>
-                          Detalle
+                          Details
                         </Button>
                       ) : null}
                       {onCancel && active && !cancelRequested ? (
@@ -134,12 +134,12 @@ export function JobTable({
                           loading={busyId === job.id}
                           onClick={() => onCancel(job)}
                         >
-                          Cancelar
+                          Cancel
                         </Button>
                       ) : null}
                       {onCancel && active && cancelRequested ? (
                         <Button variant="quiet" size="sm" disabled>
-                          Cancelando…
+                          Canceling…
                         </Button>
                       ) : null}
                       {onRetry && RETRYABLE_STATES.has(job.state) ? (
@@ -149,7 +149,7 @@ export function JobTable({
                           loading={busyId === job.id}
                           onClick={() => onRetry(job)}
                         >
-                          Reintentar
+                          Retry
                         </Button>
                       ) : null}
                     </div>

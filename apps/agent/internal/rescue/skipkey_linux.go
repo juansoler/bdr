@@ -42,7 +42,7 @@ func startSkipKeyWatcher(in io.Reader) (*skipKeyWatcher, func()) {
 	w := &skipKeyWatcher{done: make(chan struct{})}
 	f, ok := in.(*os.File)
 	if !ok {
-		skipKeyDebugf("entrada no es *os.File (%T)", in)
+		skipKeyDebugf("input is not *os.File (%T)", in)
 		return w, func() {}
 	}
 	fd := int(f.Fd())

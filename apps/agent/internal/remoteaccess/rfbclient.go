@@ -39,7 +39,7 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 	ver := make([]byte, 12)
 	if _, err := io.ReadFull(conn, ver); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("RFB: sin saludo: %w", err)
+		return nil, fmt.Errorf("RFB: no greeting: %w", err)
 	}
 	if _, err := conn.Write([]byte("RFB 003.008\n")); err != nil {
 		_ = conn.Close()
@@ -59,7 +59,7 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 		msg := make([]byte, binary.BigEndian.Uint32(l[:]))
 		_, _ = io.ReadFull(conn, msg)
 		_ = conn.Close()
-		return nil, fmt.Errorf("RFB: servidor rechazó la conexión: %s", msg)
+		return nil, fmt.Errorf("RFB: server rejected the connection: %s", msg)
 	}
 	secs := make([]byte, nSec[0])
 	if _, err := io.ReadFull(conn, secs); err != nil {
@@ -78,13 +78,13 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 			if s == 2 { // VNC auth (sin contraseña no funciona; error claro)
 				_ = conn.Close()
 				return nil, errors.New(
-					"el servidor VNC pide contraseña y el agente no tiene credenciales: " +
-						"en macOS desactiva «los visores VNC pueden controlar con contraseña» o " +
-						"conecta por un usuario local; en Linux usa x11vnc -nopw")
+					"the VNC server asks for a password and the agent has no credentials: " +
+						"on macOS disable \"VNC viewers may control with a password\" or " +
+						"connect as a local user; on Linux use x11vnc -nopw")
 			}
 		}
 		_ = conn.Close()
-		return nil, fmt.Errorf("RFB: solo security types no soportados (%v)", secs)
+		return nil, fmt.Errorf("RFB: only unsupported security types (%v)", secs)
 	}
 	if _, err := conn.Write([]byte{chosen}); err != nil {
 		_ = conn.Close()
@@ -93,7 +93,7 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 	if chosen == 2 {
 		// VNC auth: [16 challenge] → responder 16 bytes DES con la contraseña.
 		_ = conn.Close()
-		return nil, errors.New("VNC auth con contraseña no soportado en el bridge (usa None en loopback)")
+		return nil, errors.New("password VNC auth not supported in the bridge (use None on loopback)")
 	}
 	// SecurityResult (solo si >= RFB 3.8 y type != None).
 	var res [4]byte
@@ -103,7 +103,7 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 	}
 	if binary.BigEndian.Uint32(res[:]) != 0 {
 		_ = conn.Close()
-		return nil, errors.New("RFB: fallo de autenticación")
+		return nil, errors.New("RFB: authentication failure")
 	}
 
 	// 3. ClientInit (shared=true).
@@ -130,7 +130,7 @@ func dialRFB(addr string, timeout time.Duration) (*rfbClient, error) {
 	c.serverName = string(name)
 	if c.w <= 0 || c.h <= 0 || c.w > 16384 || c.h > 16384 {
 		_ = conn.Close()
-		return nil, fmt.Errorf("RFB: tamaño de framebuffer inválido %dx%d", c.w, c.h)
+		return nil, fmt.Errorf("RFB: invalid framebuffer size %dx%d", c.w, c.h)
 	}
 	c.fb = make([]byte, c.w*c.h*4)
 

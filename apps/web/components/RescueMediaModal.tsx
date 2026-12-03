@@ -48,7 +48,7 @@ export function RescueMediaPanel({
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "No se pudo consultar la ISO de rescate.");
+          setError(err instanceof Error ? err.message : "Could not query the rescue ISO.");
         }
       });
     return () => {
@@ -80,19 +80,19 @@ export function RescueMediaPanel({
             {info ? (
               <Badge tone={info.source === "local" ? "signal" : "neutral"}>
                 {info.source === "local"
-                  ? "Servida en LAN (--downloads-dir)"
+                  ? "Served on LAN (--downloads-dir)"
                   : `GitHub Release v${info.version}`}
               </Badge>
             ) : null}
           </div>
           <p className="text-xs text-slate-400">
-            Entorno vivo ligero (~230 MB) que inicia automáticamente el asistente{" "}
-            <code className="text-signal">bdr-agent rescue</code> en pantalla. Sirve para cualquier
-            equipo Windows o Linux, con código del panel o en modo autónomo Break-Glass (sin servidor).
+            Lightweight live environment (~230 MB) that automatically starts the{" "}
+            <code className="text-signal">bdr-agent rescue</code> assistant on screen. Works for any
+            Windows or Linux machine, with a panel code or in autonomous Break-Glass mode (no server).
           </p>
           {info?.size_bytes ? (
             <p className="font-mono text-[10px] text-slate-500">
-              Tamaño: {formatBytes(info.size_bytes)}
+              Size: {formatBytes(info.size_bytes)}
             </p>
           ) : null}
           {info?.sha256 ? (
@@ -103,7 +103,7 @@ export function RescueMediaPanel({
                 onClick={handleCopySHA}
                 className="border border-ink-600 px-1.5 py-0.5 text-[9px] uppercase tracking-widest2 text-slate-300 hover:border-signal hover:text-signal"
               >
-                {copied ? "Copiado" : "Copiar hash"}
+                {copied ? "Copied" : "Copy hash"}
               </button>
             </div>
           ) : null}
@@ -113,7 +113,7 @@ export function RescueMediaPanel({
           href={downloadHref}
           className="inline-flex shrink-0 items-center gap-2 border border-signal bg-signal/15 px-4 py-2.5 font-mono text-xs uppercase tracking-widest2 text-signal transition hover:bg-signal hover:text-ink-950"
         >
-          ↓ Descargar ISO de rescate
+          ↓ Download rescue ISO
         </a>
       </div>
 
@@ -121,24 +121,24 @@ export function RescueMediaPanel({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="border border-ink-700 p-3.5 text-xs leading-relaxed text-slate-400">
             <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest2 text-slate-200">
-              1. Equipo físico (Pendrive USB)
+              1. Physical machine (USB drive)
             </p>
-            Graba la ISO en un USB de 1 GB o superior con{" "}
+            Write the ISO to a USB drive of 1 GB or more with{" "}
             <strong className="text-slate-200">Balena Etcher</strong>,{" "}
             <strong className="text-slate-200">Ventoy</strong>,{" "}
-            <strong className="text-slate-200">Rufus</strong> (modo DD) o en Linux/macOS con:
+            <strong className="text-slate-200">Rufus</strong> (DD mode) or on Linux/macOS with:
             <pre className="mt-2 overflow-x-auto border border-ink-800 bg-ink-950 p-2 font-mono text-[10px] text-slate-300">
               sudo dd if=bdr-rescue-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
             </pre>
           </div>
           <div className="border border-ink-700 p-3.5 text-xs leading-relaxed text-slate-400">
             <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest2 text-slate-200">
-              2. Servidor remoto o VM ( Consola Virtual )
+              2. Remote server or VM (Virtual Console)
             </p>
-            Monta <code className="text-slate-200">bdr-rescue-amd64.iso</code> directamente como
-            CD/DVD virtual en <strong className="text-slate-200">iDRAC, iLO, IPMI, Proxmox VE, VMware o Hyper-V</strong>{" "}
-            y arranca la máquina desde ese medio. Para redes aisladas sin Internet, copia la ISO en{" "}
-            <code className="text-slate-200">/opt/bdr/agents/bdr-rescue-amd64.iso</code> en el servidor BDR.
+            Mount <code className="text-slate-200">bdr-rescue-amd64.iso</code> directly as
+            virtual CD/DVD in <strong className="text-slate-200">iDRAC, iLO, IPMI, Proxmox VE, VMware o Hyper-V</strong>{" "}
+            and boot the machine from that media. For isolated networks without Internet, copy the ISO to{" "}
+            <code className="text-slate-200">/opt/bdr/agents/bdr-rescue-amd64.iso</code> on the BDR server.
           </div>
         </div>
       ) : null}
@@ -155,8 +155,8 @@ export function RescueMediaModal({
 }) {
   return (
     <Modal
-      kicker="Recuperación Bare-Metal · RF-18"
-      title="Medio de arranque BDR Rescue (ISO)"
+      kicker="Bare-metal recovery · RF-18"
+      title="BDR Rescue boot media (ISO)"
       onClose={onClose}
       wide
     >
@@ -164,7 +164,7 @@ export function RescueMediaModal({
         <RescueMediaPanel token={token} />
         <div className="flex items-center justify-end border-t border-ink-700 pt-4">
           <Button variant="secondary" onClick={onClose}>
-            Cerrar
+            Close
           </Button>
         </div>
       </div>

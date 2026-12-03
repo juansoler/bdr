@@ -69,7 +69,7 @@ func StartShell(shell string, cols, rows uint16) (*PTYSession, error) {
 	}
 	cmdline, ok := shellCommandLine(shell)
 	if !ok {
-		return nil, fmt.Errorf("shell %q no disponible en Windows (usa default, powershell o cmd)", shell)
+		return nil, fmt.Errorf("shell %q not available on Windows (use default, powershell or cmd)", shell)
 	}
 	cmd16, err := windows.UTF16PtrFromString(cmdline)
 	if err != nil {
@@ -100,7 +100,7 @@ func StartShell(shell string, cols, rows uint16) (*PTYSession, error) {
 	if r1 != 0 || hpc == 0 {
 		_ = windows.CloseHandle(ptyInWrite)
 		_ = windows.CloseHandle(ptyOutRead)
-		return nil, fmt.Errorf("ConPTY: CreatePseudoConsole falló: %v", errPC)
+		return nil, fmt.Errorf("ConPTY: CreatePseudoConsole failed: %v", errPC)
 	}
 
 	// 3. Lista de atributos con el pseudoconsole (obligatorio para que el

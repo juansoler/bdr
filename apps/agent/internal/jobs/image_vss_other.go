@@ -24,7 +24,7 @@ func openDiskCaptureSource(_ context.Context, _ string, disk *pkgimg.Disk, exclu
 	if err != nil {
 		return diskCaptureHandle{}, &CodeError{
 			Code:    "E_IMAGE_OPEN",
-			Message: fmt.Sprintf("disco %d (%s): %v", disk.Index, disk.DevicePath, err),
+			Message: fmt.Sprintf("disk %d (%s): %v", disk.Index, disk.DevicePath, err),
 		}
 	}
 	if len(excludes) > 0 {
@@ -49,7 +49,7 @@ func openDiskCaptureSource(_ context.Context, _ string, disk *pkgimg.Disk, exclu
 			}
 			if bestIdx >= 0 {
 				disk.Partitions[bestIdx].ExcludedPaths = appendUniqueString(disk.Partitions[bestIdx].ExcludedPaths, bestRel)
-				logDebugOrInfo(log, "exclusión registrada para poda en restauración", "exclude", ex, "partition", disk.Partitions[bestIdx].Index, "rel", bestRel)
+				logDebugOrInfo(log, "exclusion registered for pruning on restore", "exclude", ex, "partition", disk.Partitions[bestIdx].Index, "rel", bestRel)
 			}
 		}
 	}

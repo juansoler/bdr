@@ -10,6 +10,6 @@ import (
 )
 
 func cmdScreenHelper() {
-	fmt.Fprintln(os.Stderr, "screenhelper solo está disponible en Windows")
+	fmt.Fprintln(os.Stderr, "screenhelper is only available on Windows")
 	os.Exit(2)
 }

@@ -12,5 +12,5 @@ import (
 // con DeviceIoControl solo compila en GOOS=windows. El dispatcher de
 // enumerateDisks solo la llama en Windows.
 func enumerateDisksWindows() ([]pkgimg.Disk, error) {
-	return nil, fmt.Errorf("enumeración de discos Windows no disponible en este sistema")
+	return nil, fmt.Errorf("Windows disk enumeration not available on this system")
 }

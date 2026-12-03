@@ -56,7 +56,7 @@ func main() {
 	case "help", "-h", "--help":
 		usage()
 	default:
-		fmt.Fprintf(os.Stderr, "comando desconocido: %s\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
 		usage()
 		os.Exit(2)
 	}
@@ -65,16 +65,16 @@ func main() {
 func usage() {
 	fmt.Fprintf(os.Stderr, `bdr-agent %s
 
-Uso:
+Usage:
   bdr-agent register --server URL --token TOKEN [--data-dir DIR] [--server-fingerprint sha256:HEX]
-  bdr-agent enroll   (alias de register)
+  bdr-agent enroll   (alias of register)
   bdr-agent run [--data-dir DIR] [--interval 30s] [--inventory-interval 6h]
                 [--job-interval 15s] [--kopia-binary PATH] [--kopia-config FILE] [--once]
   bdr-agent renew-cert [--data-dir DIR]
   bdr-agent status [--data-dir DIR]
   bdr-agent rescue [--server URL --code BDR-XXXX-XXXX-XXXX] [--disk-map 0=/dev/nvme0n1]
                    [--insecure-tls] [--yes] [--no-verify] [--netbird-key SETUP_KEY]
-                   [--ntp-server SERVIDOR_NTP]
+                   [--ntp-server NTP_SERVER]
   bdr-agent image-fetch --endpoint E --bucket B --access-key A --secret-key S
                        [--prefix P] [--no-tls] --manifest KEY --dir DIR
   bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--disk N] [--yes] [--no-verify]
@@ -88,15 +88,15 @@ func defaultDataDir() string {
 
 func cmdEnroll(args []string) {
 	fs := flag.NewFlagSet("register", flag.ExitOnError)
-	server := fs.String("server", "", "URL del plano de control (http:// o https://)")
-	token := fs.String("token", "", "token de enrolamiento de un solo uso")
-	dataDir := fs.String("data-dir", defaultDataDir(), "directorio de datos del agente")
-	fingerprint := fs.String("server-fingerprint", "", "huella SHA-256 de la CA del servidor (sha256:<hex>)")
-	hostnameFlag := fs.String("hostname", "", "nombre de host a reportar (por defecto el del sistema)")
+	server := fs.String("server", "", "control plane URL (http:// or https://)")
+	token := fs.String("token", "", "one-time enrollment token")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent data directory")
+	fingerprint := fs.String("server-fingerprint", "", "SHA-256 fingerprint of the server CA (sha256:<hex>)")
+	hostnameFlag := fs.String("hostname", "", "hostname to report (defaults to the system one)")
 	_ = fs.Parse(args)
 
 	if *server == "" || *token == "" {
-		fmt.Fprintln(os.Stderr, "faltan --server o --token")
+		fmt.Fprintln(os.Stderr, "missing --server or --token")
 		fs.Usage()
 		os.Exit(2)
 	}
@@ -107,7 +107,7 @@ func cmdEnroll(args []string) {
 
 	inv, err := inventory.Collect(ctx)
 	if err != nil {
-		log.Error("no se pudo recoger el inventario", "error", err.Error())
+		log.Error("could not collect inventory", "error", err.Error())
 		os.Exit(1)
 	}
 	hostname := inv.Hostname
@@ -119,14 +119,14 @@ func cmdEnroll(args []string) {
 	// opcional y el servidor lo ignora si no tiene listener de agentes.
 	kp, err := identity.GenerateCSR(hostname)
 	if err != nil {
-		log.Error("no se pudo generar la identidad del agente", "error", err.Error())
+		log.Error("could not generate the agent identity", "error", err.Error())
 		os.Exit(1)
 	}
 
 	if strings.HasPrefix(strings.ToLower(*server), "http://") {
-		log.Warn("el enrolamiento usa HTTP sin TLS; use HTTPS con --server-fingerprint en producción")
+		log.Warn("enrollment uses plain HTTP without TLS; use HTTPS with --server-fingerprint in production")
 		if *fingerprint != "" {
-			log.Warn("--server-fingerprint se ignora porque la URL no es HTTPS")
+			log.Warn("--server-fingerprint is ignored because the URL is not HTTPS")
 		}
 	}
 
@@ -135,7 +135,7 @@ func cmdEnroll(args []string) {
 		ServerFingerprint: *fingerprint,
 	})
 	if err != nil {
-		log.Error("URL inválida", "error", err.Error())
+		log.Error("invalid URL", "error", err.Error())
 		os.Exit(1)
 	}
 	resp, err := c.Enroll(ctx, contracts.EnrollRequest{
@@ -148,7 +148,7 @@ func cmdEnroll(args []string) {
 		CSRPEM:       string(kp.CSRPEM),
 	})
 	if err != nil {
-		log.Error("enrolamiento fallido", "error", err.Error())
+		log.Error("enrollment failed", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -171,18 +171,18 @@ func cmdEnroll(args []string) {
 	mtls := resp.CertificatePEM != ""
 	if mtls {
 		if resp.CAPEM == "" {
-			log.Warn("el servidor emitió certificado pero no envió la CA; se usarán las raíces del sistema")
+			log.Warn("the server issued a certificate but did not send the CA; system roots will be used")
 		}
 		if err := identity.Save(*dataDir, kp.KeyPEM, []byte(resp.CertificatePEM), []byte(resp.CAPEM)); err != nil {
-			log.Error("no se pudo guardar la identidad mTLS", "error", err.Error())
+			log.Error("could not save the mTLS identity", "error", err.Error())
 			os.Exit(1)
 		}
 	} else {
-		log.Warn("el servidor no emitió certificado de cliente; se usará API key sin mTLS")
+		log.Warn("the server did not issue a client certificate; API key without mTLS will be used")
 	}
 
 	if err := config.Save(*dataDir, cfg); err != nil {
-		log.Error("no se pudo guardar la configuración", "error", err.Error())
+		log.Error("could not save the configuration", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -191,12 +191,12 @@ func cmdEnroll(args []string) {
 	if authed, err := newClientFromConfig(cfg, *dataDir, log); err == nil {
 		putCtx, putCancel := context.WithTimeout(ctx, 60*time.Second)
 		if err := authed.PutInventory(putCtx, inv); err != nil {
-			log.Warn("el agente se enroló pero el inventario no se envió", "error", err.Error())
+			log.Warn("the agent enrolled but the inventory was not sent", "error", err.Error())
 		}
 		putCancel()
 	}
 
-	log.Info("agente enrolado", "agent_id", resp.AgentID, "hostname", hostname, "mtls", mtls)
+	log.Info("agent enrolled", "agent_id", resp.AgentID, "hostname", hostname, "mtls", mtls)
 	printJSON(map[string]any{
 		"agent_id":    resp.AgentID,
 		"hostname":    hostname,
@@ -209,14 +209,14 @@ func cmdEnroll(args []string) {
 
 func cmdRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	dataDir := fs.String("data-dir", defaultDataDir(), "directorio de datos del agente")
-	interval := fs.Duration("interval", 0, "intervalo de heartbeat (por defecto el del servidor)")
-	inventoryInterval := fs.Duration("inventory-interval", 6*time.Hour, "intervalo de inventario")
-	jobInterval := fs.Duration("job-interval", 15*time.Second, "intervalo de sondeo de jobs")
-	kopiaBinary := fs.String("kopia-binary", "kopia", "binario de Kopia")
-	kopiaConfig := fs.String("kopia-config", "", "archivo de configuración de Kopia (modo heredado)")
-	logLevel := fs.String("log-level", "info", "nivel de log: debug, info, warn, error")
-	once := fs.Bool("once", false, "ejecuta un ciclo (heartbeat, inventario y job si existe) y termina")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent data directory")
+	interval := fs.Duration("interval", 0, "heartbeat interval (defaults to the server one)")
+	inventoryInterval := fs.Duration("inventory-interval", 6*time.Hour, "inventory interval")
+	jobInterval := fs.Duration("job-interval", 15*time.Second, "job polling interval")
+	kopiaBinary := fs.String("kopia-binary", "kopia", "Kopia binary")
+	kopiaConfig := fs.String("kopia-config", "", "Kopia configuration file (legacy mode)")
+	logLevel := fs.String("log-level", "info", "log level: debug, info, warn, error")
+	once := fs.Bool("once", false, "run one cycle (heartbeat, inventory and job if any) then exit")
 	_ = fs.Parse(args)
 
 	log := logging.New(*logLevel)
@@ -227,12 +227,12 @@ func cmdRun(args []string) {
 	}
 	cfg, err := config.Load(*dataDir)
 	if err != nil {
-		log.Error("configuración no disponible", "error", err.Error())
+		log.Error("configuration unavailable", "error", err.Error())
 		os.Exit(1)
 	}
 	c, err := newClientFromConfig(cfg, *dataDir, log)
 	if err != nil {
-		log.Error("no se pudo crear el cliente del plano de control", "error", err.Error())
+		log.Error("could not create the control plane client", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -278,9 +278,9 @@ func cmdRun(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	log.Info("agente en marcha", "agent_id", cfg.AgentID, "endpoint", cfg.Endpoint(), "mtls", isMTLSAvailable(*dataDir), "servicio", isWindowsService())
+	log.Info("agent running", "agent_id", cfg.AgentID, "endpoint", cfg.Endpoint(), "mtls", isMTLSAvailable(*dataDir), "servicio", isWindowsService())
 	if err := runAgentProcess(ctx, ag, *once); err != nil {
-		log.Error("el agente terminó con error", "error", err.Error())
+		log.Error("the agent exited with an error", "error", err.Error())
 		os.Exit(1)
 	}
 }
@@ -290,20 +290,20 @@ func cmdRun(args []string) {
 // restaurar el snapshot de staging con `kopia restore`.
 func cmdImageWrite(args []string) {
 	fs := flag.NewFlagSet("image-write", flag.ExitOnError)
-	segmentsDir := fs.String("segments-dir", "", "directorio con manifest.json y los segmentos (staging restaurado)")
-	target := fs.String("target", "", "disco destino (p. ej. /dev/sda o \\\\.\\PhysicalDrive1)")
-	diskIdx := fs.Int("disk", -1, "índice del disco a escribir cuando el manifiesto tiene varios discos (ej. 0)")
-	yes := fs.Bool("yes", false, "confirma la escritura destructiva")
-	verify := fs.Bool("no-verify", false, "omite la verificación SHA-256 (no recomendado)")
+	segmentsDir := fs.String("segments-dir", "", "directory with manifest.json and the segments (restored staging)")
+	target := fs.String("target", "", "target disk (e.g. /dev/sda or \\\\.\\PhysicalDrive1)")
+	diskIdx := fs.Int("disk", -1, "index of the disk to write when the manifest has several disks (e.g. 0)")
+	yes := fs.Bool("yes", false, "confirm the destructive write")
+	verify := fs.Bool("no-verify", false, "skip SHA-256 verification (not recommended)")
 	_ = fs.Parse(args)
 
 	if *segmentsDir == "" || *target == "" {
-		fmt.Fprintln(os.Stderr, "faltan --segments-dir o --target")
+		fmt.Fprintln(os.Stderr, "missing --segments-dir or --target")
 		fs.Usage()
 		os.Exit(2)
 	}
 	if !*yes {
-		fmt.Fprintf(os.Stderr, "PELIGRO: se escribirá %s sobre %s (DESTROY todo su contenido).\nRepite el comando con --yes para confirmar.\n", *segmentsDir, *target)
+		fmt.Fprintf(os.Stderr, "DANGER: %s will be written over %s (DESTROYS all its contents).\nRe-run the command with --yes to confirm.\n", *segmentsDir, *target)
 		os.Exit(2)
 	}
 	var diskFilter *int
@@ -313,25 +313,25 @@ func cmdImageWrite(args []string) {
 	}
 	log := logging.New("info")
 	start := time.Now()
-	log.Info("escribiendo imagen", "target", *target, "segments", *segmentsDir)
+	log.Info("writing image", "target", *target, "segments", *segmentsDir)
 	manifest, err := image.WriteImage(image.WriteOptions{
 		SegmentsDir: *segmentsDir,
 		Target:      *target,
 		DiskIndex:   diskFilter,
 		Verify:      !*verify,
 		Progress: func(done, total int, bytesDone int64) {
-			log.Info("progreso", "segmento", fmt.Sprintf("%d/%d", done, total), "bytes", bytesDone)
+			log.Info("progress", "segmento", fmt.Sprintf("%d/%d", done, total), "bytes", bytesDone)
 		},
 		Warn: func(msg string) {
 			log.Warn(msg)
 		},
 	})
 	if err != nil {
-		log.Error("escritura de imagen fallida", "error", err.Error())
+		log.Error("image write failed", "error", err.Error())
 		os.Exit(1)
 	}
-	log.Info("imagen escrita", "disks", len(manifest.Disks), "duracion_ms", time.Since(start).Milliseconds())
-	fmt.Println("despliegue completado: reinicia el equipo y comprueba que arranca")
+	log.Info("image written", "disks", len(manifest.Disks), "duracion_ms", time.Since(start).Milliseconds())
+	fmt.Println("deployment complete: reboot the machine and verify it boots")
 }
 
 // cmdRescue inicia el asistente interactivo (o automatizado) de recuperación
@@ -339,14 +339,14 @@ func cmdImageWrite(args []string) {
 // solicita salir al shell de diagnóstico en la ISO.
 func cmdRescue(args []string) {
 	fs := flag.NewFlagSet("rescue", flag.ExitOnError)
-	server := fs.String("server", "", "URL del servidor BDR (ej. https://bdr.empresa.local)")
-	code := fs.String("code", "", "código de rescate de un solo uso (BDR-XXXX-XXXX-XXXX)")
-	diskMap := fs.String("disk-map", "", "mapeo de discos (ej. 0=/dev/nvme0n1,1=/dev/sda)")
-	insecureTLS := fs.Bool("insecure-tls", false, "omitir verificación de CA TLS en redes aisladas")
-	yes := fs.Bool("yes", false, "confirmar restauración destructiva sin preguntar (requiere --disk-map)")
-	noVerify := fs.Bool("no-verify", false, "omitir relectura física SHA-256 tras escribir")
-	netbirdKey := fs.String("netbird-key", "", "setup key de NetBird: une el entorno live a la malla antes de canjear (ISO de rescate)")
-	ntpServer := fs.String("ntp-server", "", "servidor NTP para ajustar el reloj antes de operar (ISO de rescate en red aislada)")
+	server := fs.String("server", "", "BDR server URL (e.g. https://bdr.company.local)")
+	code := fs.String("code", "", "one-time rescue code (BDR-XXXX-XXXX-XXXX)")
+	diskMap := fs.String("disk-map", "", "disk mapping (e.g. 0=/dev/nvme0n1,1=/dev/sda)")
+	insecureTLS := fs.Bool("insecure-tls", false, "skip TLS CA verification on isolated networks")
+	yes := fs.Bool("yes", false, "confirm destructive restore without prompting (requires --disk-map)")
+	noVerify := fs.Bool("no-verify", false, "skip physical SHA-256 re-read after writing")
+	netbirdKey := fs.String("netbird-key", "", "NetBird setup key: joins the live environment to the mesh before redeeming (rescue ISO)")
+	ntpServer := fs.String("ntp-server", "", "NTP server to adjust the clock before operating (rescue ISO on an isolated network)")
 	_ = fs.Parse(args)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -376,7 +376,7 @@ func cmdRescue(args []string) {
 // verificar el ciclo de renovación sin esperar al umbral del heartbeat.
 func cmdRenewCert(args []string) {
 	fs := flag.NewFlagSet("renew-cert", flag.ExitOnError)
-	dataDir := fs.String("data-dir", defaultDataDir(), "directorio de datos del agente")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent data directory")
 	_ = fs.Parse(args)
 
 	cfg, err := config.Load(*dataDir)
@@ -392,12 +392,12 @@ func cmdRenewCert(args []string) {
 	}
 	keyPEM, _, _, err := identity.Load(*dataDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "no hay identidad mTLS local: %v\n", err)
+		fmt.Fprintf(os.Stderr, "no local mTLS identity: %v\n", err)
 		os.Exit(1)
 	}
 	csrPEM, err := identity.NewCSR(keyPEM, cfg.Hostname)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "no se pudo crear la CSR: %v\n", err)
+		fmt.Fprintf(os.Stderr, "could not create the CSR: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -408,12 +408,12 @@ func cmdRenewCert(args []string) {
 		os.Exit(1)
 	}
 	if err := identity.Save(*dataDir, keyPEM, []byte(resp.CertificatePEM), []byte(resp.CAPEM)); err != nil {
-		fmt.Fprintf(os.Stderr, "no se pudo guardar el certificado renovado: %v\n", err)
+		fmt.Fprintf(os.Stderr, "could not save the renewed certificate: %v\n", err)
 		os.Exit(1)
 	}
 	cfg.CertExpiresAt = &resp.CertificateExpiry
 	if err := config.Save(*dataDir, cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "no se pudo actualizar la configuración: %v\n", err)
+		fmt.Fprintf(os.Stderr, "could not update the configuration: %v\n", err)
 		os.Exit(1)
 	}
 	printJSON(map[string]any{"certificate_expires_at": resp.CertificateExpiry})
@@ -421,7 +421,7 @@ func cmdRenewCert(args []string) {
 
 func cmdStatus(args []string) {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
-	dataDir := fs.String("data-dir", defaultDataDir(), "directorio de datos del agente")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent data directory")
 	_ = fs.Parse(args)
 
 	cfg, err := config.Load(*dataDir)
@@ -461,7 +461,7 @@ func newClientFromConfig(cfg config.Config, dataDir string, log *logging.Logger)
 		return nil, err
 	}
 	if strings.HasPrefix(strings.ToLower(endpoint), "http://") {
-		log.Warn("conexión HTTP sin TLS; use HTTPS con huella del servidor en producción")
+		log.Warn("plain HTTP connection without TLS; use HTTPS with the server fingerprint in production")
 	}
 	return c, nil
 }

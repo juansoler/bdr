@@ -41,7 +41,7 @@ func startNetBirdDaemon() (<-chan error, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		_ = logf.Close()
-		return nil, fmt.Errorf("arrancar el daemon de NetBird: %w", err)
+		return nil, fmt.Errorf("start the NetBird daemon: %w", err)
 	}
 	exited := make(chan error, 1)
 	go func() {

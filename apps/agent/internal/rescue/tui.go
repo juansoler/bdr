@@ -28,7 +28,7 @@ import (
 
 // ErrDropToShell indica al script lanzador de la ISO que el operador pidió abrir
 // una consola interactiva en lugar de reiniciar el asistente.
-var ErrDropToShell = errors.New("salir a consola de diagnóstico")
+var ErrDropToShell = errors.New("drop to diagnostic shell")
 
 // Options configura la ejecución de `bdr-agent rescue`.
 type Options struct {
@@ -97,7 +97,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	} else if st := ClockNow(); st.Implausible {
 		if err := SyncClockFromNTP(ctx, ntpDefaultPool, opts.Out); err != nil {
-			fmt.Fprintf(opts.Out, "  [!] Reloj sin ajustar (%s) y sin NTP alcanzable: %v\n", st.Now.UTC().Format("2006-01-02 15:04:05"), err)
+			fmt.Fprintf(opts.Out, "  [!] Clock not set (%s) and no reachable NTP: %v\n", st.Now.UTC().Format("2006-01-02 15:04:05"), err)
 		}
 	}
 
@@ -108,9 +108,9 @@ func Run(ctx context.Context, opts Options) error {
 		st, nbErr := JoinNetBird(ctx, opts.NetBirdKey, opts.Out)
 		switch {
 		case nbErr != nil && opts.Yes:
-			return fmt.Errorf("unirse a NetBird: %w", nbErr)
+			return fmt.Errorf("join NetBird: %w", nbErr)
 		case nbErr != nil:
-			fmt.Fprintf(opts.Out, "\n  [ERROR] unirse a NetBird: %v\n\n", nbErr)
+			fmt.Fprintf(opts.Out, "\n  [ERROR] join NetBird: %v\n\n", nbErr)
 		default:
 			printNetBirdStatus(opts.Out, st)
 		}
@@ -150,20 +150,20 @@ func Run(ctx context.Context, opts Options) error {
 		fmt.Fprintln(opts.Out)
 		fmt.Fprintln(opts.Out, "  ╔══════════════════════════════════════════════════════════════════╗")
 		fmt.Fprintln(opts.Out, "  ║  ATENCIÓN: OPERACIÓN DESTRUCTIVA                                 ║")
-		fmt.Fprintln(opts.Out, "  ║  Se sobrescribirán íntegramente los siguientes discos físicos:   ║")
+		fmt.Fprintln(opts.Out, "  ║  The following physical disks will be fully overwritten:         ║")
 		for _, t := range targets {
-			fmt.Fprintf(opts.Out, "  ║    • Disco %d  ──►  %-44s ║\n", t.DiskIndex, t.TargetPath)
+			fmt.Fprintf(opts.Out, "  ║    • Disk %d  ──►  %-45s ║\n", t.DiskIndex, t.TargetPath)
 		}
 		fmt.Fprintln(opts.Out, "  ╚══════════════════════════════════════════════════════════════════╝")
-		ans := promptLine(reader, opts.Out, "\n  Escribe RESTAURAR en mayúsculas para comenzar (o pulsa Enter para cancelar): ")
-		if strings.TrimSpace(ans) != "RESTAURAR" {
-			return fmt.Errorf("operación cancelada por el operador")
+		ans := promptLine(reader, opts.Out, "\n  Type RESTORE in uppercase to begin (or press Enter to cancel): ")
+		if strings.TrimSpace(ans) != "RESTORE" {
+			return fmt.Errorf("operation cancelled by the operator")
 		}
 	}
 
 	fmt.Fprintln(opts.Out)
 	if !opts.NoVerify {
-		fmt.Fprintln(opts.Out, "  [i] Verificación SHA-256 física activada: pulsa ESC para omitirla (durante la escritura o la verificación).")
+		fmt.Fprintln(opts.Out, "  [i] Physical SHA-256 verification enabled: press ESC to skip it (during writing or verification).")
 	}
 	start := time.Now()
 	lastPrint := time.Time{}
@@ -191,7 +191,7 @@ func Run(ctx context.Context, opts Options) error {
 			if !opts.NoVerify && !skipAnnounced && skipWatcher.Requested() {
 				skipAnnounced = true
 				fmt.Fprintln(opts.Out)
-				fmt.Fprintln(opts.Out, "  [!] ESC: se omitirá la verificación SHA-256.")
+				fmt.Fprintln(opts.Out, "  [!] ESC: SHA-256 verification will be skipped.")
 			}
 			now := time.Now()
 			if p.Phase != lastPhase {
@@ -241,22 +241,22 @@ func Run(ctx context.Context, opts Options) error {
 	fmt.Fprintln(opts.Out, "  ════════════════════════════════════════════════════════════════════")
 	switch {
 	case opts.NoVerify:
-		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA EN %s (verificación SHA-256 desactivada con --no-verify)\n", time.Since(start).Round(time.Second))
-		fmt.Fprintln(opts.Out, "    El disco se escribió y sincronizó, pero no se releyó para comprobar el SHA-256.")
+		fmt.Fprintf(opts.Out, "  ✓ RESTORE COMPLETED IN %s (SHA-256 verification disabled with --no-verify)\n", time.Since(start).Round(time.Second))
+		fmt.Fprintln(opts.Out, "    The disk was written and synced, but not re-read to check SHA-256.")
 	case verifySkipped.Load():
-		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA EN %s (verificación SHA-256 omitida por el operador)\n", time.Since(start).Round(time.Second))
-		fmt.Fprintln(opts.Out, "    El disco se escribió y sincronizó, pero no se releyó para comprobar el SHA-256.")
+		fmt.Fprintf(opts.Out, "  ✓ RESTORE COMPLETED IN %s (SHA-256 verification skipped by the operator)\n", time.Since(start).Round(time.Second))
+		fmt.Fprintln(opts.Out, "    The disk was written and synced, but not re-read to check SHA-256.")
 	default:
-		fmt.Fprintf(opts.Out, "  ✓ RESTAURACIÓN COMPLETADA Y VERIFICADA EN %s\n", time.Since(start).Round(time.Second))
+		fmt.Fprintf(opts.Out, "  ✓ RESTORE COMPLETED AND VERIFIED IN %s\n", time.Since(start).Round(time.Second))
 	}
-	fmt.Fprintln(opts.Out, "    Retira el pendrive USB o desmonta la ISO virtual antes de arrancar.")
+	fmt.Fprintln(opts.Out, "    Remove the USB drive or unmount the virtual ISO before booting.")
 	fmt.Fprintln(opts.Out, "  ════════════════════════════════════════════════════════════════════")
 
 	if !opts.Yes && runtime.GOOS == "linux" {
-		choice := promptLine(reader, opts.Out, "\n  ¿Reiniciar el equipo ahora? [S/n]: ")
+		choice := promptLine(reader, opts.Out, "\n  Reboot the machine now? [Y/n]: ")
 		c := strings.ToLower(strings.TrimSpace(choice))
-		if c == "" || c == "s" || c == "si" || c == "sí" || c == "y" || c == "yes" {
-			fmt.Fprintln(opts.Out, "  Reiniciando el sistema...")
+		if c == "" || c == "s" || c == "si" || c == "y" || c == "yes" {
+			fmt.Fprintln(opts.Out, "  Rebooting the system...")
 			_ = exec.Command("sync").Run()
 			_ = exec.Command("reboot").Run()
 		}
@@ -267,18 +267,18 @@ func Run(ctx context.Context, opts Options) error {
 func printBanner(out io.Writer) {
 	fw := strings.ToUpper(CurrentFirmwareMode())
 	nets := ActiveNetworkSummary()
-	netLine := "sin IP activa (usa opción 3 para configurar red)"
+	netLine := "no active IP (use option 3 to configure the network)"
 	if len(nets) > 0 {
 		netLine = strings.Join(nets, " | ")
 	}
 	fmt.Fprintln(out, "")
 	fmt.Fprintln(out, "  ╔══════════════════════════════════════════════════════════════════╗")
 	fmt.Fprintf(out, "  ║  BDR RESCUE ENVIRONMENT · v%-37s ║\n", version.Version)
-	fmt.Fprintln(out, "  ║  Recuperación Bare-Metal de Equipos Completos (BIOS / UEFI)      ║")
+	fmt.Fprintln(out, "  ║  Full-Machine Bare-Metal Recovery (BIOS / UEFI)                  ║")
 	fmt.Fprintln(out, "  ╚══════════════════════════════════════════════════════════════════╝")
-	fmt.Fprintf(out, "  Firmware actual : %s\n", fw)
-	fmt.Fprintf(out, "  Red detectada   : %s\n", netLine)
-	fmt.Fprintf(out, "  Hora (UTC)      : %s\n", clockSummary())
+	fmt.Fprintf(out, "  Current firmware: %s\n", fw)
+	fmt.Fprintf(out, "  Network detected: %s\n", netLine)
+	fmt.Fprintf(out, "  Time (UTC)      : %s\n", clockSummary())
 	if NetBirdAvailable() {
 		fmt.Fprintf(out, "  NetBird         : %s\n", netbirdSummary())
 	}
@@ -287,14 +287,14 @@ func printBanner(out io.Writer) {
 
 func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Writer, opts Options) (*rescueContextData, error) {
 	for {
-		fmt.Fprintln(out, "  Selecciona el modo de recuperación:")
-		fmt.Fprintln(out, "    [1] Con código de rescate del panel BDR (Recomendado)")
-		fmt.Fprintln(out, "    [2] Modo autónomo Break-Glass (Conectar directo a S3 / SMB / USB sin servidor)")
-		fmt.Fprintln(out, "    [3] Configurar interfaz de red (DHCP / IP estática)")
-		fmt.Fprintln(out, "    [4] Conectar a NetBird con setup key (servidor solo alcanzable por la malla)")
-		fmt.Fprintln(out, "    [5] Sincronizar reloj (NTP · hora del servidor BDR · manual)")
-		fmt.Fprintln(out, "    [6] Abrir consola de diagnóstico (shell root)")
-		choice := strings.TrimSpace(promptLine(reader, out, "\n  Opción [1]: "))
+		fmt.Fprintln(out, "  Select the recovery mode:")
+		fmt.Fprintln(out, "    [1] With a rescue code from the BDR panel (Recommended)")
+		fmt.Fprintln(out, "    [2] Standalone Break-Glass mode (connect directly to S3 / SMB / USB without a server)")
+		fmt.Fprintln(out, "    [3] Configure the network interface (DHCP / static IP)")
+		fmt.Fprintln(out, "    [4] Connect to NetBird with a setup key (server reachable only over the mesh)")
+		fmt.Fprintln(out, "    [5] Synchronize the clock (NTP · BDR server time · manual)")
+		fmt.Fprintln(out, "    [6] Open diagnostic console (root shell)")
+		choice := strings.TrimSpace(promptLine(reader, out, "\n  Option [1]: "))
 		if choice == "" {
 			choice = "1"
 		}
@@ -302,10 +302,10 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 		case "1":
 			srv := opts.ServerURL
 			if srv == "" {
-				srv = strings.TrimSpace(promptLine(reader, out, "  URL del servidor BDR (ej. https://bdr.empresa.local): "))
+				srv = strings.TrimSpace(promptLine(reader, out, "  BDR server URL (e.g. https://bdr.company.local): "))
 			}
 			if srv == "" {
-				fmt.Fprintln(out, "  [!] Indica la URL del servidor.")
+				fmt.Fprintln(out, "  [!] Enter the server URL.")
 				continue
 			}
 			if !strings.Contains(srv, "://") {
@@ -316,15 +316,15 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 			// código si no llega al servidor, pero es un viaje inútil).
 			if strings.HasSuffix(strings.ToLower(hostOfURL(srv)), ".netbird.cloud") {
 				if st, err := QueryNetBird(ctx); err != nil || !st.Connected() {
-					fmt.Fprintln(out, "  [!] Ese servidor se resuelve por NetBird: conéctate primero con la opción 4.")
+					fmt.Fprintln(out, "  [!] That server resolves through NetBird: connect first with option 4.")
 				}
 			}
 			code := opts.Code
 			if code == "" {
-				code = strings.TrimSpace(promptLine(reader, out, "  Código de rescate (BDR-XXXX-XXXX-XXXX): "))
+				code = strings.TrimSpace(promptLine(reader, out, "  Rescue code (BDR-XXXX-XXXX-XXXX): "))
 			}
 			if code == "" {
-				fmt.Fprintln(out, "  [!] Indica el código generado desde Puntos de recuperación.")
+				fmt.Fprintln(out, "  [!] Enter the code generated from Restore points.")
 				continue
 			}
 			rdata, err := redeemAssistedSession(ctx, reader, out, srv, code, opts.InsecureTLS, true)
@@ -359,7 +359,7 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 			return nil, ErrDropToShell
 
 		default:
-			fmt.Fprintln(out, "  Opción no válida.")
+			fmt.Fprintln(out, "  Invalid option.")
 		}
 	}
 }
@@ -401,18 +401,18 @@ func redeemAssistedSession(
 		return client.Do(req)
 	}
 
-	fmt.Fprintf(out, "  Conectando con %s...\n", base)
+	fmt.Fprintf(out, "  Connecting to %s...\n", base)
 	resp, err := doReq(insecureTLS)
 	if err != nil && !insecureTLS && allowInteractiveTLSPrompt && strings.Contains(strings.ToLower(err.Error()), "certificate") {
-		fmt.Fprintf(out, "  [!] Certificado TLS no reconocido por CA pública (%v).\n", err)
-		ans := strings.ToLower(strings.TrimSpace(promptLine(reader, out, "  ¿Confiar en este servidor TLS para esta sesión local? [s/N]: ")))
-		if ans == "s" || ans == "si" || ans == "sí" || ans == "y" || ans == "yes" {
+		fmt.Fprintf(out, "  [!] TLS certificate not recognized by a public CA (%v).\n", err)
+		ans := strings.ToLower(strings.TrimSpace(promptLine(reader, out, "  Trust this TLS server for this local session? [y/N]: ")))
+		if ans == "s" || ans == "si" || ans == "y" || ans == "yes" {
 			insecureTLS = true
 			resp, err = doReq(true)
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("conectar al servidor BDR: %w", err)
+		return nil, fmt.Errorf("connect to the BDR server: %w", err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -429,19 +429,19 @@ func redeemAssistedSession(
 		if msg == "" {
 			msg = strings.TrimSpace(string(body))
 		}
-		return nil, fmt.Errorf("servidor respondió %d: %s", resp.StatusCode, msg)
+		return nil, fmt.Errorf("server responded %d: %s", resp.StatusCode, msg)
 	}
 
 	var sess contracts.RescueSessionResponse
 	if err := json.Unmarshal(body, &sess); err != nil {
-		return nil, fmt.Errorf("respuesta inválida del servidor: %w", err)
+		return nil, fmt.Errorf("invalid server response: %w", err)
 	}
 	// El servidor rellena agent_id de los manifiestos legados antes de
 	// entregarlos, pero una ISO nueva también debe canjear contra servidores
 	// antiguos que no lo hacen.
 	manifest, err := pkgimg.UnManifestForRestore(sess.ManifestRaw)
 	if err != nil {
-		return nil, fmt.Errorf("manifiesto inválido: %w", err)
+		return nil, fmt.Errorf("invalid manifest: %w", err)
 	}
 	return &rescueContextData{
 		ServerURL:    base,
@@ -454,11 +454,11 @@ func redeemAssistedSession(
 }
 
 func interactiveBreakGlass(ctx context.Context, reader *bufio.Reader, out io.Writer) (*rescueContextData, error) {
-	fmt.Fprintln(out, "\n  ── Modo Break-Glass (sin plano de control) ──")
-	fmt.Fprintln(out, "    [1] Almacenamiento S3 / MinIO / Hetzner / Wasabi / AWS")
-	fmt.Fprintln(out, "    [2] Recurso compartido SMB / NAS (//servidor/recurso)")
-	fmt.Fprintln(out, "    [3] Carpeta local o disco USB montado (/mnt/usb)")
-	kindChoice := strings.TrimSpace(promptLine(reader, out, "  Tipo de almacenamiento [1]: "))
+	fmt.Fprintln(out, "\n  ── Break-Glass mode (without control plane) ──")
+	fmt.Fprintln(out, "    [1] S3 / MinIO / Hetzner / Wasabi / AWS storage")
+	fmt.Fprintln(out, "    [2] SMB / NAS share (//server/share)")
+	fmt.Fprintln(out, "    [3] Local folder or mounted USB disk (/mnt/usb)")
+	kindChoice := strings.TrimSpace(promptLine(reader, out, "  Storage type [1]: "))
 	if kindChoice == "" {
 		kindChoice = "1"
 	}
@@ -467,7 +467,7 @@ func interactiveBreakGlass(ctx context.Context, reader *bufio.Reader, out io.Wri
 	switch kindChoice {
 	case "1":
 		creds.Kind = contracts.RepoKindS3
-		ep := strings.TrimSpace(promptLine(reader, out, "  Endpoint S3 (ej. s3.eu-central-1.amazonaws.com o 10.0.0.5:9000): "))
+		ep := strings.TrimSpace(promptLine(reader, out, "  S3 endpoint (e.g. s3.eu-central-1.amazonaws.com or 10.0.0.5:9000): "))
 		if strings.HasPrefix(ep, "http://") {
 			creds.NoTLS = true
 			ep = strings.TrimPrefix(ep, "http://")
@@ -476,43 +476,43 @@ func interactiveBreakGlass(ctx context.Context, reader *bufio.Reader, out io.Wri
 		}
 		creds.Endpoint = strings.TrimRight(ep, "/")
 		creds.Bucket = strings.TrimSpace(promptLine(reader, out, "  Bucket: "))
-		creds.Prefix = strings.Trim(strings.TrimSpace(promptLine(reader, out, "  Prefijo opcional (Enter si vacío): ")), "/")
-		creds.Region = strings.TrimSpace(promptLine(reader, out, "  Región opcional (Enter para auto-detectar): "))
+		creds.Prefix = strings.Trim(strings.TrimSpace(promptLine(reader, out, "  Optional prefix (Enter if empty): ")), "/")
+		creds.Region = strings.TrimSpace(promptLine(reader, out, "  Optional region (Enter to auto-detect): "))
 		if creds.Region == "" {
 			creds.Region = contracts.DetectS3Region(creds.Endpoint)
 		}
 		creds.AccessKey = strings.TrimSpace(promptLine(reader, out, "  Access Key: "))
 		creds.SecretKey = strings.TrimSpace(promptLine(reader, out, "  Secret Key: "))
 		if !creds.NoTLS {
-			tlsAns := strings.ToLower(strings.TrimSpace(promptLine(reader, out, "  ¿Usar HTTPS/TLS? [S/n]: ")))
+			tlsAns := strings.ToLower(strings.TrimSpace(promptLine(reader, out, "  Use HTTPS/TLS? [Y/n]: ")))
 			if tlsAns == "n" || tlsAns == "no" {
 				creds.NoTLS = true
 			}
 		}
 	case "2":
 		creds.Kind = contracts.RepoKindFilesystem
-		smbPath := strings.TrimSpace(promptLine(reader, out, "  Ruta SMB (ej. //192.168.1.10/backups): "))
+		smbPath := strings.TrimSpace(promptLine(reader, out, "  SMB path (e.g. //192.168.1.10/backups): "))
 		creds.Path = contracts.NormalizeSMBPath(smbPath)
-		creds.SMBUser = strings.TrimSpace(promptLine(reader, out, "  Usuario SMB: "))
-		creds.SMBPassword = strings.TrimSpace(promptLine(reader, out, "  Contraseña SMB: "))
-		creds.SMBDomain = strings.TrimSpace(promptLine(reader, out, "  Dominio SMB (opcional): "))
+		creds.SMBUser = strings.TrimSpace(promptLine(reader, out, "  SMB user: "))
+		creds.SMBPassword = strings.TrimSpace(promptLine(reader, out, "  SMB password: "))
+		creds.SMBDomain = strings.TrimSpace(promptLine(reader, out, "  SMB domain (optional): "))
 	case "3":
 		creds.Kind = contracts.RepoKindFilesystem
-		creds.Path = strings.TrimSpace(promptLine(reader, out, "  Ruta local o punto de montaje (ej. /mnt/usb): "))
+		creds.Path = strings.TrimSpace(promptLine(reader, out, "  Local path or mount point (e.g. /mnt/usb): "))
 	default:
-		return nil, fmt.Errorf("tipo de almacenamiento no válido")
+		return nil, fmt.Errorf("invalid storage type")
 	}
 
-	fmt.Fprintln(out, "  Buscando puntos de recuperación de imagen en el destino...")
+	fmt.Fprintln(out, "  Searching for image restore points on the target...")
 	items, err := jobs.DiscoverStorageManifests(ctx, &creds)
 	if err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("no se encontraron manifiestos de imagen (manifest-*.json) en ese destino")
+		return nil, fmt.Errorf("no image manifests (manifest-*.json) found on that target")
 	}
 
-	fmt.Fprintln(out, "\n  Imágenes encontradas:")
+	fmt.Fprintln(out, "\n  Images found:")
 	limit := len(items)
 	if limit > 25 {
 		limit = 25
@@ -523,15 +523,15 @@ func interactiveBreakGlass(ctx context.Context, reader *bufio.Reader, out io.Wri
 		for _, d := range m.Disks {
 			total += d.TotalBytes
 		}
-		fmt.Fprintf(out, "    [%d] %-20s · %-8s · %s · %d disco(s) (%s)\n",
+		fmt.Fprintf(out, "    [%d] %-20s · %-8s · %s · %d disk(s) (%s)\n",
 			i+1, m.Host.Hostname, m.Host.OSFamily, m.CapturedAt, len(m.Disks), humanBytes(total))
 	}
-	selStr := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("\n  Elige imagen [1-%d] (por defecto 1): ", limit)))
+	selStr := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("\n  Choose image [1-%d] (default 1): ", limit)))
 	idx := 1
 	if selStr != "" {
 		v, perr := strconv.Atoi(selStr)
 		if perr != nil || v < 1 || v > limit {
-			return nil, fmt.Errorf("selección fuera de rango")
+			return nil, fmt.Errorf("selection out of range")
 		}
 		idx = v
 	}
@@ -546,10 +546,10 @@ func interactiveBreakGlass(ctx context.Context, reader *bufio.Reader, out io.Wri
 
 func interactiveNetworkSetup(reader *bufio.Reader, out io.Writer) {
 	if runtime.GOOS != "linux" {
-		fmt.Fprintln(out, "  Configuración de red interactiva solo disponible en Linux Live.")
+		fmt.Fprintln(out, "  Interactive network configuration is only available on Linux Live.")
 		return
 	}
-	fmt.Fprintln(out, "\n  ── Configuración de Red ──")
+	fmt.Fprintln(out, "\n  ── Network Configuration ──")
 	ifaces, _ := net.Interfaces()
 	var names []string
 	for _, iface := range ifaces {
@@ -560,15 +560,15 @@ func interactiveNetworkSetup(reader *bufio.Reader, out io.Writer) {
 		fmt.Fprintf(out, "    • %s (MAC %s)\n", iface.Name, iface.HardwareAddr)
 	}
 	if len(names) == 0 {
-		fmt.Fprintln(out, "  [!] No se detectaron tarjetas de red.")
+		fmt.Fprintln(out, "  [!] No network interfaces detected.")
 		return
 	}
 	defIface := names[0]
-	iface := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("  Interfaz [%s]: ", defIface)))
+	iface := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("  Interface [%s]: ", defIface)))
 	if iface == "" {
 		iface = defIface
 	}
-	mode := strings.TrimSpace(promptLine(reader, out, "  [1] Solicitar DHCP automático  [2] Configurar IP estática [1]: "))
+	mode := strings.TrimSpace(promptLine(reader, out, "  [1] Request DHCP automatically  [2] Configure static IP [1]: "))
 	if mode == "" || mode == "1" {
 		_ = exec.Command("ip", "link", "set", iface, "up").Run()
 		if _, err := exec.LookPath("udhcpc"); err == nil {
@@ -578,9 +578,9 @@ func interactiveNetworkSetup(reader *bufio.Reader, out io.Writer) {
 		}
 		return
 	}
-	cidr := strings.TrimSpace(promptLine(reader, out, "  IP/Máscara CIDR (ej. 192.168.1.50/24): "))
-	gw := strings.TrimSpace(promptLine(reader, out, "  Puerta de enlace (ej. 192.168.1.1): "))
-	dns := strings.TrimSpace(promptLine(reader, out, "  Servidor DNS [1.1.1.1]: "))
+	cidr := strings.TrimSpace(promptLine(reader, out, "  IP/CIDR mask (e.g. 192.168.1.50/24): "))
+	gw := strings.TrimSpace(promptLine(reader, out, "  Gateway (e.g. 192.168.1.1): "))
+	dns := strings.TrimSpace(promptLine(reader, out, "  DNS server [1.1.1.1]: "))
 	if dns == "" {
 		dns = "1.1.1.1"
 	}
@@ -604,26 +604,26 @@ func interactiveNetBirdSetup(ctx context.Context, reader *bufio.Reader, out io.W
 		return
 	}
 	if st, err := QueryNetBird(ctx); err == nil && st.Connected() {
-		fmt.Fprintf(out, "  Ya conectado a NetBird: %s", st.IP)
+		fmt.Fprintf(out, "  Already connected to NetBird: %s", st.IP)
 		if st.FQDN != "" {
 			fmt.Fprintf(out, " (%s)", st.FQDN)
 		}
 		fmt.Fprintln(out)
 		return
 	}
-	fmt.Fprintln(out, "\n  ── Conectar a NetBird (setup key) ──")
-	fmt.Fprintln(out, "    Crea la clave en app.netbird.io → Setup Keys (mejor de un solo uso y con caducidad corta).")
-	fmt.Fprintln(out, "    Si usas IP estática, configúrala antes (opción 3): NetBird gestiona el DNS del sistema.")
-	key := strings.TrimSpace(promptLine(reader, out, "  Setup key de NetBird: "))
+	fmt.Fprintln(out, "\n  ── Connect to NetBird (setup key) ──")
+	fmt.Fprintln(out, "    Create the key at app.netbird.io → Setup Keys (preferably single-use and short-lived).")
+	fmt.Fprintln(out, "    If you use a static IP, configure it first (option 3): NetBird manages system DNS.")
+	key := strings.TrimSpace(promptLine(reader, out, "  NetBird setup key: "))
 	if key == "" {
-		fmt.Fprintln(out, "  [!] Sin setup key no se puede unir a la malla.")
+		fmt.Fprintln(out, "  [!] Without a setup key the machine cannot join the mesh.")
 		return
 	}
 	st, err := JoinNetBird(ctx, key, out)
 	if err != nil {
 		fmt.Fprintf(out, "\n  [ERROR] %v\n", err)
 		if strings.Contains(err.Error(), netbirdLog) {
-			fmt.Fprintln(out, "         Consola (opción 6): bdr-netbird-log para ver la salida del daemon.")
+			fmt.Fprintln(out, "         Console (option 6): bdr-netbird-log to see the daemon output.")
 		}
 		return
 	}
@@ -632,23 +632,23 @@ func interactiveNetBirdSetup(ctx context.Context, reader *bufio.Reader, out io.W
 
 func printManifestSummary(out io.Writer, r *rescueContextData) {
 	m := r.Manifest
-	fmt.Fprintln(out, "\n  ── Resumen de la Imagen Seleccionada ──")
+	fmt.Fprintln(out, "\n  ── Selected Image Summary ──")
 	host := r.SourceHost
 	if host == "" {
 		host = m.Host.Hostname
 	}
-	fmt.Fprintf(out, "  Equipo origen   : %s (%s %s)\n", host, m.Host.OSFamily, m.Host.OSVersion)
-	fmt.Fprintf(out, "  Capturada el    : %s\n", m.CapturedAt)
-	fmt.Fprintf(out, "  Arranque origen : %s\n", strings.ToUpper(orStr(m.Security.BootMode, "desconocido")))
+	fmt.Fprintf(out, "  Source agent    : %s (%s %s)\n", host, m.Host.OSFamily, m.Host.OSVersion)
+	fmt.Fprintf(out, "  Captured at     : %s\n", m.CapturedAt)
+	fmt.Fprintf(out, "  Source boot     : %s\n", strings.ToUpper(orStr(m.Security.BootMode, "unknown")))
 	for _, d := range m.Disks {
-		fmt.Fprintf(out, "  Disco origen #%d : %s · tabla %s · %d particiones\n",
+		fmt.Fprintf(out, "  Source disk #%d : %s · table %s · %d partitions\n",
 			d.Index, humanBytes(d.TotalBytes), strings.ToUpper(orStr(d.Table, "raw")), len(d.Partitions))
 	}
 	curFW := CurrentFirmwareMode()
 	if (curFW == "bios" || curFW == "uefi") && m.Security.BootMode != "" && !strings.EqualFold(curFW, m.Security.BootMode) {
-		fmt.Fprintf(out, "\n  [AVISO] La imagen original es %s pero este equipo arrancó en %s.\n",
+		fmt.Fprintf(out, "\n  [WARNING] The original image is %s but this machine booted in %s.\n",
 			strings.ToUpper(m.Security.BootMode), strings.ToUpper(curFW))
-		fmt.Fprintln(out, "          Se recomienda ajustar el modo de arranque en la BIOS/UEFI del equipo nuevo.")
+		fmt.Fprintln(out, "          It is recommended to adjust the boot mode in the new machine's BIOS/UEFI.")
 	}
 }
 
@@ -674,12 +674,12 @@ func resolveDiskTargets(
 		for _, d := range manifest.Disks {
 			dev, ok := parsed[d.Index]
 			if !ok {
-				return nil, fmt.Errorf("falta mapeo en --disk-map para el disco %d", d.Index)
+				return nil, fmt.Errorf("missing --disk-map entry for disk %d", d.Index)
 			}
 			var sz int64
 			if c, exists := byPath[dev]; exists {
 				if !c.Usable() {
-					return nil, fmt.Errorf("el dispositivo %s no puede usarse (%s)", dev, c.BlockedReason)
+					return nil, fmt.Errorf("device %s cannot be used (%s)", dev, c.BlockedReason)
 				}
 				sz = c.SizeBytes
 			}
@@ -693,33 +693,33 @@ func resolveDiskTargets(
 	}
 
 	if nonInteractive {
-		return nil, fmt.Errorf("en modo no interactivo (--yes) debes indicar --disk-map (ej. 0=/dev/nvme0n1)")
+		return nil, fmt.Errorf("in non-interactive mode (--yes) you must provide --disk-map (e.g. 0=/dev/nvme0n1)")
 	}
 
-	fmt.Fprintln(out, "\n  ── Discos Físicos Detectados en este Equipo ──")
+	fmt.Fprintln(out, "\n  ── Physical Disks Detected on This Machine ──")
 	var usable []CandidateDisk
 	for _, c := range candidates {
-		status := "DISPONIBLE"
+		status := "AVAILABLE"
 		if !c.Usable() {
-			status = "PROTEGIDO (" + c.BlockedReason + ")"
+			status = "PROTECTED (" + c.BlockedReason + ")"
 		} else {
 			usable = append(usable, c)
 		}
 		model := c.Model
 		if model == "" {
-			model = "Disco local"
+			model = "Local disk"
 		}
 		fmt.Fprintf(out, "    • %-14s  %-10s  %-26s  [%s]\n",
 			c.Path, humanBytes(c.SizeBytes), model, status)
 	}
 	if len(usable) == 0 {
-		return nil, fmt.Errorf("no se encontraron discos físicos libres donde restaurar (verifica controladora SATA/NVMe/VirtIO)")
+		return nil, fmt.Errorf("no free physical disks found to restore to (check the SATA/NVMe/VirtIO controller)")
 	}
 
 	chosenSet := map[string]bool{}
 	var targets []jobs.BareMetalDiskTarget
 	for _, d := range manifest.Disks {
-		fmt.Fprintf(out, "\n  Selecciona el disco físico destino para el Disco #%d (mínimo %s):\n",
+		fmt.Fprintf(out, "\n  Select the target physical disk for Disk #%d (minimum %s):\n",
 			d.Index, humanBytes(d.TotalBytes))
 		var validChoices []CandidateDisk
 		for _, c := range usable {
@@ -729,18 +729,18 @@ func resolveDiskTargets(
 			validChoices = append(validChoices, c)
 		}
 		if len(validChoices) == 0 {
-			return nil, fmt.Errorf("ningún disco libre tiene capacidad suficiente para el Disco #%d (requiere >= %s)",
+			return nil, fmt.Errorf("no free disk has enough capacity for Disk #%d (requires >= %s)",
 				d.Index, humanBytes(d.TotalBytes))
 		}
 		for i, c := range validChoices {
-			fmt.Fprintf(out, "    [%d] %s (%s · %s)\n", i+1, c.Path, humanBytes(c.SizeBytes), orStr(c.Model, "Disco"))
+			fmt.Fprintf(out, "    [%d] %s (%s · %s)\n", i+1, c.Path, humanBytes(c.SizeBytes), orStr(c.Model, "Disk"))
 		}
-		ans := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("  Elegir destino para Disco #%d [1]: ", d.Index)))
+		ans := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("  Choose target for Disk #%d [1]: ", d.Index)))
 		sel := 1
 		if ans != "" {
 			v, err := strconv.Atoi(ans)
 			if err != nil || v < 1 || v > len(validChoices) {
-				return nil, fmt.Errorf("opción de disco inválida")
+				return nil, fmt.Errorf("invalid disk option")
 			}
 			sel = v
 		}
@@ -769,17 +769,17 @@ func ParseDiskMap(raw string) (map[int]string, error) {
 				out[0] = p
 				return out, nil
 			}
-			return nil, fmt.Errorf("formato inválido en %q (usa 0=/dev/sda,1=/dev/sdb)", p)
+			return nil, fmt.Errorf("invalid format in %q (use 0=/dev/sda,1=/dev/sdb)", p)
 		}
 		idxStr, dev, _ := strings.Cut(p, "=")
 		idx, err := strconv.Atoi(strings.TrimSpace(idxStr))
 		if err != nil || idx < 0 || strings.TrimSpace(dev) == "" {
-			return nil, fmt.Errorf("entrada de disco inválida: %q", p)
+			return nil, fmt.Errorf("invalid disk entry: %q", p)
 		}
 		out[idx] = strings.TrimSpace(dev)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("mapa de discos vacío")
+		return nil, fmt.Errorf("empty disk map")
 	}
 	return out, nil
 }
@@ -819,20 +819,20 @@ func renderProgress(out io.Writer, p jobs.BareMetalProgress, elapsed time.Durati
 			mbps := (float64(p.BytesDone) / (1 << 20)) / secs
 			speed = fmt.Sprintf(" · %.1f MiB/s", mbps)
 		}
-		fmt.Fprintf(out, "\r  [Disco %d → %s] Escribiendo %5.1f%% (%s / %s)%s   ",
+		fmt.Fprintf(out, "\r  [Disk %d → %s] Writing %5.1f%% (%s / %s)%s   ",
 			p.DiskIndex, p.TargetPath, pct, humanBytes(p.BytesDone), humanBytes(p.BytesTotal), speed)
 	case "verifying":
 		pct := 0.0
 		if p.BytesTotal > 0 {
 			pct = float64(p.BytesDone) * 100 / float64(p.BytesTotal)
 		}
-		fmt.Fprintf(out, "\r  [Disco %d → %s] Verificando SHA-256 físico %5.1f%% (%s / %s)   ",
+		fmt.Fprintf(out, "\r  [Disk %d → %s] Verifying physical SHA-256 %5.1f%% (%s / %s)   ",
 			p.DiskIndex, p.TargetPath, pct, humanBytes(p.BytesDone), humanBytes(p.BytesTotal))
 	case "pruning":
-		fmt.Fprintf(out, "\r  [Disco %d → %s] Limpiando rutas excluidas...                      ",
+		fmt.Fprintf(out, "\r  [Disk %d → %s] Cleaning excluded paths...                      ",
 			p.DiskIndex, p.TargetPath)
 	case "bootfix":
-		fmt.Fprintf(out, "\r  [Disco %d → %s] Ajustando tabla GPT y entradas de arranque UEFI... ",
+		fmt.Fprintf(out, "\r  [Disk %d → %s] Adjusting GPT table and UEFI boot entries... ",
 			p.DiskIndex, p.TargetPath)
 	}
 }

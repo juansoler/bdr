@@ -5,20 +5,21 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { api, publicHealth, type Health, type Summary, type UpdateStatus, type UpdateInstallResponse } from "@/lib/api";
-import { Badge, Button, Dot, cx } from "./ui";
+import { LanguageProvider, useLanguage } from "@/lib/language-context";
+import { Badge, Button, Dot, cx, Select } from "./ui";
 
 const NAV = [
-  { href: "/", index: "01", label: "Resumen", hint: "Estado global" },
-  { href: "/agents", index: "02", label: "Equipos", hint: "Inventario y acciones" },
-  { href: "/plans", index: "03", label: "Planes", hint: "Selección y destinos" },
-  { href: "/jobs", index: "04", label: "Trabajos", hint: "Ejecución y errores" },
-  { href: "/restore-points", index: "05", label: "Puntos de recuperación", hint: "Snapshots y exploración" },
-  { href: "/alerts", index: "06", label: "Alertas", hint: "Incidencias abiertas", alertBadge: true },
-  { href: "/proxmox", index: "07", label: "Proxmox", hint: "Instancias e inventario" },
-  { href: "/storage", index: "08", label: "Almacenamiento", hint: "S3 y rutas físicas" },
-  { href: "/sql", index: "09", label: "SQL Server", hint: "Backups, planes y PITR" },
-  { href: "/pg", index: "10", label: "PostgreSQL", hint: "pg_dump y restauración" },
-  { href: "/settings", index: "11", label: "Sistema", hint: "Alertas, auditoría y config" },
+  { href: "/", index: "01", label: "Summary", hint: "Global status" },
+  { href: "/agents", index: "02", label: "Agents", hint: "Inventory and actions" },
+  { href: "/plans", index: "03", label: "Plans", hint: "Selection and destinations" },
+  { href: "/jobs", index: "04", label: "Jobs", hint: "Execution and errors" },
+  { href: "/restore-points", index: "05", label: "Restore points", hint: "Snapshots and exploration" },
+  { href: "/alerts", index: "06", label: "Alerts", hint: "Open incidents", alertBadge: true },
+  { href: "/proxmox", index: "07", label: "Proxmox", hint: "Instances and inventory" },
+  { href: "/storage", index: "08", label: "Storage", hint: "S3 and physical paths" },
+  { href: "/sql", index: "09", label: "SQL Server", hint: "Backups, plans and PITR" },
+  { href: "/pg", index: "10", label: "PostgreSQL", hint: "pg_dump and restore" },
+  { href: "/settings", index: "11", label: "System", hint: "Alerts, audit and config" },
 ] as const;
 
 function Brand({ compact = false }: { compact?: boolean }) {
@@ -154,7 +155,7 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
         window.setTimeout(() => window.location.reload(), 12000);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo iniciar la actualización.");
+      setError(err instanceof Error ? err.message : "Could not start the update.");
       setBusy(false);
     }
   }
@@ -162,39 +163,40 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
   return (
     <div className="fixed inset-x-0 top-0 z-20 flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200">
       <span className="font-mono uppercase tracking-widest2 text-signal">
-        Actualización {update.latest} disponible
+        Update {update.latest} available
       </span>
       <span className="text-slate-400">
-        versión en ejecución {update.current} · se notifica; nada se instala sin tu confirmación
+        version in execution {update.current} · notified; nothing installs without your confirmation
       </span>
       {update.notes_url ? (
         <a href={update.notes_url} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-signal">
-          Notas de versión
+          Release notes
         </a>
       ) : null}
       <span className="ml-auto flex items-center gap-3">
         {error ? <span className="text-danger">{error}</span> : null}
         <Button size="sm" variant="primary" loading={busy} onClick={installNow}>
-          Actualizar ahora
+          Update now
         </Button>
       </span>
     </div>
   );
 }
 
-export function Shell({ children }: { children: React.ReactNode }) {
+function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { signOut } = useAuth();
   const health = useHealth();
   const openAlerts = useOpenAlerts();
   const { status: update, refresh: checkUpdates, checking: updateChecking } = useUpdateBanner();
+  const { lang, setLang } = useLanguage();
   const updateNote = update?.last_error
-    ? `canal: ${update.last_error}`
+    ? `channel: ${update.last_error}`
     : update?.update_available
-      ? `disponible ${update.latest}`
+      ? `available ${update.latest}`
       : update?.checked_at
-        ? `al día · ${new Date(update.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-        : "canal sin comprobar";
+        ? `up to date · ${new Date(update.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+        : "channel not checked";
 
   return (
     <div className="relative z-10 flex min-h-screen">
@@ -251,16 +253,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
               {updateNote}
             </span>
             <Button variant="ghost" size="sm" loading={updateChecking} onClick={() => checkUpdates()}>
-              Comprobar
+              {lang === "es" ? "Comprobar" : "Check"}
             </Button>
           </div>
           <div className="flex items-center justify-between">
             <span className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-              Sesión local
+              {lang === "es" ? "Sesión local" : "Local session"}
             </span>
             <Button variant="ghost" size="sm" onClick={signOut}>
-              Salir
+              {lang === "es" ? "Salir" : "Sign out"}
             </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600" htmlFor="lang-select">
+              {lang === "es" ? "Idioma" : "Language"}
+            </label>
+            <Select id="lang-select" value={lang} onChange={(e) => setLang(e.target.value)} className="w-28 py-1 text-[11px]">
+              <option value="en">English</option>
+              <option value="es">Español</option>
+            </Select>
           </div>
           <p className="rail-text hidden h-24 items-end font-mono text-[8px] uppercase tracking-[0.4em] text-slate-700 xl:flex">
             PROTECT · RECOVER · VERIFY
@@ -278,7 +289,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {health ? "online" : "offline"}
               </span>
               <Button variant="ghost" size="sm" onClick={signOut}>
-                Salir
+                {lang === "es" ? "Salir" : "Sign out"}
               </Button>
             </div>
           </div>
@@ -310,10 +321,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-8 sm:py-10">{children}</main>
 
         <footer className="mx-auto flex w-full max-w-7xl items-center justify-between border-t border-ink-800 px-4 py-5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-600 sm:px-8">
-          <span>BDR Console · uso propio</span>
-          <span className="hidden sm:inline">Los datos no salen de tu infraestructura</span>
+          <span className="text-slate-500">{lang === "es" ? "BDR Console · uso propio" : "BDR Console · own use"}</span>
+          <span className="hidden sm:inline">{lang === "es" ? "Los datos no salen de tu infraestructura" : "Data does not leave your infrastructure"}</span>
         </footer>
       </div>
     </div>
+  );
+}
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <LanguageProvider>
+      <ShellInner>{children}</ShellInner>
+    </LanguageProvider>
   );
 }

@@ -41,7 +41,7 @@ func DiscoverStorageManifests(ctx context.Context, creds *contracts.RepositoryCr
 	}
 	keys, err := dest.listManifestKeys(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("listar manifiestos en el destino: %w", err)
+		return nil, fmt.Errorf("list manifests on the target: %w", err)
 	}
 	// Revisar primero las claves con ruta más reciente (backup/<host>/<fecha>/...).
 	sort.Slice(keys, func(i, j int) bool { return keys[i] > keys[j] })
@@ -119,10 +119,10 @@ type BareMetalRestoreOptions struct {
 // escribe en su offset exacto sobre cada disco mapeado.
 func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 	if err := opts.Manifest.VerifyStructure(); err != nil {
-		return fmt.Errorf("manifiesto inválido: %w", err)
+		return fmt.Errorf("invalid manifest: %w", err)
 	}
 	if len(opts.Targets) == 0 {
-		return fmt.Errorf("no se ha seleccionado ningún disco destino")
+		return fmt.Errorf("no target disk selected")
 	}
 
 	diskByIdx := map[int]pkgimg.Disk{}
@@ -133,18 +133,18 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 	for _, t := range opts.Targets {
 		clean := filepath.Clean(t.TargetPath)
 		if clean == "" || clean == "." || clean == "/" {
-			return fmt.Errorf("ruta de disco destino inválida: %q", t.TargetPath)
+			return fmt.Errorf("invalid target disk path: %q", t.TargetPath)
 		}
 		if usedPaths[clean] {
-			return fmt.Errorf("el dispositivo %s está asignado a más de un disco", clean)
+			return fmt.Errorf("device %s is assigned to more than one disk", clean)
 		}
 		usedPaths[clean] = true
 		meta, ok := diskByIdx[t.DiskIndex]
 		if !ok {
-			return fmt.Errorf("el disco %d no existe en el manifiesto", t.DiskIndex)
+			return fmt.Errorf("disk %d does not exist in the manifest", t.DiskIndex)
 		}
 		if t.DeviceSize > 0 && meta.TotalBytes > 0 && t.DeviceSize < meta.TotalBytes {
-			return fmt.Errorf("el disco destino %s (%d bytes) es menor que el disco %d original (%d bytes)",
+			return fmt.Errorf("target disk %s (%d bytes) is smaller than original disk %d (%d bytes)",
 				t.TargetPath, t.DeviceSize, t.DiskIndex, meta.TotalBytes)
 		}
 	}
@@ -185,12 +185,12 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 		}
 		sort.Slice(streams, func(i, j int) bool { return streams[i].Offset < streams[j].Offset })
 		if len(streams) == 0 {
-			return fmt.Errorf("el disco %d no contiene segmentos en el manifiesto", target.DiskIndex)
+			return fmt.Errorf("disk %d contains no segments in the manifest", target.DiskIndex)
 		}
 
 		dst, err := os.OpenFile(target.TargetPath, os.O_WRONLY|os.O_CREATE, 0o600)
 		if err != nil {
-			return fmt.Errorf("abrir disco destino %s: %w", target.TargetPath, err)
+			return fmt.Errorf("open target disk %s: %w", target.TargetPath, err)
 		}
 
 		segHash := sha256.New()
@@ -212,7 +212,7 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 					}
 					if _, werr := dst.WriteAt(zeroBuf[:n], off); werr != nil {
 						_ = dst.Close()
-						return fmt.Errorf("disco %d (%s): escribir región cero en %s: %w",
+						return fmt.Errorf("disk %d (%s): write zero region at %s: %w",
 							target.DiskIndex, target.TargetPath, s.Name, werr)
 					}
 					off += n
@@ -221,23 +221,23 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 			} else {
 				if s.Blob == "" {
 					_ = dst.Close()
-					return fmt.Errorf("segmento %s sin clave de objeto en el manifiesto", s.Name)
+					return fmt.Errorf("segment %s has no object key in the manifest", s.Name)
 				}
 				n, cerr := copyStream(ctx, dest, s, dst, s.Bytes, segHash, warn)
 				if cerr != nil {
 					_ = dst.Close()
-					return fmt.Errorf("disco %d (%s): segmento %s: %w",
+					return fmt.Errorf("disk %d (%s): segment %s: %w",
 						target.DiskIndex, target.TargetPath, s.Name, cerr)
 				}
 				if n != s.Bytes {
 					_ = dst.Close()
-					return fmt.Errorf("disco %d (%s): segmento %s incompleto (%d/%d bytes)",
+					return fmt.Errorf("disk %d (%s): segment %s incomplete (%d/%d bytes)",
 						target.DiskIndex, target.TargetPath, s.Name, n, s.Bytes)
 				}
 				gotSHA := hex.EncodeToString(segHash.Sum(nil))
 				if !strings.EqualFold(gotSHA, s.SHA256) {
 					_ = dst.Close()
-					return fmt.Errorf("disco %d (%s): SHA-256 de %s no coincide (%s ≠ %s)",
+					return fmt.Errorf("disk %d (%s): SHA-256 of %s mismatch (%s != %s)",
 						target.DiskIndex, target.TargetPath, s.Name, gotSHA, s.SHA256)
 				}
 			}
@@ -255,10 +255,10 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 
 		if err := dst.Sync(); err != nil {
 			_ = dst.Close()
-			return fmt.Errorf("sincronizar disco %s: %w", target.TargetPath, err)
+			return fmt.Errorf("sync disk %s: %w", target.TargetPath, err)
 		}
 		if err := dst.Close(); err != nil {
-			return fmt.Errorf("cerrar disco %s: %w", target.TargetPath, err)
+			return fmt.Errorf("close disk %s: %w", target.TargetPath, err)
 		}
 
 		if opts.Verify {
@@ -323,7 +323,7 @@ func verifyTargetDiskSkippable(
 
 	if opts.SkipVerify != nil && opts.SkipVerify() {
 		if opts.Warn != nil {
-			opts.Warn(fmt.Sprintf("verificación SHA-256 omitida por el operador en %s", target.TargetPath))
+			opts.Warn(fmt.Sprintf("SHA-256 verification skipped by the operator at %s", target.TargetPath))
 		}
 		return true, nil
 	}
@@ -359,7 +359,7 @@ func verifyTargetDiskSkippable(
 	// Cancelada por ESC (el contexto padre sigue vivo): omitida, no error.
 	if errors.Is(verr, context.Canceled) && ctx.Err() == nil {
 		if opts.Warn != nil {
-			opts.Warn(fmt.Sprintf("verificación SHA-256 omitida por el operador en %s", target.TargetPath))
+			opts.Warn(fmt.Sprintf("SHA-256 verification skipped by the operator at %s", target.TargetPath))
 		}
 		return true, nil
 	}
@@ -380,7 +380,7 @@ func postRestoreLinuxBootFix(
 	if strings.EqualFold(disk.Table, "gpt") && target.DeviceSize > disk.TotalBytes {
 		if _, err := exec.LookPath("sgdisk"); err == nil {
 			if out, err := runShortCmd(ctx, 20*time.Second, "sgdisk", "-e", target.TargetPath); err != nil {
-				warn(fmt.Sprintf("aviso: sgdisk -e sobre %s: %v (%s)", target.TargetPath, err, out))
+				warn(fmt.Sprintf("warning: sgdisk -e on %s: %v (%s)", target.TargetPath, err, out))
 			}
 		}
 	}

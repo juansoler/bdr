@@ -56,7 +56,7 @@ func (r *Runtime) Run(conn *websocket.Conn) error {
 	err := r.readLoop()
 
 	// Conexión perdida: termina todas las sesiones locales.
-	r.manager.CloseAll("se perdió la conexión al servidor")
+	r.manager.CloseAll("lost connection to the server")
 	return err
 }
 
@@ -67,9 +67,9 @@ func (r *Runtime) Close() {
 	conn := r.conn
 	r.mu.Unlock()
 	if conn != nil {
-		_ = conn.Close(websocket.StatusNormalClosure, "agente detenido")
+		_ = conn.Close(websocket.StatusNormalClosure, "agent stopped")
 	}
-	r.manager.CloseAll("agente detenido")
+	r.manager.CloseAll("agent stopped")
 }
 
 // readLoop procesa los mensajes entrantes del servidor: control (texto) y
@@ -80,7 +80,7 @@ func (r *Runtime) readLoop() error {
 		conn := r.conn
 		r.mu.Unlock()
 		if conn == nil {
-			return errors.New("sin conexión")
+			return errors.New("not connected")
 		}
 
 		typ, data, err := conn.Read(r.ctx)
@@ -234,7 +234,7 @@ func (r *Runtime) sendJSON(msg TerminalResponse) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.conn == nil {
-		return errors.New("sin conexión")
+		return errors.New("not connected")
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
@@ -246,7 +246,7 @@ func (r *Runtime) sendBinary(frame []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.conn == nil {
-		return errors.New("sin conexión")
+		return errors.New("not connected")
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()

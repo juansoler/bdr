@@ -51,7 +51,7 @@ func pickInteractiveSession() (uint32, error) {
 	}
 	console := windows.WTSGetActiveConsoleSessionId()
 	if console == 0xFFFFFFFF || console == 0 {
-		return 0, fmt.Errorf("no hay sesión interactiva activa (¿equipo sin usuario logado?)")
+		return 0, fmt.Errorf("no active interactive session (machine with no logged-in user?)")
 	}
 	return console, nil
 }
@@ -64,7 +64,7 @@ func spawnScreenHelper() (*helperProcess, error) {
 	}
 	var token windows.Token
 	if err := windows.WTSQueryUserToken(sessionID, &token); err != nil {
-		return nil, fmt.Errorf("no se pudo obtener el token del usuario de la sesión %d: %w", sessionID, err)
+		return nil, fmt.Errorf("could not get the user token for session %d: %w", sessionID, err)
 	}
 	// El token de WTSQueryUserToken es el FILTRADO de UAC (integridad media):
 	// con él, UIPI descarta en silencio la entrada de SendInput hacia
@@ -81,7 +81,7 @@ func spawnScreenHelper() (*helperProcess, error) {
 		token.Close()
 		token = linked
 		if log := screenBackendLogger(); log != nil {
-			log.Info("pantalla: helper con el token completo del usuario (control de ventanas elevadas habilitado)")
+			log.Info("screen: helper with the user full token (elevated window control enabled)")
 		}
 	}
 	defer token.Close()
@@ -178,16 +178,16 @@ func (h *helperProcess) terminationReason() string {
 	case <-h.done:
 		switch h.exitCode {
 		case 0:
-			return "el helper de sesión terminó sin error (canal cerrado)"
+			return "the session helper ended without error (channel closed)"
 		case 1:
-			return "el helper falló: captura GDI no disponible (¿sesión sin escritorio?)"
+			return "the helper failed: GDI capture unavailable (session without desktop?)"
 		case 2:
-			return "el helper terminó de forma anómala (pánico): revisa %ProgramData%\\bdr\\screenhelper.log"
+			return "the helper ended abnormally (panic): check %ProgramData%\\bdr\\screenhelper.log"
 		default:
-			return fmt.Sprintf("el helper de sesión terminó con código %d", h.exitCode)
+			return fmt.Sprintf("the session helper exited with code %d", h.exitCode)
 		}
 	default:
-		return "el helper dejó de emitir datos y sigue vivo (posible bloqueo interno): revisa %ProgramData%\\bdr\\screenhelper.log"
+		return "the helper stopped emitting data but is still alive (possible internal deadlock): check %ProgramData%\\bdr\\screenhelper.log"
 	}
 }
 

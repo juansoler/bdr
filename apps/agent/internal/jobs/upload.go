@@ -57,7 +57,7 @@ func newUploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, 
 	machine, date string, retentionDays int) (uploadDest, error) {
 	if creds == nil {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "esta operación requiere un destino de almacenamiento (elige destino en el plan o en la acción)"}
+			Message: "this operation requires a storage target (choose a target in the plan or the action)"}
 	}
 	switch creds.Kind {
 	case contracts.RepoKindFilesystem:
@@ -69,7 +69,7 @@ func newUploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, 
 		return newS3UploadDest(ctx, creds, ns, machine, date, retentionDays)
 	default:
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "el destino no soporta upload directo de imagen/VM/LXC (tipo " + creds.Kind + ")"}
+			Message: "the target does not support direct image/VM/LXC upload (type " + creds.Kind + ")"}
 	}
 }
 
@@ -91,11 +91,11 @@ func uploadPrefix(creds *contracts.RepositoryCredentials, ns, machine, date stri
 // directorio (.., /absoluta) para no salir del destino.
 func fsKeyPath(root, key string) (string, error) {
 	if key == "" || strings.HasPrefix(key, "/") || strings.ContainsRune(key, 0) {
-		return "", fmt.Errorf("clave de objeto inválida: %q", key)
+		return "", fmt.Errorf("invalid object key: %q", key)
 	}
 	for _, part := range strings.Split(key, "/") {
 		if part == "" || part == "." || part == ".." {
-			return "", fmt.Errorf("clave de objeto inválida: %q", key)
+			return "", fmt.Errorf("invalid object key: %q", key)
 		}
 	}
 	return filepath.Join(root, filepath.FromSlash(key)), nil
@@ -112,16 +112,16 @@ type fsUploadDest struct {
 func newFSUploadDest(creds *contracts.RepositoryCredentials, ns, machine, date string) (*fsUploadDest, error) {
 	if creds.Path == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "las credenciales del destino no incluyen la ruta física"}
+			Message: "the target credentials do not include the physical path"}
 	}
 	root := filepath.Clean(creds.Path)
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "preparar la ruta del destino: " + err.Error()}
+		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "prepare the target path: " + err.Error()}
 	}
 	prefix := uploadPrefix(creds, ns, machine, date)
 	existing, err := listFSKeys(root)
 	if err != nil {
-		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino: " + err.Error()}
+		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list target: " + err.Error()}
 	}
 	return &fsUploadDest{root: root, prefix: prefix, existing: existing}, nil
 }
@@ -395,7 +395,7 @@ func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials
 	machine, date string, retentionDays int) (*s3UploadDest, error) {
 	if creds.Endpoint == "" || creds.Bucket == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "las credenciales del destino S3 no incluyen endpoint o bucket"}
+			Message: "the S3 target credentials do not include an endpoint or bucket"}
 	}
 	region := creds.Region
 	if region == "" {
@@ -424,12 +424,12 @@ func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials
 	}
 	mc, err := clientFactory()
 	if err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "endpoint del destino inválido"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "invalid target endpoint"}
 	}
 	prefix := uploadPrefix(creds, ns, machine, date)
 	existing, err := listKeys(ctx, mc, creds.Bucket, prefix)
 	if err != nil {
-		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino: " + s3ErrDetail(err)}
+		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list target: " + s3ErrDetail(err)}
 	}
 	return &s3UploadDest{
 		mc: mc, bucket: creds.Bucket, rootPrefix: strings.Trim(creds.Prefix, "/"), prefix: prefix,
@@ -524,7 +524,7 @@ func (u *s3UploadDest) putObject(ctx context.Context, key string, data []byte, n
 		probados = append(probados, s3ModeNames[mode])
 	}
 	return u.uploadErr(key, data,
-		"ningún camino aceptado ("+strings.Join(probados, ", ")+")")
+		"no accepted path ("+strings.Join(probados, ", ")+")")
 }
 
 // uploadErr compone el mensaje de error de una subida: objeto, tamaño, la
@@ -534,7 +534,7 @@ func (u *s3UploadDest) putObject(ctx context.Context, key string, data []byte, n
 func (u *s3UploadDest) uploadErr(key string, data []byte, causa string) error {
 	detalle := ""
 	if d := u.rec.get(); d != "" {
-		detalle = "respuesta del backend: " + d + "; "
+		detalle = "backend response: " + d + "; "
 	}
 	return fmt.Errorf("%s (%s): %s%s", s3KeyName(key), humanBytes(int64(len(data))), detalle, causa)
 }
@@ -608,7 +608,7 @@ func (u *s3UploadDest) putMultipartOnce(ctx context.Context, key string, data []
 	// se advierte: puede quedar un upload huérfano ocupando en el bucket.
 	fail := func(causa error) error {
 		if aerr := core.AbortMultipartUpload(context.WithoutCancel(ctx), u.bucket, key, uploadID); aerr != nil {
-			return fmt.Errorf("%w (abort del multipart también falló: %v; puede quedar un upload huérfano)",
+			return fmt.Errorf("%w (multipart abort also failed: %v; an orphaned upload may remain)",
 				causa, aerr)
 		}
 		return causa
@@ -637,7 +637,7 @@ func (u *s3UploadDest) putMultipartOnce(ctx context.Context, key string, data []
 	}
 	// Un objeto vacío no puede ir multipart: no hay parte que subir.
 	if len(parts) == 0 {
-		return fail(fmt.Errorf("objeto vacío no admite multipart"))
+		return fail(fmt.Errorf("empty object does not support multipart"))
 	}
 	if _, cerr := core.CompleteMultipartUpload(ctx, u.bucket, key, uploadID, parts, opts); cerr != nil {
 		// Carrera conocida de Ceph RGW: si la respuesta del complete se
@@ -716,10 +716,10 @@ func s3ErrDetail(err error) string {
 	}
 	base := ""
 	if resp.Message == "" {
-		base = fmt.Sprintf("HTTP %d, código %s, mensaje vacío, request %q, host %q",
+		base = fmt.Sprintf("HTTP %d, code %s, empty message, request %q, host %q",
 			resp.StatusCode, resp.Code, resp.RequestID, resp.HostID)
 	} else {
-		base = fmt.Sprintf("%v (HTTP %d, código %s, mensaje %q, request %q, host %q)",
+		base = fmt.Sprintf("%v (HTTP %d, code %s, message %q, request %q, host %q)",
 			err, resp.StatusCode, resp.Code, resp.Message, resp.RequestID, resp.HostID)
 	}
 	if resp.Code == "RequestTimeTooSkewed" || strings.Contains(strings.ToLower(resp.Message), "difference between the request time") {
@@ -730,8 +730,8 @@ func s3ErrDetail(err error) string {
 
 // withClockHint añade la explicación accionable del desfase de reloj.
 func withClockHint(msg string) string {
-	return msg + "\n  El reloj del equipo difiere más de 15 min del servidor S3 (la firma usa la hora local)." +
-		"\n  Sincronízalo en el asistente (opción 5) o con: ntpd -n -q -p pool.ntp.org"
+	return msg + "\n  The machine clock differs from the S3 server by more than 15 min (signing uses local time)." +
+		"\n  Synchronize it in the assistant (option 5) or with: ntpd -n -q -p pool.ntp.org"
 }
 
 // putSegment sube un segmento si no existe ya (reanudación incremental).
@@ -807,7 +807,7 @@ func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredential
 	info, ok := contracts.ParseSMBPath(creds.Path)
 	if !ok || info.Share == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: "la ruta SMB del destino no es válida (//servidor/recurso o smb://servidor/recurso)"}
+			Message: "the target SMB path is not valid (//server/share or smb://server/share)"}
 	}
 	dialer := &smb2.Dialer{
 		Initiator: &smb2.NTLMInitiator{
@@ -819,13 +819,13 @@ func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredential
 	sess, err := dialer.Dial(dctx, defaultSMBPort(info.Host))
 	if err != nil {
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD",
-			Message: "conexión SMB a " + info.Host + ": " + err.Error()}
+			Message: "SMB connection to " + info.Host + ": " + err.Error()}
 	}
 	share, err := sess.Mount(info.Share)
 	if err != nil {
 		_ = sess.Logoff()
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD",
-			Message: "no se pudo montar el recurso " + info.Share + ": " + err.Error()}
+			Message: "could not mount the share " + info.Share + ": " + err.Error()}
 	}
 	root := info.Subdir
 	if p := strings.Trim(creds.Prefix, "/"); p != "" {
@@ -839,7 +839,7 @@ func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredential
 	if err != nil {
 		_ = share.Umount()
 		_ = sess.Logoff()
-		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "listar destino SMB: " + err.Error()}
+		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list SMB target: " + err.Error()}
 	}
 	return &smbUploadDest{
 		sess: sess, share: share, root: root,

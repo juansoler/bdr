@@ -92,7 +92,7 @@ export default function PGPage() {
       setTargets(tg.items ?? []);
       setPoints((rp.items ?? []).filter((r) => r.kind === "pg") as PGPoint[]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo cargar la información PostgreSQL.");
+      setError(err instanceof ApiError ? err.message : "Could not load PostgreSQL information.");
     } finally {
       setLoading(false);
     }
@@ -109,7 +109,7 @@ export default function PGPage() {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Operación fallida.");
+      setError(err instanceof ApiError ? err.message : "Operation failed.");
     } finally {
       setBusy(null);
     }
@@ -154,7 +154,7 @@ export default function PGPage() {
   const runDump = () =>
     act("dump", async () => {
       if (!agentId || !database || !targetId) {
-        setError("Elige agente, destino y base de datos.");
+        setError("Choose an agent, target and database.");
         return;
       }
       const res = await api<{ job_id: string }>("/api/v1/admin/pg/dump", token, {
@@ -164,14 +164,14 @@ export default function PGPage() {
           storage_target_id: targetId, retention_days: Number(retentionDays) || 0,
         }),
       });
-      setNotice(`Dump lanzado: job ${res.job_id}.`);
+      setNotice(`Dump started: job ${res.job_id}.`);
       setTimeout(load, 4000);
     });
 
   const runInventory = () =>
     act("inventory", async () => {
       if (!agentId) {
-        setError("Elige un agente.");
+        setError("Choose an agent.");
         return;
       }
       setDbBusy(true);
@@ -179,7 +179,7 @@ export default function PGPage() {
         method: "POST",
         body: JSON.stringify({ agent_id: agentId, host, port, user }),
       });
-      setNotice(`Inventario lanzado: job ${res.job_id}.`);
+      setNotice(`Inventory started: job ${res.job_id}.`);
       // El resultado queda en el detalle del job; el operador puede abrirlo.
       setTimeout(() => setDbBusy(false), 1000);
     });
@@ -201,11 +201,11 @@ export default function PGPage() {
     act("restore", async () => {
       if (!restoreFor?.pg?.repo_uri) return;
       if (!dstAgentId || !dstDB) {
-        setError("Elige agente y base de destino.");
+        setError("Choose the destination agent and database.");
         return;
       }
       if (!restoreConfirm) {
-        setError("Confirma la restauración.");
+        setError("Confirm the restore.");
         return;
       }
       const res = await api<{ job_id: string }>("/api/v1/admin/pg/restore", token, {
@@ -216,7 +216,7 @@ export default function PGPage() {
           repo_uri: restoreFor.pg.repo_uri,
         }),
       });
-      setNotice(`Restauración lanzada: job ${res.job_id}.`);
+      setNotice(`Restore started: job ${res.job_id}.`);
       setRestoreFor(null);
     });
 
@@ -224,7 +224,7 @@ export default function PGPage() {
     <div>
       <h1 className="font-display text-3xl uppercase tracking-wide text-slate-100">PostgreSQL</h1>
       <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.28em] text-slate-500">
-        pg_dump custom · verificación pg_restore --list · restauración con createdb
+        pg_dump custom · pg_restore --list verification · createdb restore
       </p>
 
       {notice ? (
@@ -237,37 +237,37 @@ export default function PGPage() {
       ) : null}
 
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Operaciones</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Operations</h2>
         <p className="mt-1 font-mono text-[10px] text-slate-600">
-          La contraseña va en la variable de entorno BDR_PG_PASSWORD del servicio del agente (nunca viaja por la API).
+          The password goes in the BDR_PG_PASSWORD environment variable of the agent service (it never travels over the API).
         </p>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
-          <Field label="Agente (host PG)">
+          <Field label="Agent (PG host)">
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)}
               className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none">
-              <option value="">— elige agente —</option>
+              <option value="">— choose agent —</option>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.hostname}</option>)}
             </select>
           </Field>
-          <Field label="Host" hint="vacío = socket local">
+          <Field label="Host" hint="empty = local socket">
             <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" />
           </Field>
-          <Field label="Puerto" hint={pgInstances.length
-            ? `instancias detectadas: ${pgInstances.map((i) => `${i.service ?? "?"}${i.port ? ":" + i.port : ""}`).join(", ")}`
-            : "elige agente para autodetectar"}>
+          <Field label="Port" hint={pgInstances.length
+            ? `detected instances: ${pgInstances.map((i) => `${i.service ?? "?"}${i.port ? ":" + i.port : ""}`).join(", ")}`
+            : "choose an agent to auto-detect"}>
             <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432" />
           </Field>
-          <Field label="Usuario">
+          <Field label="User">
             <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="postgres" />
           </Field>
-          <Field label="Base de datos" hint={dbBusy ? "inventario en marcha…" : "escribe el nombre o usa Inventario"}>
+          <Field label="Database" hint={dbBusy ? "inventory running…" : "type the name or use Inventory"}>
             {dbList.length > 0 ? (
               <select value={database} onChange={(e) => setDatabase(e.target.value)}
                 className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none">
-                <option value="">— elige base —</option>
+                <option value="">— choose database —</option>
                 {dbList.map((d) => (
                   <option key={d.name} value={d.name} disabled={!d.dumpable}>
-                    {d.name}{d.is_system ? " · sistema" : ""}
+                    {d.name}{d.is_system ? " · system" : ""}
                   </option>
                 ))}
               </select>
@@ -275,10 +275,10 @@ export default function PGPage() {
               <Input value={database} onChange={(e) => setDatabase(e.target.value)} placeholder="app" />
             )}
           </Field>
-          <Field label="Destino" hint="S3 o filesystem/SMB">
+          <Field label="Target" hint="S3 or filesystem/SMB">
             <select value={targetId} onChange={(e) => setTargetId(e.target.value)}
               className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none">
-              <option value="">— elige destino —</option>
+              <option value="">— choose target —</option>
               {targets.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}{t.prefix ? "/" + t.prefix : ""}
@@ -286,31 +286,31 @@ export default function PGPage() {
               ))}
             </select>
           </Field>
-          <Field label="Retención (días)" hint="Object Lock GOVERNANCE en S3; 0 = la del destino">
+          <Field label="Retention (days)" hint="Object Lock GOVERNANCE on S3; 0 = the target's">
             <Input value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} inputMode="numeric" />
           </Field>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button loading={busy === "dump"} onClick={runDump}>Dump ahora</Button>
-          <Button variant="ghost" loading={busy === "inventory"} onClick={runInventory}>Inventario</Button>
+          <Button loading={busy === "dump"} onClick={runDump}>Dump now</Button>
+          <Button variant="ghost" loading={busy === "inventory"} onClick={runInventory}>Inventory</Button>
         </div>
       </div>
 
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Puntos de restauración</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Restore points</h2>
         {loading ? (
-          <p className="mt-3 text-sm text-slate-500">Cargando…</p>
+          <p className="mt-3 text-sm text-slate-500">Loading…</p>
         ) : points.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">Sin dumps aún. Lanza uno arriba.</p>
+          <p className="mt-3 text-sm text-slate-500">No dumps yet. Start one above.</p>
         ) : (
           <table className="mt-4 w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-ink-700 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                <th className="py-2 pr-4">Fecha</th>
-                <th className="py-2 pr-4">Base</th>
-                <th className="py-2 pr-4">Tamaño</th>
-                <th className="py-2 pr-4">Verif.</th>
-                <th className="py-2 pr-4">Acciones</th>
+                <th className="py-2 pr-4">Date</th>
+                <th className="py-2 pr-4">Database</th>
+                <th className="py-2 pr-4">Size</th>
+                <th className="py-2 pr-4">Verify</th>
+                <th className="py-2 pr-4">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -321,7 +321,7 @@ export default function PGPage() {
                   <td className="py-2 pr-4 font-mono text-xs">{fmtSize(rp.size_bytes)}</td>
                   <td className="py-2 pr-4">
                     <span className={cx("font-mono text-xs", rp.pg?.verified ? "text-emerald-400" : "text-slate-500")}>
-                      {rp.pg?.verified ? "índice OK" : "sin verificar"}
+                      {rp.pg?.verified ? "index OK" : "not verified"}
                     </span>
                   </td>
                   <td className="py-2 pr-4">
@@ -332,11 +332,11 @@ export default function PGPage() {
                           const res = await api<{ job_id: string }>("/api/v1/admin/pg/verify", token, {
                             method: "POST", body: JSON.stringify({ repo_uri: rp.snapshot_id }),
                           });
-                          setNotice(`Verificación lanzada: job ${res.job_id}.`);
+                          setNotice(`Verification started: job ${res.job_id}.`);
                         })}>
-                        Verificar
+                        Verify
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => openRestore(rp)}>Restaurar</Button>
+                      <Button size="sm" variant="ghost" onClick={() => openRestore(rp)}>Restore</Button>
                     </div>
                   </td>
                 </tr>
@@ -347,49 +347,49 @@ export default function PGPage() {
       </div>
 
       {restoreFor ? (
-        <Modal kicker="PostgreSQL" title={`Restaurar ${restoreFor.pg?.database}`} onClose={() => setRestoreFor(null)} wide>
+        <Modal kicker="PostgreSQL" title={`Restore ${restoreFor.pg?.database}`} onClose={() => setRestoreFor(null)} wide>
           <div className="space-y-5">
             <div className="border border-alert/50 bg-alert/10 px-3 py-2 font-mono text-xs text-alert">
-              El restore crea o reemplaza la base destino en el motor elegido (createdb + pg_restore).
+              The restore creates or replaces the destination database on the chosen engine (createdb + pg_restore).
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Agente destino">
+              <Field label="Destination agent">
                 <select value={dstAgentId} onChange={(e) => setDstAgentId(e.target.value)}
                   className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none">
-                  <option value="">— elige agente —</option>
+                  <option value="">— choose agent —</option>
                   {agents.map((a) => <option key={a.id} value={a.id}>{a.hostname}</option>)}
                 </select>
               </Field>
-              <Field label="Host destino" hint="vacío = socket local del agente">
+              <Field label="Destination host" hint="empty = agent local socket">
                 <Input value={dstHost} onChange={(e) => setDstHost(e.target.value)} />
               </Field>
-              <Field label="Puerto destino">
+              <Field label="Destination port">
                 <Input value={dstPort} onChange={(e) => setDstPort(e.target.value)} />
               </Field>
-              <Field label="Usuario destino">
+              <Field label="Destination user">
                 <Input value={dstUser} onChange={(e) => setDstUser(e.target.value)} />
               </Field>
-              <Field label="Base destino">
+              <Field label="Destination database">
                 <Input value={dstDB} onChange={(e) => setDstDB(e.target.value)} />
               </Field>
             </div>
             <div className="flex flex-wrap gap-6 font-mono text-xs text-slate-300">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={dstCreate} onChange={(e) => setDstCreate(e.target.checked)} />
-                createdb (motor limpio)
+                createdb (clean engine)
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={dstDrop} onChange={(e) => setDstDrop(e.target.checked)} />
-                --clean --if-exists (reemplazar contenido)
+                --clean --if-exists (replace contents)
               </label>
             </div>
             <label className="flex items-center gap-2 font-mono text-xs text-slate-300">
               <input type="checkbox" checked={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.checked)} />
-              Confirmo la restauración en {dstDB || "—"}
+              I confirm the restore into {dstDB || "—"}
             </label>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setRestoreFor(null)}>Cancelar</Button>
-              <Button variant="danger" loading={busy === "restore"} onClick={launchRestore}>Restaurar</Button>
+              <Button variant="ghost" onClick={() => setRestoreFor(null)}>Cancel</Button>
+              <Button variant="danger" loading={busy === "restore"} onClick={launchRestore}>Restore</Button>
             </div>
           </div>
         </Modal>

@@ -29,8 +29,8 @@ const maxBinarySize = 512 << 20
 // Errores esperables: el llamante los registra y reintenta en el siguiente
 // heartbeat; nunca dejan el binario en estado intermedio.
 var (
-	ErrNoChange = errors.New("la versión ofrecida coincide con la local")
-	ErrBadSHA   = errors.New("el binario descargado no coincide con el SHA-256 del servidor")
+	ErrNoChange = errors.New("the offered version matches the local one")
+	ErrBadSHA   = errors.New("the downloaded binary does not match the server SHA-256")
 )
 
 // Replace descarga u.URL, verifica u.SHA256 y sustituye el ejecutable en
@@ -49,7 +49,7 @@ var (
 func Replace(ctx context.Context, log *logging.Logger, u contracts.AgentUpgrade, restart func(exe string) error, hc *http.Client) error {
 	exe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("ruta del ejecutable: %w", err)
+		return fmt.Errorf("executable path: %w", err)
 	}
 	return ReplaceAt(ctx, log, exe, u, restart, hc)
 }
@@ -77,23 +77,23 @@ func ReplaceAt(ctx context.Context, log *logging.Logger, exe string, u contracts
 		cleanup()
 		return err
 	}
-	log.Info("binario nuevo verificado", "sha256", u.SHA256, "version", u.Version)
+	log.Info("new binary verified", "sha256", u.SHA256, "version", u.Version)
 
 	// Preserva el binario actual para rollback y coloca el nuevo.
 	old := exe + ".old"
 	_ = os.Remove(old)
 	if err := os.Rename(exe, old); err != nil {
 		cleanup()
-		return fmt.Errorf("respaldo del binario actual: %w", err)
+		return fmt.Errorf("backup of the current binary: %w", err)
 	}
 	if err := os.Rename(tmpName, exe); err != nil {
 		// Restaura: el agente sigue con el binario que estaba en marcha.
 		_ = os.Rename(old, exe)
 		cleanup()
-		return fmt.Errorf("colocación del binario nuevo: %w", err)
+		return fmt.Errorf("placing the new binary: %w", err)
 	}
 	if err := os.Chmod(exe, 0o755); err != nil {
-		log.Warn("permisos del binario nuevo", "error", err.Error())
+		log.Warn("new binary permissions", "error", err.Error())
 	}
 	log.Info("binario reemplazado; reiniciando", "old", old)
 	return restart(exe)
@@ -123,7 +123,7 @@ func downloadVerified(ctx context.Context, hc *http.Client, url, wantSHA string,
 		return "", err
 	}
 	if n > maxBinarySize {
-		return "", fmt.Errorf("descarga supera el límite de %d MB", maxBinarySize>>20)
+		return "", fmt.Errorf("download exceeds the %d MB limit", maxBinarySize>>20)
 	}
 	got := hex.EncodeToString(h.Sum(nil))
 	if !strings.EqualFold(got, wantSHA) {

@@ -351,7 +351,7 @@ func TestFixUEFIBootWarnsWithoutLoader(t *testing.T) {
 	fixUEFIBoot(context.Background(), "/dev/vda", espDiskFixture(), uefiManifest(), func(m string) {
 		avisos = append(avisos, m)
 	})
-	if len(avisos) != 1 || !strings.Contains(avisos[0], "no se encontró ningún cargador EFI") {
+	if len(avisos) != 1 || !strings.Contains(avisos[0], "no EFI loader found on the ESP") {
 		t.Fatalf("avisos = %v", avisos)
 	}
 	if len(*calls) != 0 {
@@ -458,7 +458,7 @@ func TestFinalizeESPForVMWithoutLoaderWarns(t *testing.T) {
 	finalizeESPForVM(context.Background(), "/dev/pve/vm-102-disk-0", espDiskFixture(), uefiManifest(), func(m string) {
 		avisos = append(avisos, m)
 	})
-	if len(avisos) != 1 || !strings.Contains(avisos[0], "no contiene ningún cargador EFI") {
+	if len(avisos) != 1 || !strings.Contains(avisos[0], "contains no EFI loader") {
 		t.Fatalf("avisos = %v", avisos)
 	}
 }

@@ -196,7 +196,7 @@ func espPartition(disk pkgimg.Disk) (int, pkgimg.Partition, bool) {
 func mountESPLoop(ctx context.Context, dev string, part pkgimg.Partition, writable bool) (string, func(), error) {
 	noop := func() {}
 	if part.Offset <= 0 || part.Size <= 0 {
-		return "", noop, fmt.Errorf("la partición ESP del manifiesto no tiene offset/tamaño")
+		return "", noop, fmt.Errorf("the manifest ESP partition has no offset/size")
 	}
 	loop, detach, err := attachLoop(ctx, dev, part)
 	if err != nil {
@@ -261,7 +261,7 @@ func attachLoop(ctx context.Context, dev string, part pkgimg.Partition) (string,
 	}
 	loop := firstLoopDevice(out)
 	if loop == "" {
-		return "", noop, fmt.Errorf("losetup -f no devolvió ningún dispositivo (%q)", strings.TrimSpace(out))
+		return "", noop, fmt.Errorf("losetup -f returned no device (%q)", strings.TrimSpace(out))
 	}
 	if out, err := execCmd(ctx, 20*time.Second, "losetup", "-o", off, loop, dev); err != nil {
 		return "", noop, fmt.Errorf("losetup -o %s %s %s: %w (%s)", off, loop, dev, err, strings.TrimSpace(out))
@@ -434,7 +434,7 @@ func fixUEFIBoot(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkg
 	}
 	if _, err := os.Stat(efiFirmwarePath); err != nil {
 		if manifestBootMode(manifest) == "uefi" {
-			warn("aviso: la imagen origen era UEFI pero este equipo arrancó en modo BIOS/Legacy; activa UEFI en el firmware para que el sistema restaurado arranque")
+			warn("warning: the source image was UEFI but this machine booted in BIOS/Legacy mode; enable UEFI in the firmware so the restored system boots")
 		}
 		return
 	}
@@ -459,13 +459,13 @@ func fixUEFIBoot(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkg
 		defer cleanup()
 		loader, found = detectESPLoader(mnt, hint)
 	} else {
-		warn(fmt.Sprintf("aviso: no se pudo inspeccionar la ESP de %s (%v)", dev, merr))
+		warn(fmt.Sprintf("warning: could not inspect the ESP of %s (%v)", dev, merr))
 	}
 	if !found {
 		if !windows {
 			// Copiar grub a \EFI\BOOT rompería el prefix compilado y la cadena
 			// Secure Boot: mejor no arrancar «a medias» y decirlo claro.
-			warn(fmt.Sprintf("aviso: no se encontró ningún cargador EFI en la ESP de %s; registra la entrada a mano con: efibootmgr --create --disk %s --part %d --label '<distro>' --loader '\\EFI\\<distro>\\grubx64.efi'",
+			warn(fmt.Sprintf("warning: no EFI loader found on the ESP of %s; register the entry manually with: efibootmgr --create --disk %s --part %d --label '<distro>' --loader '\\EFI\\<distro>\\grubx64.efi'",
 				dev, dev, partNum))
 			return
 		}
@@ -482,7 +482,7 @@ func fixUEFIBoot(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkg
 		out, err = execCmd(ctx, 10*time.Second, "efibootmgr")
 	}
 	if err != nil {
-		warn(fmt.Sprintf("aviso: no se pudo leer la NVRAM UEFI (%v); se intenta crear la entrada igualmente", err))
+		warn(fmt.Sprintf("warning: could not read the UEFI NVRAM (%v); attempting to create the entry anyway", err))
 	}
 	order, entries := parseEfibootmgrVerbose(out)
 	if len(order) == 0 && err != nil {
@@ -499,7 +499,7 @@ func fixUEFIBoot(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkg
 
 	num, cerr := createUEFIEntry(ctx, dev, partNum, loader.Path, loader.Label)
 	if cerr != nil {
-		warn(fmt.Sprintf("aviso: no se pudo registrar la entrada UEFI %q en %s (%v); la placa usará el cargador fallback de la ESP", loader.Label, dev, cerr))
+		warn(fmt.Sprintf("warning: could not register UEFI entry %q on %s (%v); the board will use the ESP fallback loader", loader.Label, dev, cerr))
 		return
 	}
 
@@ -515,7 +515,7 @@ func fixUEFIBoot(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkg
 	}
 	if num != "" && mounted && !hasEntryForThisESP {
 		if berr := prependBootOrder(ctx, num); berr != nil {
-			warn(fmt.Sprintf("aviso: entrada %s creada pero no se pudo poner la primera en BootOrder (%v)", num, berr))
+			warn(fmt.Sprintf("warning: entry %s created but could not put it first in BootOrder (%v)", num, berr))
 		}
 	}
 }
@@ -617,7 +617,7 @@ func finalizeESPForVM(ctx context.Context, dev string, disk pkgimg.Disk, manifes
 	}
 	mnt, cleanup, err := mountESPFunc(ctx, dev, esp, true)
 	if err != nil {
-		warn(fmt.Sprintf("aviso: no se pudo montar la ESP del disco virtual (%v); la VM puede no arrancar", err))
+		warn(fmt.Sprintf("warning: could not mount the virtual disk ESP (%v); the VM may not boot", err))
 		return
 	}
 	defer cleanup()
@@ -626,17 +626,17 @@ func finalizeESPForVM(ctx context.Context, dev string, disk pkgimg.Disk, manifes
 	if !found {
 		if strings.EqualFold(manifest.Host.OSFamily, "windows") {
 			if err := ensureESPFallbackLoader(mnt); err != nil {
-				warn(fmt.Sprintf("aviso: no se pudo copiar el cargador fallback de Windows (%v)", err))
+				warn(fmt.Sprintf("warning: could not copy the Windows fallback loader (%v)", err))
 			}
 			return
 		}
-		warn("aviso: la ESP restaurada no contiene ningún cargador EFI; la VM no arrancará hasta que se instale uno")
+		warn("warning: the restored ESP contains no EFI loader; the VM will not boot until one is installed")
 		return
 	}
 	if _, ok := resolveCasePath(mnt, []string{"EFI", "Boot", "bootx64.efi"}); ok {
 		return
 	}
 	if err := writeESPFallbackLoader(mnt, loader); err != nil {
-		warn(fmt.Sprintf("aviso: no se pudo preparar el cargador fallback EFI (%v)", err))
+		warn(fmt.Sprintf("warning: could not prepare the EFI fallback loader (%v)", err))
 	}
 }

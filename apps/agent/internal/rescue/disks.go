@@ -137,7 +137,7 @@ func ParseKernelCmdline(line string) KernelCmdlineParams {
 // bloqueados aquellos que tengan particiones montadas (incluido el USB/ISO de rescate).
 func DiscoverCandidateDisks() ([]CandidateDisk, error) {
 	if runtime.GOOS != "linux" {
-		return nil, fmt.Errorf("la detección automática de discos físicos requiere Linux (SO actual: %s)", runtime.GOOS)
+		return nil, fmt.Errorf("automatic physical disk detection requires Linux (current OS: %s)", runtime.GOOS)
 	}
 	mounted := mountedBlockDevices()
 
@@ -201,7 +201,7 @@ func discoverViaLsblk(mounted map[string]string) ([]CandidateDisk, error) {
 		rm := asBool(d.Removable)
 		reason := ""
 		if ro {
-			reason = "solo lectura"
+			reason = "read-only"
 		}
 		if mnt := checkNodeMounted(d, mounted); mnt != "" {
 			reason = "en uso / medio de rescate (" + mnt + ")"
@@ -261,7 +261,7 @@ func discoverViaSysBlock(mounted map[string]string) ([]CandidateDisk, error) {
 
 		reason := ""
 		if ro {
-			reason = "solo lectura"
+			reason = "read-only"
 		}
 		for mdev, mp := range mounted {
 			if mdev == devPath || strings.HasPrefix(mdev, devPath) {

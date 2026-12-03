@@ -22,7 +22,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin border border-signal border-t-transparent" />
           <p className="mt-4 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-            Iniciando consola
+            Starting console
           </p>
         </div>
       </div>

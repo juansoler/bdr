@@ -263,11 +263,11 @@ func (e *Executor) SetPGRunner(r PGRunner) { e.pgRunner = r }
 func (e *Executor) executeBackupLXC(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.lxcRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta backup de contenedores LXC (actualiza el agente en el nodo PVE)"}
+			Message: "this agent does not support LXC container backup (update the agent on the PVE node)"}
 	}
 	var payload contracts.BackupLXCJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.lxcRunner.BackupLXC(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -278,11 +278,11 @@ func (e *Executor) executeBackupLXC(ctx context.Context, job contracts.JobView, 
 func (e *Executor) executeRestoreLXC(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.lxcRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta restore de contenedores LXC (actualiza el agente en el nodo PVE)"}
+			Message: "this agent does not support LXC container restore (update the agent on the PVE node)"}
 	}
 	var payload contracts.RestoreLXCJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.lxcRunner.RestoreLXC(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -293,11 +293,11 @@ func (e *Executor) executeRestoreLXC(ctx context.Context, job contracts.JobView,
 func (e *Executor) executeSQLBackup(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLBackupJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.Backup(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -308,11 +308,11 @@ func (e *Executor) executeSQLBackup(ctx context.Context, job contracts.JobView, 
 func (e *Executor) executeSQLRestore(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLRestoreJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.Restore(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -323,11 +323,11 @@ func (e *Executor) executeSQLRestore(ctx context.Context, job contracts.JobView,
 func (e *Executor) executeSQLVerify(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLVerifyJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.Verify(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -338,11 +338,11 @@ func (e *Executor) executeSQLVerify(ctx context.Context, job contracts.JobView, 
 func (e *Executor) executeSQLInventory(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLInventoryJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.Inventory(ctx, payload)
 }
@@ -350,7 +350,7 @@ func (e *Executor) executeSQLInventory(ctx context.Context, job contracts.JobVie
 func (e *Executor) executeSQLDiscover(ctx context.Context, job contracts.JobView) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	return e.sqlRunner.Discover(ctx)
 }
@@ -358,7 +358,7 @@ func (e *Executor) executeSQLDiscover(ctx context.Context, job contracts.JobView
 func (e *Executor) executePGDiscover(ctx context.Context, job contracts.JobView) (json.RawMessage, error) {
 	if e.pgRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor PostgreSQL (actualiza el agente, versión >= 0.16.20)"}
+			Message: "this agent does not support the PostgreSQL engine (update the agent, version >= 0.16.20)"}
 	}
 	return e.pgRunner.Discover(ctx)
 }
@@ -366,11 +366,11 @@ func (e *Executor) executePGDiscover(ctx context.Context, job contracts.JobView)
 func (e *Executor) executeSQLCheckDB(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLCheckDBJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.CheckDB(ctx, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -381,11 +381,11 @@ func (e *Executor) executeSQLCheckDB(ctx context.Context, job contracts.JobView,
 func (e *Executor) executeSQLCertBackup(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.sqlRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor SQL Server (instala el agente en el host SQL, versión >= 0.14.0)"}
+			Message: "this agent does not support the SQL Server engine (install the agent on the SQL host, version >= 0.14.0)"}
 	}
 	var payload contracts.SQLCertBackupJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.sqlRunner.CertBackup(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -396,11 +396,11 @@ func (e *Executor) executeSQLCertBackup(ctx context.Context, job contracts.JobVi
 func (e *Executor) executePGDump(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.pgRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor PostgreSQL (actualiza el agente, versión >= 0.16.20)"}
+			Message: "this agent does not support the PostgreSQL engine (update the agent, version >= 0.16.20)"}
 	}
 	var payload contracts.PGDumpJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.pgRunner.Dump(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -411,11 +411,11 @@ func (e *Executor) executePGDump(ctx context.Context, job contracts.JobView, opt
 func (e *Executor) executePGRestore(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.pgRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor PostgreSQL (actualiza el agente, versión >= 0.16.20)"}
+			Message: "this agent does not support the PostgreSQL engine (update the agent, version >= 0.16.20)"}
 	}
 	var payload contracts.PGRestoreJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.pgRunner.Restore(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -426,11 +426,11 @@ func (e *Executor) executePGRestore(ctx context.Context, job contracts.JobView, 
 func (e *Executor) executePGVerify(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.pgRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor PostgreSQL (actualiza el agente, versión >= 0.16.20)"}
+			Message: "this agent does not support the PostgreSQL engine (update the agent, version >= 0.16.20)"}
 	}
 	var payload contracts.PGVerifyJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.pgRunner.Verify(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -441,11 +441,11 @@ func (e *Executor) executePGVerify(ctx context.Context, job contracts.JobView, o
 func (e *Executor) executePGInventory(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.pgRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta el motor PostgreSQL (actualiza el agente, versión >= 0.16.20)"}
+			Message: "this agent does not support the PostgreSQL engine (update the agent, version >= 0.16.20)"}
 	}
 	var payload contracts.PGInventoryJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.pgRunner.Inventory(ctx, payload)
 }
@@ -453,11 +453,11 @@ func (e *Executor) executePGInventory(ctx context.Context, job contracts.JobView
 func (e *Executor) executeBackupVM(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.vmRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta backup de VMs (instálalo en el nodo PVE con agente >= 0.7.0)"}
+			Message: "this agent does not support VM backup (install it on the PVE node with agent >= 0.7.0)"}
 	}
 	var payload contracts.BackupVMJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.vmRunner.BackupVM(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -468,11 +468,11 @@ func (e *Executor) executeBackupVM(ctx context.Context, job contracts.JobView, o
 func (e *Executor) executeRestoreVM(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.vmRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta restore de VMs (instálalo en el nodo PVE con agente >= 0.7.0)"}
+			Message: "this agent does not support VM restore (install it on the PVE node with agent >= 0.7.0)"}
 	}
 	var payload contracts.RestoreVMJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.vmRunner.RestoreVM(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -483,11 +483,11 @@ func (e *Executor) executeRestoreVM(ctx context.Context, job contracts.JobView, 
 func (e *Executor) executeBackupImage(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	if e.imageRunner == nil {
 		return nil, &CodeError{Code: "E_JOB_TYPE",
-			Message: "este agente no soporta captura de imagen (actualiza a >= 0.6.0)"}
+			Message: "this agent does not support image capture (update to >= 0.6.0)"}
 	}
 	var payload contracts.ImageJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.imageRunner.Capture(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -498,16 +498,16 @@ func (e *Executor) executeBackupImage(ctx context.Context, job contracts.JobView
 func (e *Executor) executeBackup(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	var payload contracts.BackupJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	if len(payload.Paths) == 0 {
-		return nil, &CodeError{Code: "E_PLAN_EMPTY", Message: "el plan no tiene rutas"}
+		return nil, &CodeError{Code: "E_PLAN_EMPTY", Message: "the plan has no paths"}
 	}
 
 	start := time.Now()
 	result := contracts.BackupJobResult{Snapshots: make([]contracts.SnapshotSummary, 0, len(payload.Paths))}
 	if payload.Retention != nil {
-		result.RetentionNote = "política de retención aplicada a las rutas del plan"
+		result.RetentionNote = "retention policy applied to the plan paths"
 	}
 
 	for i, p := range payload.Paths {
@@ -516,7 +516,7 @@ func (e *Executor) executeBackup(ctx context.Context, job contracts.JobView, opt
 		}
 		base := (i * 100) / len(payload.Paths)
 		e.progress(opts, Progress{Percent: base, Message: "capturando " + p, BytesDone: result.BytesTotal})
-		e.log(opts, "info", fmt.Sprintf("iniciando captura de %s", p))
+		e.log(opts, "info", fmt.Sprintf("starting capture of %s", p))
 
 		res, err := e.Runner.Snapshot(ctx, SnapshotRequest{
 			Path:        p,
@@ -543,13 +543,13 @@ func (e *Executor) executeBackup(ctx context.Context, job contracts.JobView, opt
 			Percent: done, Message: fmt.Sprintf("capturado %s", p),
 			BytesDone: result.BytesTotal, BytesTotal: result.BytesTotal,
 		})
-		e.log(opts, "info", fmt.Sprintf("captura completada de %s (%d bytes)", p, res.Summary.SizeBytes))
+		e.log(opts, "info", fmt.Sprintf("capture completed of %s (%d bytes)", p, res.Summary.SizeBytes))
 	}
 
 	result.DurationMS = time.Since(start).Milliseconds()
 	out, err := json.Marshal(result)
 	if err != nil {
-		return nil, &CodeError{Code: "E_INTERNAL", Message: "no se pudo serializar el resultado"}
+		return nil, &CodeError{Code: "E_INTERNAL", Message: "could not serialize the result"}
 	}
 	return out, nil
 }
@@ -557,14 +557,14 @@ func (e *Executor) executeBackup(ctx context.Context, job contracts.JobView, opt
 func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
 	var payload contracts.RestoreJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "payload del job inválido"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	sourceID := strings.TrimSpace(payload.SnapshotID)
 	if sourceID == "" {
 		sourceID = strings.TrimSpace(payload.RootObjectID)
 	}
 	if sourceID == "" {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "el job de restauración no indica snapshot"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "the restore job does not specify a snapshot"}
 	}
 
 	items := payload.Items
@@ -603,13 +603,13 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 			if exists, err := pathExists(dest); err != nil || exists {
 				return nil, &CodeError{
 					Code:    "E_RESTORE_DEST",
-					Message: "el destino ya existe y no se permite sobrescribir: " + dest,
+					Message: "the destination already exists and overwriting is not allowed: " + dest,
 				}
 			}
 		}
 		if item != "" {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-				return nil, &CodeError{Code: "E_RESTORE_DEST", Message: "no se pudo crear el directorio destino: " + err.Error()}
+				return nil, &CodeError{Code: "E_RESTORE_DEST", Message: "could not create the destination directory: " + err.Error()}
 			}
 		}
 
@@ -661,13 +661,13 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 					if ctx.Err() != nil {
 						return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
 					}
-					return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "verificación bit a bit fallida: " + verr.Error()}
+					return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "bit-for-bit verification failed: " + verr.Error()}
 				}
 				ri.Verified = true
 				ri.VerifiedFiles = rep.FilesChecked
 				ri.VerifiedBytes = rep.BytesChecked
 				ri.RootSHA256 = rep.RootSHA256
-				e.log(opts, "info", fmt.Sprintf("verificación bit a bit OK en %s (%d archivos, %d bytes)", dest, rep.FilesChecked, rep.BytesChecked))
+				e.log(opts, "info", fmt.Sprintf("bit-for-bit verification OK at %s (%d files, %d bytes)", dest, rep.FilesChecked, rep.BytesChecked))
 			} else {
 				allVerified = false
 			}
@@ -677,14 +677,14 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 
 		result.Restored = append(result.Restored, ri)
 		e.progress(opts, Progress{Percent: ((i + 1) * 100) / len(items), Message: "restaurado " + dest})
-		e.log(opts, "info", fmt.Sprintf("restauración completada en %s (%d archivos)", dest, res.Files))
+		e.log(opts, "info", fmt.Sprintf("restore completed at %s (%d files)", dest, res.Files))
 	}
 
 	result.Verified = verify && allVerified
 	result.DurationMS = time.Since(start).Milliseconds()
 	out, err := json.Marshal(result)
 	if err != nil {
-		return nil, &CodeError{Code: "E_INTERNAL", Message: "no se pudo serializar el resultado"}
+		return nil, &CodeError{Code: "E_INTERNAL", Message: "could not serialize the result"}
 	}
 	return out, nil
 }
@@ -694,19 +694,19 @@ func (e *Executor) executeRestore(ctx context.Context, job contracts.JobView, op
 func ValidateRestoreItem(item string) error {
 	s := strings.TrimSpace(item)
 	if s == "" {
-		return &CodeError{Code: "E_PAYLOAD", Message: "elemento de restauración vacío"}
+		return &CodeError{Code: "E_PAYLOAD", Message: "empty restore item"}
 	}
 	norm := strings.ReplaceAll(s, `\`, "/")
 	if strings.HasPrefix(norm, "/") || isAbsPattern(norm, true) {
-		return &CodeError{Code: "E_PAYLOAD", Message: "el elemento de restauración no puede ser absoluto: " + item}
+		return &CodeError{Code: "E_PAYLOAD", Message: "the restore item cannot be absolute: " + item}
 	}
 	clean := path.Clean(norm)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-		return &CodeError{Code: "E_PAYLOAD", Message: "el elemento de restauración sale del snapshot: " + item}
+		return &CodeError{Code: "E_PAYLOAD", Message: "the restore item escapes the snapshot: " + item}
 	}
 	for _, part := range strings.Split(norm, "/") {
 		if part == ".." {
-			return &CodeError{Code: "E_PAYLOAD", Message: "el elemento de restauración sale del snapshot: " + item}
+			return &CodeError{Code: "E_PAYLOAD", Message: "the restore item escapes the snapshot: " + item}
 		}
 	}
 	return nil
@@ -717,12 +717,12 @@ func ValidateRestoreItem(item string) error {
 func ValidateRestoreDestination(dest string, inPlace bool) error {
 	if strings.TrimSpace(dest) == "" {
 		if inPlace {
-			return &CodeError{Code: "E_RESTORE_DEST", Message: "la restauración en el sitio requiere source_path"}
+			return &CodeError{Code: "E_RESTORE_DEST", Message: "in-place restore requires source_path"}
 		}
-		return &CodeError{Code: "E_RESTORE_DEST", Message: "el destino de restauración es obligatorio"}
+		return &CodeError{Code: "E_RESTORE_DEST", Message: "the restore destination is required"}
 	}
 	if !filepath.IsAbs(dest) {
-		return &CodeError{Code: "E_RESTORE_DEST", Message: "el destino debe ser una ruta absoluta: " + dest}
+		return &CodeError{Code: "E_RESTORE_DEST", Message: "the destination must be an absolute path: " + dest}
 	}
 	return nil
 }

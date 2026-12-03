@@ -111,9 +111,9 @@ func CleanupOrphanVSSShadows(dataDir string, log *logging.Logger) {
 		for _, rec := range records {
 			if rec.ID != "" {
 				if derr := deleteVSSShadowCopy(rec.ID); derr != nil && log != nil {
-					log.Warn("no se pudo limpiar sombra VSS huérfana", "shadow_id", rec.ID, "error", derr.Error())
+					log.Warn("could not clean orphaned VSS shadow", "shadow_id", rec.ID, "error", derr.Error())
 				} else if log != nil {
-					log.Info("sombra VSS huérfana eliminada", "shadow_id", rec.ID)
+					log.Info("orphaned VSS shadow removed", "shadow_id", rec.ID)
 				}
 			}
 		}
@@ -155,7 +155,7 @@ func openDiskCaptureSource(
 	if err != nil {
 		return diskCaptureHandle{}, &CodeError{
 			Code:    "E_IMAGE_OPEN",
-			Message: fmt.Sprintf("disco %d (%s): %v", disk.Index, disk.DevicePath, err),
+			Message: fmt.Sprintf("disk %d (%s): %v", disk.Index, disk.DevicePath, err),
 		}
 	}
 	rawReader := &handleReaderAt{h: rawHandle}
@@ -180,7 +180,7 @@ func openDiskCaptureSource(
 		}
 		for _, sc := range activeShadows {
 			if derr := deleteVSSShadowCopy(sc.ID); derr != nil && log != nil {
-				log.Warn("aviso al eliminar sombra VSS", "shadow_id", sc.ID, "error", derr.Error())
+				log.Warn("warning deleting VSS shadow", "shadow_id", sc.ID, "error", derr.Error())
 			}
 		}
 		saveActiveShadows(dataDir, nil)
@@ -222,7 +222,7 @@ func openDiskCaptureSource(
 			_ = cleanupAll()
 			return diskCaptureHandle{}, &CodeError{
 				Code:    "E_BITLOCKER_LOCKED",
-				Message: fmt.Sprintf("el volumen %s (disco %d partición %d) está bloqueado por BitLocker (%v)", displayVolumeName(vol), disk.Index, part.Index, lerr),
+				Message: fmt.Sprintf("volume %s (disk %d partition %d) is locked by BitLocker (%v)", displayVolumeName(vol), disk.Index, part.Index, lerr),
 			}
 		}
 
@@ -231,14 +231,14 @@ func openDiskCaptureSource(
 		}
 
 		if progress != nil {
-			progress(fmt.Sprintf("creando instantánea VSS de %s (disco %d)", displayVolumeName(vol), disk.Index))
+			progress(fmt.Sprintf("creating VSS snapshot of %s (disk %d)", displayVolumeName(vol), disk.Index))
 		}
 		sc, serr := createVSSShadowCopy(ctx, vol.VolumeGUID)
 		if serr != nil {
 			_ = cleanupAll()
 			return diskCaptureHandle{}, &CodeError{
 				Code:    "E_VSS_CREATE",
-				Message: fmt.Sprintf("no se pudo crear la instantánea VSS de %s: %v", displayVolumeName(vol), serr),
+				Message: fmt.Sprintf("could not create the VSS snapshot of %s: %v", displayVolumeName(vol), serr),
 			}
 		}
 		activeShadows = append(activeShadows, sc)
@@ -258,12 +258,12 @@ func openDiskCaptureSource(
 		if strings.EqualFold(vol.Filesystem, "NTFS") {
 			m, merr := buildNTFSShadowMask(ctx, shHandle, sc.DeviceObject, part.Size, vol.MountPoints, excludes, part, matchedExcludes, log, progress)
 			if merr != nil {
-				msg := fmt.Sprintf("aviso: mapa de clústeres NTFS incompleto en %s (%v); se continúa con máscara conservadora", displayVolumeName(vol), merr)
+				msg := fmt.Sprintf("warning: incomplete NTFS cluster map on %s (%v); continuing with a conservative mask", displayVolumeName(vol), merr)
 				if progress != nil {
 					progress(msg)
 				}
 				if log != nil {
-					log.Warn("no se pudo construir el mapa de clústeres NTFS completo; se usa máscara conservadora",
+					log.Warn("could not build the complete NTFS cluster map; using a conservative mask",
 						"volume", displayVolumeName(vol), "error", merr.Error())
 				}
 			}
@@ -295,7 +295,7 @@ func openDiskCaptureSource(
 
 	for _, ex := range excludes {
 		if !matchedExcludes[strings.ToLower(strings.TrimSpace(ex))] && progress != nil {
-			progress(fmt.Sprintf("aviso: la exclusión %q no coincidió con ningún volumen montado del disco %d", ex, disk.Index))
+			progress(fmt.Sprintf("warning: exclusion %q did not match any mounted volume on disk %d", ex, disk.Index))
 		}
 	}
 
@@ -493,12 +493,12 @@ const psCreateShadowScript = `$ErrorActionPreference = 'Stop'
 $vol = $env:BDR_VSS_VOLUME
 $r = Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = $vol; Context = 'ClientAccessible' }
 if ($r.ReturnValue -ne 0) {
-  throw "Win32_ShadowCopy.Create devolvió código $($r.ReturnValue)"
+  throw "Win32_ShadowCopy.Create returned code $($r.ReturnValue)"
 }
 $id = [string]$r.ShadowID
 $sc = Get-CimInstance -ClassName Win32_ShadowCopy | Where-Object { $_.ID -eq $id } | Select-Object -First 1
 if (-not $sc -or -not $sc.DeviceObject) {
-  throw "La instantánea $id no devolvió DeviceObject"
+  throw "Snapshot $id did not return DeviceObject"
 }
 [pscustomobject]@{ id = [string]$sc.ID; device_object = [string]$sc.DeviceObject; volume = $vol } | ConvertTo-Json -Compress`
 
@@ -526,11 +526,11 @@ func createVSSShadowCopy(ctx context.Context, volGUID string) (vssShadowRecord, 
 	}
 	var rec vssShadowRecord
 	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &rec); err != nil {
-		return vssShadowRecord{}, fmt.Errorf("respuesta VSS inválida: %w (%s)", err, stdout.String())
+		return vssShadowRecord{}, fmt.Errorf("invalid VSS response: %w (%s)", err, stdout.String())
 	}
 	rec.DeviceObject = strings.TrimRight(strings.TrimSpace(rec.DeviceObject), `\`)
 	if rec.ID == "" || rec.DeviceObject == "" {
-		return vssShadowRecord{}, fmt.Errorf("instantánea VSS incompleta: %+v", rec)
+		return vssShadowRecord{}, fmt.Errorf("incomplete VSS snapshot: %+v", rec)
 	}
 	return rec, nil
 }
@@ -621,14 +621,14 @@ func applyAllExclusionsToShadow(
 		deltaBytes := mask.excludedBytes - beforeBytes
 		if werr != nil {
 			if progress != nil {
-				progress(fmt.Sprintf("aviso: ruta excluida %s no encontrada o inaccesible en la sombra (%v)", ex, werr))
+				progress(fmt.Sprintf("warning: excluded path %s not found or inaccessible in the shadow (%v)", ex, werr))
 			}
 			if log != nil {
-				log.Info("ruta excluida no presente o inaccesible en el volumen (se ignora)",
+				log.Info("excluded path not present or inaccessible on the volume (ignored)",
 					"exclude", ex, "detail", werr.Error())
 			}
 		} else {
-			msg := fmt.Sprintf("exclusión %s: %d archivos procesados, %s omitidos de la subida",
+			msg := fmt.Sprintf("exclusion %s: %d files processed, %s skipped from upload",
 				ex, filesExcluded, humanBytes(deltaBytes))
 			if extErrs > 0 && lastExtErr != nil {
 				msg += fmt.Sprintf(" (%d errores de extents: %v)", extErrs, lastExtErr)
@@ -662,7 +662,7 @@ func queryNTFSVolumeGeometry(h windows.Handle) (bytesPerCluster, totalClusters i
 	totalClusters = int64(binary.LittleEndian.Uint64(buf[16:24]))
 	bytesPerCluster = int64(binary.LittleEndian.Uint32(buf[44:48]))
 	if bytesPerCluster <= 0 || totalClusters <= 0 {
-		return 0, 0, fmt.Errorf("geometría NTFS inválida (cluster=%d total=%d)", bytesPerCluster, totalClusters)
+		return 0, 0, fmt.Errorf("invalid NTFS geometry (cluster=%d total=%d)", bytesPerCluster, totalClusters)
 	}
 	return bytesPerCluster, totalClusters, nil
 }

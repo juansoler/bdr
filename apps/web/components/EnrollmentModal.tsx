@@ -16,8 +16,8 @@ const tabLabel: Record<Tab, string> = {
 };
 const archLabel: Record<Arch, string> = {
   amd64: "amd64 (Intel)",
-  arm64: "arm64 (64 bits)",
-  arm: "arm (Raspberry Pi 32 bits)",
+  arm64: "arm64 (64-bit)",
+  arm: "arm (Raspberry Pi 32-bit)",
 };
 
 interface InstallerOut {
@@ -76,7 +76,7 @@ export function EnrollmentModal({
       });
       setInstaller(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo generar el instalador.");
+      setError(err instanceof Error ? err.message : "Could not generate the installer.");
     } finally {
       setBusy(false);
     }
@@ -95,7 +95,7 @@ export function EnrollmentModal({
       });
       setCreated(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo crear el token.");
+      setError(err instanceof Error ? err.message : "Could not create the token.");
     } finally {
       setBusy(false);
     }
@@ -116,12 +116,12 @@ export function EnrollmentModal({
         ta.select();
         const ok = document.execCommand("copy");
         document.body.removeChild(ta);
-        if (!ok) throw new Error("execCommand falló");
+        if (!ok) throw new Error("execCommand failed");
       }
       setCopied(label);
       window.setTimeout(() => setCopied(null), 1600);
     } catch {
-      setError("El navegador no permitió copiar. Selecciona el texto manualmente.");
+      setError("The browser did not allow copying. Select the text manually.");
     }
   }
 
@@ -153,17 +153,17 @@ export function EnrollmentModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Alta de equipo
+              Agent onboarding
             </p>
             <h2
               id="enroll-title"
               className="mt-1 font-display text-3xl uppercase tracking-wide text-slate-100"
             >
-              Instalar agente
+              Install agent
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Cerrar">
-            Cerrar
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
+            Close
           </Button>
         </div>
 
@@ -177,7 +177,7 @@ export function EnrollmentModal({
                 : "border-ink-600 text-slate-400 hover:text-slate-200",
             )}
           >
-            Instalador automático
+            Automatic installer
           </button>
           <button
             onClick={() => setMode("manual")}
@@ -188,7 +188,7 @@ export function EnrollmentModal({
                 : "border-ink-600 text-slate-400 hover:text-slate-200",
             )}
           >
-            Token manual
+            Manual token
           </button>
         </div>
 
@@ -196,13 +196,13 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-5">
             <p className="text-sm leading-relaxed text-slate-400">
               {mode === "installer"
-                ? "Genera un instalador con todo embebido: descarga el binario, auto-enrola el equipo y deja el agente conectado. Sin token que copiar ni pasos manuales."
-                : "Genera un token de un solo uso. Se mostrará una única vez y caducará aunque no se use."}
+                ? "Generate an installer with everything embedded: it downloads the binary, auto-enrolls the machine and leaves the agent connected. No token to copy or manual steps."
+                : "Generate a one-time token. It will be shown only once and will expire even if unused."}
             </p>
 
             {mode === "installer" ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Sistema operativo">
+                <Field label="Operating system">
                   <select
                     value={osSel}
                     onChange={(e) => setOsSel(e.target.value as Tab)}
@@ -214,13 +214,13 @@ export function EnrollmentModal({
                   </select>
                 </Field>
                 <Field
-                  label="Arquitectura"
+                  label="Architecture"
                   hint={
                     osSel === "windows"
                       ? "Windows: amd64"
                       : osSel === "macos"
-                        ? "macOS: Intel (amd64) o Apple Silicon (arm64)"
-                        : "Linux: amd64 o arm64"
+                        ? "macOS: Intel (amd64) or Apple Silicon (arm64)"
+                        : "Linux: amd64 or arm64"
                   }
                 >
                   <select
@@ -242,14 +242,14 @@ export function EnrollmentModal({
             ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Hostname esperado" hint="Opcional; vincula el token a un equipo.">
+              <Field label="Expected hostname" hint="Optional; binds the token to one machine.">
                 <Input
                   value={expectedHostname}
                   onChange={(e) => setExpectedHostname(e.target.value)}
                   placeholder="srv-datos-01"
                 />
               </Field>
-              <Field label="Validez (minutos)" hint="Entre 1 minuto y 24 horas.">
+              <Field label="Validity (minutes)" hint="Between 1 minute and 24 hours.">
                 <Input
                   type="number"
                   min={1}
@@ -262,8 +262,8 @@ export function EnrollmentModal({
 
             {mode === "manual" ? (
               <Field
-                label="URL del servidor para el agente"
-                hint="El agente debe poder alcanzar este puerto."
+                label="Server URL for the agent"
+                hint="The agent must be able to reach this port."
               >
                 <Input value={serverURL} onChange={(e) => setServerURL(e.target.value)} />
               </Field>
@@ -273,13 +273,13 @@ export function EnrollmentModal({
 
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancelar
+                Cancel
               </Button>
               <Button
                 onClick={mode === "installer" ? createInstaller : create}
                 loading={busy}
               >
-                {mode === "installer" ? "Generar instalador" : "Generar token"}
+                {mode === "installer" ? "Generate installer" : "Generate token"}
               </Button>
             </div>
           </div>
@@ -287,35 +287,35 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-6">
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Instalador generado — {installer.os} · {installer.arch}
+                Installer generated — {installer.os} · {installer.arch}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                Ejecuta este comando en el equipo destino{tab === "windows" ? " (PowerShell como Administrador)" : " (con sudo)"}.
-                El agente se descarga, se enrola y queda conectado automáticamente.
-                Caduca el {formatDateTime(installer.expires_at)}.
+                Run this command on the target machine{tab === "windows" ? " (PowerShell as Administrator)" : " (with sudo)"}.
+                The agent downloads, enrolls and stays connected automatically.
+                Expires on {formatDateTime(installer.expires_at)}.
               </p>
               <div className="mt-3 flex items-start gap-2">
                 <code className="scroll-thin flex-1 overflow-x-auto border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs text-signal">
                   {installer.one_liner}
                 </code>
                 <Button size="sm" variant="ghost" onClick={() => copy("oneliner", installer.one_liner)}>
-                  {copied === "oneliner" ? "Copiado" : "Copiar"}
+                  {copied === "oneliner" ? "Copied" : "Copy"}
                 </Button>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <a href={installer.installer_path} download target="_blank" rel="noreferrer">
                   <Button size="sm" variant="ghost">
-                    Descargar instalador
+                    Download installer
                   </Button>
                 </a>
                 <span className="font-mono text-[10px] text-slate-500">
-                  El instalador es de un solo uso: cada «Añadir equipo» genera uno nuevo.
+                  The installer is single-use: each «Add agent» generates a new one.
                 </span>
               </div>
             </div>
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cerrar
+                Close
               </Button>
             </div>
           </div>
@@ -323,18 +323,17 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-6">
             <div className="border border-alert/30 bg-alert/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                Copia el token ahora
+                Copy the token now
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                No se volverá a mostrar. Caduca el {formatDateTime(created.expires_at)} y
-                solo sirve para un equipo.
+                It will not be shown again. Expires on {formatDateTime(created.expires_at)} and it only works for one machine.
               </p>
               <div className="mt-3 flex items-start gap-2">
                 <code className="scroll-thin flex-1 overflow-x-auto border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs text-signal">
                   {created.token}
                 </code>
                 <Button variant="secondary" size="sm" onClick={() => copy("token", created.token)}>
-                  {copied === "token" ? "Copiado" : "Copiar"}
+                  {copied === "token" ? "Copied" : "Copy"}
                 </Button>
               </div>
             </div>
@@ -358,24 +357,24 @@ export function EnrollmentModal({
               </div>
               <div className="mt-4">
                 <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                  Comando de enrolamiento
+                  Enrollment command
                 </p>
                 <pre className="scroll-thin overflow-x-auto border border-ink-600 bg-ink-950 p-4 font-mono text-[11px] leading-relaxed text-slate-300">
                   {command}
                 </pre>
                 <div className="mt-2 flex justify-end">
                   <Button variant="secondary" size="sm" onClick={() => copy("command", command)}>
-                    {copied === "command" ? "Copiado" : "Copiar comando"}
+                    {copied === "command" ? "Copied" : "Copy comando"}
                   </Button>
                 </div>
               </div>
             </div>
 
             <div className="border-t border-ink-700 pt-5 font-mono text-[10px] leading-relaxed tracking-wide text-slate-500">
-              <p className="text-slate-400">Recomendación de seguridad</p>
+              <p className="text-slate-400">Security recommendation</p>
               <p className="mt-1">
-                Usa el paquete firmado y verifica su hash. Evita `curl | bash` en equipos
-                de producción. El token es una credencial: no lo pegues en tickets ni
+                Use the signed package and verify its hash. Avoid `curl | bash` on
+                production machines. The token is a credential: do not paste it in tickets or
                 chats.
               </p>
             </div>
@@ -388,7 +387,7 @@ export function EnrollmentModal({
                   setExpectedHostname("");
                 }}
               >
-                Generar otro
+                Generate another
               </Button>
             </div>
           </div>

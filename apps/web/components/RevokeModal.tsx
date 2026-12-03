@@ -30,39 +30,39 @@ export function RevokeModal({
       await api(`/api/v1/admin/agents/${agent.id}/revoke`, token, {
         method: "POST",
         body: JSON.stringify({
-          reason: reason.trim() || "Revocado desde la consola de administración",
+          reason: reason.trim() || "Revoked from the administration console",
         }),
       });
       await onDone();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo revocar el equipo.");
+      setError(err instanceof Error ? err.message : "Could not revoke the agent.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Acción destructiva" title="Revocar equipo" onClose={onClose}>
+    <Modal kicker="Destructive action" title="Revoke agent" onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          El agente <span className="font-mono text-danger">{agent.hostname}</span> perderá el
-          acceso al plano de control y al repositorio. No se eliminarán sus copias. La operación
-          queda registrada en la auditoría.
+          The agent <span className="font-mono text-danger">{agent.hostname}</span> will lose
+          access to the control plane and the repository. Its backups will not be deleted. The
+          operation is recorded in the audit log.
         </div>
 
-        <Field label="Motivo" hint="Se guarda en el registro de auditoría.">
+        <Field label="Reason" hint="Saved to the audit log.">
           <Textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Equipo retirado / comprometido / sustituido…"
+            placeholder="Decommissioned / compromised / replaced…"
             rows={2}
           />
         </Field>
 
         <Field
-          label={`Confirma tecleando «${agent.hostname}»`}
-          hint="Escribe el hostname exacto para habilitar el botón."
+          label={`Confirm by typing «${agent.hostname}»`}
+          hint="Type the exact hostname to enable the button."
         >
           <input
             value={confirm}
@@ -78,10 +78,10 @@ export function RevokeModal({
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancelar
+            Cancel
           </Button>
           <Button variant="danger" onClick={revoke} loading={busy} disabled={!confirmed}>
-            Revocar acceso
+            Revoke access
           </Button>
         </div>
       </div>

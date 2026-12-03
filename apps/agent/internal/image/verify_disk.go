@@ -30,7 +30,7 @@ func VerifyTargetDisk(
 ) error {
 	f, err := os.Open(targetPath)
 	if err != nil {
-		return fmt.Errorf("abrir destino para verificar %s: %w", targetPath, err)
+		return fmt.Errorf("open target to verify %s: %w", targetPath, err)
 	}
 	defer f.Close()
 
@@ -99,7 +99,7 @@ func VerifyTargetDisk(
 				slice := buf[:n]
 				if s.Zero {
 					if idx := firstNonZero(slice); idx >= 0 {
-						return fmt.Errorf("verificación física fallida en %s (offset %d): se esperaba 0x00, encontrado 0x%02x",
+						return fmt.Errorf("physical verification failed at %s (offset %d): expected 0x00, found 0x%02x",
 							s.Name, s.Offset+off+int64(idx), slice[idx])
 					}
 				} else {
@@ -109,17 +109,17 @@ func VerifyTargetDisk(
 				off += int64(n)
 			}
 			if rerr != nil && rerr != io.EOF {
-				return fmt.Errorf("verificación física: leer %s en offset %d: %w", s.Name, s.Offset+off, rerr)
+				return fmt.Errorf("physical verification: read %s at offset %d: %w", s.Name, s.Offset+off, rerr)
 			}
 			if n == 0 {
-				return fmt.Errorf("verificación física: lectura corta en %s (%d/%d bytes)", s.Name, off, readLen)
+				return fmt.Errorf("physical verification: short read at %s (%d/%d bytes)", s.Name, off, readLen)
 			}
 		}
 
 		if !s.Zero && readLen == s.Bytes && s.SHA256 != "" {
 			got := hex.EncodeToString(segHasher.Sum(nil))
 			if !strings.EqualFold(got, s.SHA256) {
-				return fmt.Errorf("verificación física fallida en %s: SHA-256 en disco (%s) ≠ manifiesto (%s)",
+				return fmt.Errorf("physical verification failed at %s: SHA-256 on disk (%s) != manifest (%s)",
 					s.Name, got, s.SHA256)
 			}
 		}
@@ -132,7 +132,7 @@ func VerifyTargetDisk(
 	if diskMeta != nil && diskMeta.SHA256 != "" && (maxBytes <= 0 || maxBytes >= diskMeta.TotalBytes) {
 		gotDisk := hex.EncodeToString(diskHasher.Sum(nil))
 		if !strings.EqualFold(gotDisk, diskMeta.SHA256) {
-			return fmt.Errorf("verificación física del disco %d fallida: SHA-256 global (%s) ≠ manifiesto (%s)",
+			return fmt.Errorf("physical verification of disk %d failed: global SHA-256 (%s) != manifest (%s)",
 				diskIndex, gotDisk, diskMeta.SHA256)
 		}
 	}

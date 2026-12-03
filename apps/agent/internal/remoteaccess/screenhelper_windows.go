@@ -74,7 +74,7 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 	// un panic del helper debe dejar huella en el log, no un silencio.
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("panic interno del helper (ver screenhelper.log): %v", r)
+			err = fmt.Errorf("internal helper panic (see screenhelper.log): %v", r)
 			logLine(logFile, "PANIC: %v\n%s", r, debug.Stack())
 		}
 		// Motivo estructurado por el pipe: el agente lo muestra verbatim en
@@ -86,18 +86,18 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 			}
 			frame := frameStream(append([]byte{msgHelperError}, []byte(text)...))
 			_, _ = stdout.Write(frame)
-			logLine(logFile, "helper terminó con error: %v", err)
+			logLine(logFile, "helper ended with error: %v", err)
 		}
 	}()
 
 	// REGLA GDI/Go: los DC de GetDC y el binding de escritorio son estado
 	// POR HILO y las goroutines migran — bloquea este goroutine a su hilo
 	// para TODO el ciclo de captura, y fija el escritorio interactivo.
-	logLine(logFile, "paso 1: bloqueando hilo de captura (LockOSThread)")
+	logLine(logFile, "step 1: locking capture thread (LockOSThread)")
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	logLine(logFile, "paso 2: fijando escritorio interactivo del hilo")
+	logLine(logFile, "step 2: setting the thread interactive desktop")
 	bindInteractiveDesktop(func(format string, args ...any) {
 		logLine(logFile, format, args...)
 	})
@@ -110,9 +110,9 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 	// reescalada y las coordenadas de SendInput no coinciden con lo que el
 	// visor envía. Debe llamarse antes de cualquier GetDC.
 	if r1, _, _ := procSetProcessDPIAware.Call(); r1 != 0 {
-		logLine(logFile, "paso 2b: SetProcessDPIAware aplicado (métricas físicas)")
+		logLine(logFile, "step 2b: SetProcessDPIAware applied (physical metrics)")
 	} else {
-		logLine(logFile, "paso 2b: SetProcessDPIAware no aplicado (¿ya aware?)")
+		logLine(logFile, "step 2b: SetProcessDPIAware not applied (already aware?)")
 	}
 
 	// Ediciones sin escritorio gráfico (Server Core, Nano): la captura no
@@ -123,13 +123,13 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 	}
 
 	engine := NewTileEngine()
-	logLine(logFile, "paso 3: inicializando captura GDI")
+	logLine(logFile, "step 3: initializing GDI capture")
 	source, err := newGDICapture()
 	if err != nil {
-		logLine(logFile, "ERROR: captura GDI no disponible: %v", err)
-		return fmt.Errorf("helper: captura GDI no disponible: %w", err)
+		logLine(logFile, "ERROR: GDI capture unavailable: %v", err)
+		return fmt.Errorf("helper: GDI capture unavailable: %w", err)
 	}
-	logLine(logFile, "paso 4: captura GDI lista (GetDC por frame)")
+	logLine(logFile, "step 4: GDI capture ready (GetDC per frame)")
 	defer source.Close()
 
 	inj := newSendInputInjector(func(format string, args ...any) {
@@ -151,7 +151,7 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 		for {
 			msg, err := nextStreamFrame(stdin)
 			if err != nil {
-				logLine(logFile, "stdin cerrado (%v): fin del helper", err)
+				logLine(logFile, "stdin closed (%v): helper end", err)
 				stopNow()
 				return
 			}
@@ -214,9 +214,9 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 		return nil
 	}, stop)
 	if err != nil {
-		logLine(logFile, "bucle de captura terminó con error: %v", err)
+		logLine(logFile, "capture loop ended with error: %v", err)
 	} else {
-		logLine(logFile, "bucle de captura terminó ordenadamente")
+		logLine(logFile, "capture loop ended cleanly")
 	}
 	return err
 }
@@ -281,7 +281,7 @@ func desktopUnavailableReason() string {
 	}
 	if strings.Contains(val, "Core") || strings.EqualFold(val, "Nano Server") {
 		return fmt.Sprintf(
-			"esta edición de Windows (%s) no tiene escritorio gráfico que compartir: «Ver pantalla» no está disponible en ella", val)
+			"this Windows edition (%s) has no graphical desktop to share: \"View screen\" is not available on it", val)
 	}
 	return ""
 }

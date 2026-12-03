@@ -34,14 +34,14 @@ const mono = localFont({
 
 export const metadata: Metadata = {
   title: "BDR Console",
-  description: "Consola de protección de datos y recuperación ante desastres",
+  description: "Data protection and disaster recovery console",
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" className={`${display.variable} ${body.variable} ${mono.variable}`}>
+    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
         <Providers>{children}</Providers>
       </body>

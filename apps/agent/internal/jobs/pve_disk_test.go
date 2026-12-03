@@ -216,7 +216,7 @@ func TestWriteStreamsNoReintentaFalloDeEscritura(t *testing.T) {
 
 	err = writeStreams(context.Background(), dest, pkgimg.Manifest{Streams: []pkgimg.Stream{stream}},
 		0, writerFalla{syscall.ENOSPC}, 1<<20, resume, func(int) {}, func(string) {})
-	if err == nil || !strings.Contains(err.Error(), "sin espacio") {
+	if err == nil || !strings.Contains(err.Error(), "out of space") {
 		t.Fatalf("sin espacio: %v", err)
 	}
 }

@@ -173,14 +173,14 @@ func collectWindows(ctx context.Context) (windowsInventory, error) {
 	b, err := cmd.Output()
 	if err != nil {
 		if runCtx.Err() != nil {
-			return out, fmt.Errorf("PowerShell agotó el tiempo de inventario: %w", runCtx.Err())
+			return out, fmt.Errorf("PowerShell timed out during inventory: %w", runCtx.Err())
 		}
-		return out, fmt.Errorf("PowerShell falló: %w", err)
+		return out, fmt.Errorf("PowerShell failed: %w", err)
 	}
 	// PowerShell puede añadir BOM o líneas vacías.
 	data := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
 	if err := json.Unmarshal([]byte(data), &out); err != nil {
-		return out, fmt.Errorf("salida de PowerShell no es JSON válido: %w", err)
+		return out, fmt.Errorf("PowerShell output is not valid JSON: %w", err)
 	}
 	return out, nil
 }
@@ -213,7 +213,7 @@ func applyWindows(win windowsInventory, inv *contracts.Inventory) {
 
 	for _, d := range win.Disks {
 		bd := contracts.BlockDevice{
-			Name:      fmt.Sprintf("Disco %d", d.Number.Int64()),
+			Name:      fmt.Sprintf("Disk %d", d.Number.Int64()),
 			Type:      "disk",
 			SizeBytes: d.Size.Int64(),
 			Model:     strings.TrimSpace(d.FriendlyName.String()),
@@ -226,7 +226,7 @@ func applyWindows(win windowsInventory, inv *contracts.Inventory) {
 				continue
 			}
 			letter := strings.ToUpper(strings.TrimSpace(p.DriveLetter.String()))
-			name := fmt.Sprintf("Disco %d Partición %d", d.Number.Int64(), p.PartitionNumber.Int64())
+			name := fmt.Sprintf("Disk %d Partition %d", d.Number.Int64(), p.PartitionNumber.Int64())
 			mount := ""
 			fsType := ""
 			if letter != "" {

@@ -149,7 +149,7 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 	}
 	if mode == "" {
 		if lastErr == nil {
-			lastErr = &CodeError{Code: "E_LXC_BACKUP", Message: "vzdump: no se pudo generar el archivo"}
+			lastErr = &CodeError{Code: "E_LXC_BACKUP", Message: "vzdump: could not generate the file"}
 		}
 		return nil, lastErr
 	}
@@ -158,7 +158,7 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 	if err != nil {
 		return nil, err
 	}
-	progress(100, fmt.Sprintf("archivo completo en el destino (%s)", out.manifestKey), bytesDone)
+	progress(100, fmt.Sprintf("complete file on the target (%s)", out.manifestKey), bytesDone)
 	return json.Marshal(map[string]any{
 		"manifest_id":     manifest.ManifestID,
 		"manifest_key":    out.manifestKey,
@@ -338,13 +338,13 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 	}
 	var manifest pkgimg.Manifest
 	if err := json.Unmarshal(mb, &manifest); err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto inválido: " + err.Error()}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "invalid manifest: " + err.Error()}
 	}
 	if manifest.LXC == nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "el manifiesto no es de un contenedor LXC de Proxmox"}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "the manifest is not for a Proxmox LXC container"}
 	}
 	if err := manifest.VerifyStructure(); err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto íntegro fallido: " + err.Error()}
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifest integrity check failed: " + err.Error()}
 	}
 
 	mode := payload.Mode
@@ -378,7 +378,7 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 		tmpDir = filepath.Join(r.DataDir, "tmp")
 	}
 	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "no se pudo crear el directorio temporal: " + err.Error()}
+		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "could not create the temporary directory: " + err.Error()}
 	}
 	tmpPath := filepath.Join(tmpDir, fmt.Sprintf("bdr-lxc-restore-%s.tar.zst",
 		restoreFingerprint(payload.ManifestKey)))
@@ -410,12 +410,12 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 		resume.Clear()
 	}()
 	if len(resume.Done) > 0 {
-		r.Log.Info("reanudando restauración de LXC", "segmentos_completados", len(resume.Done))
+		r.Log.Info("resuming LXC restore", "segmentos_completados", len(resume.Done))
 	}
 
 	tmpFile, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "no se pudo crear el archivo temporal: " + err.Error()}
+		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "could not create the temporary file: " + err.Error()}
 	}
 	defer func() { _ = tmpFile.Close() }()
 
@@ -455,18 +455,18 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 		}
 		if n != s.Bytes {
 			return nil, &CodeError{Code: "E_IMAGE_UPLOAD",
-				Message: fmt.Sprintf("segmento %s: %d bytes, esperaba %d (archivo incompleto en el destino)", s.Name, n, s.Bytes)}
+				Message: fmt.Sprintf("segment %s: %d bytes, expected %d (incomplete file on the target)", s.Name, n, s.Bytes)}
 		}
 		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, s.SHA256) {
 			return nil, &CodeError{Code: "E_IMAGE_UPLOAD",
-				Message: fmt.Sprintf("segmento %s: SHA-256 no coincide (destino corrupto o captura a medias)", s.Name)}
+				Message: fmt.Sprintf("segment %s: SHA-256 mismatch (corrupt target or partial capture)", s.Name)}
 		}
 		resume.Mark(s.Name)
 		bytesDone += n
 		done++
 	}
 	if err := tmpFile.Sync(); err != nil {
-		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "no se pudo cerrar el archivo temporal: " + err.Error()}
+		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "could not close the temporary file: " + err.Error()}
 	}
 	if manifest.LXC.ArchiveSHA256 != "" {
 		if fi, serr := tmpFile.Stat(); serr == nil {
@@ -475,11 +475,11 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 		if _, serr := tmpFile.Seek(0, io.SeekStart); serr == nil {
 			h := sha256.New()
 			if _, cerr := io.CopyBuffer(h, tmpFile, make([]byte, 256<<10)); cerr != nil {
-				return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "relectura del dump LXC: " + cerr.Error()}
+				return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "LXC dump re-read: " + cerr.Error()}
 			}
 			if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, manifest.LXC.ArchiveSHA256) {
 				return nil, &CodeError{Code: "E_RESTORE_VERIFY",
-					Message: fmt.Sprintf("dump LXC corrupto en disco (%s ≠ %s)", got, manifest.LXC.ArchiveSHA256)}
+					Message: fmt.Sprintf("LXC dump corrupt on disk (%s != %s)", got, manifest.LXC.ArchiveSHA256)}
 			}
 		}
 	}
@@ -490,7 +490,7 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 	// con una sola capa de zstd antes de restaurar.
 	dumpPath, nerr := normalizeLXCDump(tmpPath)
 	if nerr != nil {
-		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "normalizar el dump: " + nerr.Error()}
+		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "normalize the dump: " + nerr.Error()}
 	}
 	normalized = dumpPath
 
@@ -527,15 +527,15 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 		// queda destruido (el archivo sigue en el destino para reintentar).
 		progress(62, "pct stop "+strconv.Itoa(targetVMID), bytesDone)
 		if _, serr := runProbe(600, "pct", "stop", strconv.Itoa(targetVMID)); serr != nil {
-			r.Log.Warn("pct stop falló (¿ya parado o no existe?)", "vmid", targetVMID, "error", serr.Error())
+			r.Log.Warn("pct stop failed (already stopped or missing?)", "vmid", targetVMID, "error", serr.Error())
 		}
 		if _, derr := runProbe(300, "pct", "destroy", strconv.Itoa(targetVMID), "--purge"); derr != nil {
 			if strings.Contains(strings.ToLower(derr.Error()), "does not exist") ||
 				strings.Contains(strings.ToLower(derr.Error()), "no existe") {
-				r.Log.Info("el CT origen no existe; se restaura como nuevo", "vmid", targetVMID)
+				r.Log.Info("the source CT does not exist; restoring as new", "vmid", targetVMID)
 			} else {
 				return nil, &CodeError{Code: "E_LXC_RESTORE",
-					Message: fmt.Sprintf("pct destroy %d: %v (la restauración en sitio requiere eliminar el CT; usa modo «nuevo» para conservarlo)", targetVMID, derr)}
+					Message: fmt.Sprintf("pct destroy %d: %v (in-place restore requires deleting the CT; use \"new\" mode to keep it)", targetVMID, derr)}
 			}
 		}
 	}
@@ -551,17 +551,17 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 
 	verify := payload.Verify == nil || *payload.Verify
 	if verify {
-		progress(90, "verificando rootfs LXC bit a bit antes de arrancar", bytesDone)
+		progress(90, "verifying LXC rootfs bit-for-bit before booting", bytesDone)
 		if verr := r.verifyLXCRootfs(ctx, targetVMID, tmpPath, mode == "new" && hostname != ""); verr != nil {
-			return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "verificación bit a bit LXC fallida: " + verr.Error()}
+			return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "LXC bit-for-bit verification failed: " + verr.Error()}
 		}
-		r.Log.Info("verificación rootfs LXC bit a bit OK", "vmid", targetVMID)
+		r.Log.Info("LXC rootfs bit-for-bit verification OK", "vmid", targetVMID)
 	}
 
 	if mode == "in_place" || manifest.LXC.Config["onboot"] == "1" || payload.TargetVMID > 0 && mode == "new" {
 		progress(95, "pct start "+strconv.Itoa(targetVMID), bytesDone)
 		if _, serr := runProbe(300, "pct", "start", strconv.Itoa(targetVMID)); serr != nil {
-			r.Log.Warn("pct start falló; el CT queda parado", "vmid", targetVMID, "error", serr.Error())
+			r.Log.Warn("pct start failed; the CT remains stopped", "vmid", targetVMID, "error", serr.Error())
 		}
 	}
 
@@ -627,7 +627,7 @@ func (r *VMRunner) verifyLXCRootfs(ctx context.Context, vmid int, dumpPath strin
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("leer tar del dump: %w", err)
+			return fmt.Errorf("read dump tar: %w", err)
 		}
 		clean := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
 		clean = strings.TrimPrefix(clean, "/")
@@ -649,12 +649,12 @@ func (r *VMRunner) verifyLXCRootfs(ctx context.Context, vmid int, dumpPath strin
 			}
 			tf, oerr := os.Open(target)
 			if oerr != nil {
-				return fmt.Errorf("archivo ausente en rootfs %s: %w", clean, oerr)
+				return fmt.Errorf("file missing in rootfs %s: %w", clean, oerr)
 			}
 			fi, serr := tf.Stat()
 			if serr != nil || fi.Size() != hdr.Size {
 				_ = tf.Close()
-				return fmt.Errorf("tamaño distinto en rootfs %s", clean)
+				return fmt.Errorf("size mismatch in rootfs %s", clean)
 			}
 			integrity.DropFileCache(tf, 0, fi.Size())
 			hDisk := sha256.New()
@@ -694,10 +694,10 @@ func normalizeLXCDump(tmpPath string) (string, error) {
 	defer func() { _ = f.Close() }()
 	head := make([]byte, len(zstdMagic))
 	if _, err := io.ReadFull(f, head); err != nil {
-		return "", fmt.Errorf("dump vacío o truncado: %w", err)
+		return "", fmt.Errorf("empty or truncated dump: %w", err)
 	}
 	if !bytes.Equal(head, zstdMagic) {
-		return "", fmt.Errorf("el dump no es un archivo zstd")
+		return "", fmt.Errorf("the dump is not a zstd file")
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
@@ -709,7 +709,7 @@ func normalizeLXCDump(tmpPath string) (string, error) {
 	defer zr.Close()
 	inner := make([]byte, len(zstdMagic))
 	if _, err := io.ReadFull(zr, inner); err != nil {
-		return "", fmt.Errorf("leer el dump: %w", err)
+		return "", fmt.Errorf("read the dump: %w", err)
 	}
 	if !bytes.Equal(inner, zstdMagic) {
 		return tmpPath, nil // una sola capa: correcto
@@ -733,7 +733,7 @@ func normalizeLXCDump(tmpPath string) (string, error) {
 	if _, err := io.Copy(out, zr2); err != nil {
 		_ = out.Close()
 		_ = os.Remove(normPath)
-		return "", fmt.Errorf("re-escribir el dump con una sola capa: %w", err)
+		return "", fmt.Errorf("rewrite the dump as a single layer: %w", err)
 	}
 	if err := out.Close(); err != nil {
 		_ = os.Remove(normPath)

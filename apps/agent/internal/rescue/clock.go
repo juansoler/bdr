@@ -47,7 +47,7 @@ const (
 // (presente en la ISO).
 var setSystemClock = func(t time.Time) error {
 	if runtime.GOOS != "linux" {
-		return fmt.Errorf("ajustar el reloj solo es posible en el entorno live (SO actual: %s)", runtime.GOOS)
+		return fmt.Errorf("setting the clock is only possible in the live environment (current OS: %s)", runtime.GOOS)
 	}
 	// Formato legible (lo entiende busybox y coreutils); si fallara, se
 	// reintenta con @epoch.
@@ -78,7 +78,7 @@ func clockSummary() string {
 	st := ClockNow()
 	line := st.Now.UTC().Format("2006-01-02 15:04:05") + " UTC"
 	if st.Implausible {
-		line += "  [!] reloj sin ajustar: S3 rechazará las peticiones (opción 5)"
+		line += "  [!] clock not set: S3 will reject requests (option 5)"
 	}
 	return line
 }
@@ -100,7 +100,7 @@ func skewToAdjust(server, local time.Time) time.Duration {
 func SyncClockFromHTTP(ctx context.Context, base string, out io.Writer) (time.Duration, error) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" {
-		return 0, fmt.Errorf("falta la URL del servidor para consultar la hora")
+		return 0, fmt.Errorf("missing the server URL to query the time")
 	}
 	if !strings.Contains(base, "://") {
 		base = "https://" + base
@@ -122,7 +122,7 @@ func SyncClockFromHTTP(ctx context.Context, base string, out io.Writer) (time.Du
 		defer resp.Body.Close()
 		raw := resp.Header.Get("Date")
 		if raw == "" {
-			return time.Time{}, fmt.Errorf("el servidor no devolvió cabecera Date")
+			return time.Time{}, fmt.Errorf("the server did not return a Date header")
 		}
 		return http.ParseTime(raw)
 	}
@@ -131,7 +131,7 @@ func SyncClockFromHTTP(ctx context.Context, base string, out io.Writer) (time.Du
 		serverTime, err = doHead(true)
 	}
 	if err != nil {
-		return 0, fmt.Errorf("consultar la hora del servidor: %w", err)
+		return 0, fmt.Errorf("query the server time: %w", err)
 	}
 
 	skew := skewToAdjust(serverTime, time.Now())
@@ -142,7 +142,7 @@ func SyncClockFromHTTP(ctx context.Context, base string, out io.Writer) (time.Du
 		return skew, err
 	}
 	if out != nil {
-		fmt.Fprintf(out, "  [i] Reloj ajustado con la hora del servidor BDR (desfase de %s).\n", skew.Round(time.Second))
+		fmt.Fprintf(out, "  [i] Clock adjusted to the BDR server time (skew of %s).\n", skew.Round(time.Second))
 	}
 	return skew, nil
 }
@@ -151,14 +151,14 @@ func SyncClockFromHTTP(ctx context.Context, base string, out io.Writer) (time.Du
 // sale) contra el servidor indicado (vacío = pool.ntp.org).
 func SyncClockFromNTP(ctx context.Context, server string, out io.Writer) error {
 	if runtime.GOOS != "linux" {
-		return fmt.Errorf("solo es posible en el entorno live (SO actual: %s)", runtime.GOOS)
+		return fmt.Errorf("only possible in the live environment (current OS: %s)", runtime.GOOS)
 	}
 	server = strings.TrimSpace(server)
 	if server == "" {
 		server = ntpDefaultPool
 	}
 	if _, err := exec.LookPath("ntpd"); err != nil {
-		return fmt.Errorf("ntpd no disponible en este entorno")
+		return fmt.Errorf("ntpd not available in this environment")
 	}
 	nctx, cancel := context.WithTimeout(ctx, clockNTPTimeout)
 	defer cancel()
@@ -168,12 +168,12 @@ func SyncClockFromNTP(ctx context.Context, server string, out io.Writer) error {
 	if err != nil {
 		msg := strings.TrimSpace(string(outb))
 		if msg != "" {
-			return fmt.Errorf("ntpd contra %s: %v: %s", server, err, msg)
+			return fmt.Errorf("ntpd against %s: %v: %s", server, err, msg)
 		}
-		return fmt.Errorf("ntpd contra %s: %v (¿hay ruta al servidor NTP?)", server, err)
+		return fmt.Errorf("ntpd against %s: %v (is there a route to the NTP server?)", server, err)
 	}
 	if out != nil {
-		fmt.Fprintf(out, "  [i] Reloj sincronizado por NTP con %s.\n", server)
+		fmt.Fprintf(out, "  [i] Clock synchronized via NTP with %s.\n", server)
 	}
 	return nil
 }
@@ -183,31 +183,31 @@ func SyncClockFromNTP(ctx context.Context, server string, out io.Writer) error {
 // servidor BDR (redes aisladas) y el ajuste manual.
 func interactiveClockSetup(ctx context.Context, reader *bufio.Reader, out io.Writer, opts Options) {
 	st := ClockNow()
-	fmt.Fprintln(out, "\n  ── Sincronizar el reloj (UTC) ──")
-	fmt.Fprintf(out, "    Hora actual: %s\n", st.Now.UTC().Format("2006-01-02 15:04:05"))
+	fmt.Fprintln(out, "\n  ── Synchronize the clock (UTC) ──")
+	fmt.Fprintf(out, "    Current time: %s\n", st.Now.UTC().Format("2006-01-02 15:04:05"))
 	if st.Implausible {
-		fmt.Fprintln(out, "    [!] El año no es plausible: el RTC no está puesto (VM recién creada o pila agotada).")
+		fmt.Fprintln(out, "    [!] The year is not plausible: the RTC is not set (newly created VM or dead battery).")
 	}
-	fmt.Fprintln(out, "    S3 rechaza las peticiones si el reloj se desvía más de 15 minutos de su hora.")
-	fmt.Fprintln(out, "    [1] NTP (pool.ntp.org o el servidor de bdr.ntp=)")
+	fmt.Fprintln(out, "    S3 rejects requests if the clock deviates more than 15 minutes from its time.")
+	fmt.Fprintln(out, "    [1] NTP (pool.ntp.org or the bdr.ntp= server)")
 	if opts.ServerURL != "" {
-		fmt.Fprintf(out, "    [2] Hora del servidor BDR (%s)\n", hostOfURL(opts.ServerURL))
+		fmt.Fprintf(out, "    [2] BDR server time (%s)\n", hostOfURL(opts.ServerURL))
 	} else {
-		fmt.Fprintln(out, "    [2] Hora del servidor BDR (pide la URL)")
+		fmt.Fprintln(out, "    [2] BDR server time (asks for the URL)")
 	}
-	fmt.Fprintln(out, "    [3] Hora manual (UTC: AAAA-MM-DD HH:MM:SS)")
+	fmt.Fprintln(out, "    [3] Manual time (UTC: YYYY-MM-DD HH:MM:SS)")
 
 	def := "1"
 	if opts.ServerURL != "" {
 		def = "2"
 	}
-	choice := strings.TrimSpace(promptLine(reader, out, "  Opción ["+def+"]: "))
+	choice := strings.TrimSpace(promptLine(reader, out, "  Option ["+def+"]: "))
 	if choice == "" {
 		choice = def
 	}
 	switch choice {
 	case "1":
-		srv := strings.TrimSpace(promptLine(reader, out, "  Servidor NTP ["+orStr(opts.NTPServer, ntpDefaultPool)+"]: "))
+		srv := strings.TrimSpace(promptLine(reader, out, "  NTP server ["+orStr(opts.NTPServer, ntpDefaultPool)+"]: "))
 		if srv == "" {
 			srv = opts.NTPServer
 		}
@@ -217,33 +217,33 @@ func interactiveClockSetup(ctx context.Context, reader *bufio.Reader, out io.Wri
 	case "2":
 		base := opts.ServerURL
 		if base == "" {
-			base = strings.TrimSpace(promptLine(reader, out, "  URL del servidor BDR: "))
+			base = strings.TrimSpace(promptLine(reader, out, "  BDR server URL: "))
 		}
 		if base == "" {
-			fmt.Fprintln(out, "  [!] Sin URL no se puede consultar la hora del servidor.")
+			fmt.Fprintln(out, "  [!] Without a URL the server time cannot be queried.")
 			return
 		}
 		skew, err := SyncClockFromHTTP(ctx, base, out)
 		if err != nil {
 			fmt.Fprintf(out, "  [!] %v\n", err)
 		} else if skew == 0 {
-			fmt.Fprintln(out, "  [i] El reloj ya estaba en hora (desfase inferior a 2 minutos).")
+			fmt.Fprintln(out, "  [i] The clock was already correct (skew under 2 minutes).")
 		}
 	case "3":
-		raw := strings.TrimSpace(promptLine(reader, out, "  Fecha y hora UTC (AAAA-MM-DD HH:MM:SS): "))
+		raw := strings.TrimSpace(promptLine(reader, out, "  UTC date and time (YYYY-MM-DD HH:MM:SS): "))
 		if raw == "" {
 			return
 		}
 		if err := SetClockManual(raw); err != nil {
 			fmt.Fprintf(out, "  [!] %v\n", err)
 		} else {
-			fmt.Fprintln(out, "  [i] Reloj ajustado manualmente.")
+			fmt.Fprintln(out, "  [i] Clock adjusted manually.")
 		}
 	default:
-		fmt.Fprintln(out, "  Opción no válida.")
+		fmt.Fprintln(out, "  Invalid option.")
 		return
 	}
-	fmt.Fprintf(out, "  Hora del sistema: %s UTC\n", time.Now().UTC().Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(out, "  System time: %s UTC\n", time.Now().UTC().Format("2006-01-02 15:04:05"))
 }
 
 // SetClockManual fija el reloj a una hora tecleada por el operador, en UTC.
@@ -251,7 +251,7 @@ func interactiveClockSetup(ctx context.Context, reader *bufio.Reader, out io.Wri
 func SetClockManual(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return fmt.Errorf("hora vacía")
+		return fmt.Errorf("empty time")
 	}
 	var t time.Time
 	var err error
@@ -271,7 +271,7 @@ func SetClockManual(raw string) error {
 		}
 	}
 	if err != nil || t.IsZero() {
-		return fmt.Errorf("formato no reconocido %q (usa YYYY-MM-DD HH:MM:SS en hora UTC)", raw)
+		return fmt.Errorf("unrecognized format %q (use YYYY-MM-DD HH:MM:SS in UTC)", raw)
 	}
 	return setSystemClock(t)
 }

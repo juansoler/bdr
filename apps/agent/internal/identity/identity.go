@@ -32,11 +32,11 @@ type KeyPair struct {
 func GenerateCSR(commonName string) (KeyPair, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return KeyPair{}, fmt.Errorf("no se pudo generar la clave ECDSA: %w", err)
+		return KeyPair{}, fmt.Errorf("could not generate the ECDSA key: %w", err)
 	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return KeyPair{}, fmt.Errorf("no se pudo serializar la clave: %w", err)
+		return KeyPair{}, fmt.Errorf("could not serialize the key: %w", err)
 	}
 	csr, err := csrFor(key, commonName)
 	if err != nil {
@@ -52,11 +52,11 @@ func GenerateCSR(commonName string) (KeyPair, error) {
 func NewCSR(keyPEM []byte, commonName string) ([]byte, error) {
 	block, _ := pem.Decode(keyPEM)
 	if block == nil {
-		return nil, errors.New("la clave privada no es PEM válido")
+		return nil, errors.New("the private key is not valid PEM")
 	}
 	key, err := x509.ParseECPrivateKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("clave privada ECDSA inválida: %w", err)
+		return nil, fmt.Errorf("invalid ECDSA private key: %w", err)
 	}
 	return csrFor(key, commonName)
 }
@@ -72,7 +72,7 @@ func csrFor(key *ecdsa.PrivateKey, commonName string) ([]byte, error) {
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader, tmpl, key)
 	if err != nil {
-		return nil, fmt.Errorf("no se pudo crear la CSR: %w", err)
+		return nil, fmt.Errorf("could not create the CSR: %w", err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}), nil
 }
@@ -106,11 +106,11 @@ func Save(dir string, keyPEM, certPEM, caPEM []byte) error {
 func Load(dir string) (keyPEM, certPEM, caPEM []byte, err error) {
 	keyPEM, err = readFile(filepath.Join(dir, KeyFileName))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("clave del agente no disponible: %w", err)
+		return nil, nil, nil, fmt.Errorf("agent key unavailable: %w", err)
 	}
 	certPEM, err = readFile(filepath.Join(dir, CertFileName))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("certificado del agente no disponible: %w", err)
+		return nil, nil, nil, fmt.Errorf("agent certificate unavailable: %w", err)
 	}
 	// La CA es opcional: si falta se usarán las raíces del sistema.
 	caPEM, _ = readFile(filepath.Join(dir, CAFileName))
@@ -136,7 +136,7 @@ func readFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) == 0 {
-		return nil, fmt.Errorf("%s está vacío", path)
+		return nil, fmt.Errorf("%s is empty", path)
 	}
 	return b, nil
 }
