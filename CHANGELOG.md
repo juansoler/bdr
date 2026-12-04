@@ -2,6 +2,28 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.3] — 2026-12-04
+
+### Corregido
+
+- **Reanudación real al reintentar backups de imagen, VM y LXC aunque haya cambiado el día UTC**:
+  - **Propagación de `resume_prefix` (`admin_jobs.go`, `contracts.go`, `upload.go`)**:
+    cuando un backup falla o se cancela pasada la medianoche, pulsar *Reintentar*
+    (o relanzar el plan de imagen sin haber limpiado los objetos previos) conserva
+    la carpeta `dest_prefix` original (p. ej. `.../2026-12-03/image/`) en lugar de
+    abrir una carpeta vacía con la fecha nueva (`.../2026-12-04/image/`).
+  - **Reutilización por clave exacta y por `(tamaño, SHA-256)` (`upload.go`)**:
+    todos los segmentos y runs dispersos de 4 MiB ya presentes en el destino se
+    reutilizan sin volver a transferirlos, sellando al final el manifiesto sobre
+    esa misma carpeta.
+  - **Salto de lectura física en clústeres VSS libres o excluidos (`image_vss_composite.go`)**:
+    los tramos íntegramente no asignados o excluidos se rellenan con ceros en
+    memoria sin hacer E/S en disco, acelerando el barrido de reanudación.
+  - **Porcentaje de progreso y desglose reutilizado/subido (`image_runner.go`, `pve.go`, `lxc.go`)**:
+    corregido el cálculo del `%` de avance en `BACKUP_IMAGE` (que pasaba `total=0`
+    y doblaba `BytesTotal`) y mostrado al arrancar cuántos objetos/GiB previos se
+    han encontrado en el destino junto con el desglose `reused` vs `uploaded`.
+
 ## [0.20.2] — 2026-12-04
 
 ### Corregido

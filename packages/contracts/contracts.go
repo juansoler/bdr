@@ -610,6 +610,10 @@ type ImageJobPayload struct {
 	// RetentionDays aplica Object Lock GOVERNANCE a los segmentos subidos
 	// (0 = sin lock); lo rellena el servidor desde el destino.
 	RetentionDays int `json:"retention_days,omitempty"`
+	// ResumePrefix fuerza la carpeta exacta del destino (dest_prefix de un
+	// intento previo incompleto) al reintentar un backup, incluso si entretanto
+	// cambió la fecha UTC.
+	ResumePrefix string `json:"resume_prefix,omitempty"`
 }
 
 // BackupVMJobPayload es el payload de un job BACKUP_VM: captura de los
@@ -623,6 +627,7 @@ type BackupVMJobPayload struct {
 	// StorageTargetID: bucket destino de los segmentos y del manifiesto.
 	StorageTargetID string `json:"storage_target_id"`
 	RetentionDays   int    `json:"retention_days,omitempty"`
+	ResumePrefix    string `json:"resume_prefix,omitempty"`
 }
 
 // RestoreVMJobPayload es el payload de un job RESTORE_VM: repone los discos
@@ -668,6 +673,7 @@ type BackupLXCJobPayload struct {
 	// StorageTargetID: destino de los segmentos del archivo y del manifiesto.
 	StorageTargetID string `json:"storage_target_id"`
 	RetentionDays   int    `json:"retention_days,omitempty"`
+	ResumePrefix    string `json:"resume_prefix,omitempty"`
 }
 
 // RestoreLXCJobPayload es el payload de un job RESTORE_LXC: descarga el
@@ -1050,6 +1056,9 @@ type ImageJobResult struct {
 	// BytesUploaded es lo realmente transferido al destino: los segmentos
 	// a cero no se suben y los runs dispersos se suben a tamaño real.
 	BytesUploaded int64 `json:"bytes_uploaded,omitempty"`
+	// BytesReused son los bytes ya presentes en el destino reutilizados sin
+	// volver a transferirlos durante una reanudación.
+	BytesReused int64 `json:"bytes_reused,omitempty"`
 	// ExcludedBytes son los bytes de archivos excluidos omitidos de la subida.
 	ExcludedBytes int64 `json:"excluded_bytes,omitempty"`
 	DurationMS    int64 `json:"duration_ms"`

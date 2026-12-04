@@ -320,6 +320,7 @@ func (s *Server) agentBackupNow(w http.ResponseWriter, r *http.Request, agentID 
 					Excludes:        plan.Excludes,
 					StorageTargetID: plan.StorageTargetID,
 					RetentionDays:   retentionDays,
+					ResumePrefix:    latestUnfinishedPlanPrefix(st, agentID, plan.ID, plan.StorageTargetID),
 				})
 			} else {
 				jtype = contracts.JobTypeBackupFile
@@ -461,7 +462,8 @@ func (s *Server) jobRetry(w http.ResponseWriter, r *http.Request, id string) {
 					return errAbort
 				}
 			}
-			if planHasPendingJob(st, j.AgentID, j.PlanID) && j.Type == contracts.JobTypeBackupFile {
+			if j.PlanID != "" && planHasPendingJob(st, j.AgentID, j.PlanID) &&
+				(j.Type == contracts.JobTypeBackupFile || j.Type == contracts.JobTypeBackupImage) {
 				status, msg = http.StatusConflict, "Ya hay un job en curso para este plan"
 				return errAbort
 			}
@@ -469,7 +471,7 @@ func (s *Server) jobRetry(w http.ResponseWriter, r *http.Request, id string) {
 			nj := &store.Job{
 				ID: nid, Type: j.Type, State: store.JobPending,
 				AgentID: j.AgentID, PlanID: j.PlanID, RestorePointID: j.RestorePointID,
-				Trigger: "retry", Payload: append([]byte(nil), j.Payload...),
+				Trigger: "retry", Payload: buildRetryPayload(st, j),
 				Attempts: j.Attempts, MaxAttempts: j.MaxAttempts, RetryOf: j.ID,
 				CreatedBy: a.auditName(), CreatedAt: now, UpdatedAt: now,
 			}
@@ -488,6 +490,109 @@ func (s *Server) jobRetry(w http.ResponseWriter, r *http.Request, id string) {
 		s.audit(r, a, "job.retried", "job", id, "ok", map[string]string{"new_job": newJob.ID})
 		return http.StatusAccepted, contracts.BackupResponse{JobID: newJob.ID, State: newJob.State}
 	})
+}
+
+// buildRetryPayload clona el payload del job fallido e inyecta resume_prefix
+// para backups por segmentos (imagen, VM, LXC) cuando existe una carpeta
+// incompleta sin limpiar en la cadena de reintentos. Así un reintento lanzado
+// al día siguiente reutiliza los objetos del día anterior en vez de empezar de
+// cero en una carpeta con la fecha nueva.
+func buildRetryPayload(st *store.State, j *store.Job) []byte {
+	raw := append([]byte(nil), j.Payload...)
+	if j == nil || !jobRequiresStructure(j.Type) {
+		return raw
+	}
+	resume := resolveRetryResumePrefix(st, j)
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw
+	}
+	if resume != "" {
+		m["resume_prefix"] = resume
+	} else {
+		delete(m, "resume_prefix")
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+// resolveRetryResumePrefix recorre j y sus ancestros RetryOf buscando el
+// prefijo incompleto más antiguo aún no limpiado ni sellado por un restore
+// point, para conservar el mayor volumen posible de segmentos ya subidos.
+func resolveRetryResumePrefix(st *store.State, j *store.Job) string {
+	targetID := jobTargetID(j)
+	hasCompletedManifest := func(prefix string) bool {
+		for _, rp := range st.RestorePoints {
+			if rp == nil || rp.TargetID != targetID {
+				continue
+			}
+			if strings.HasPrefix(rp.SnapshotID, prefix+"/") {
+				return true
+			}
+		}
+		return false
+	}
+
+	cleanedPrefixes := map[string]bool{}
+	seen := map[string]bool{}
+	for cur := j; cur != nil && len(seen) < 16; cur = st.Jobs[cur.RetryOf] {
+		if seen[cur.ID] {
+			break
+		}
+		seen[cur.ID] = true
+		if p, cleaned, err := incompleteInfo(cur); err == nil && cleaned && p != "" {
+			cleanedPrefixes[p] = true
+		}
+	}
+
+	seen = map[string]bool{}
+	chosen := ""
+	for cur := j; cur != nil && len(seen) < 16; cur = st.Jobs[cur.RetryOf] {
+		if seen[cur.ID] {
+			break
+		}
+		seen[cur.ID] = true
+		if p, cleaned, err := incompleteInfo(cur); err == nil && !cleaned && p != "" && !cleanedPrefixes[p] && !hasCompletedManifest(p) {
+			chosen = p + "/"
+			continue
+		}
+		var pl struct {
+			ResumePrefix string `json:"resume_prefix"`
+		}
+		if json.Unmarshal(cur.Payload, &pl) == nil {
+			p := strings.Trim(pl.ResumePrefix, "/")
+			if p != "" && validObjectKey(p) && !cleanedPrefixes[p] && !hasCompletedManifest(p) {
+				chosen = p + "/"
+			}
+		}
+	}
+	return chosen
+}
+
+// latestUnfinishedPlanPrefix devuelve el prefijo incompleto sin limpiar del
+// último intento fallido/cancelado del plan (si ningún backup posterior llegó a
+// completarse), de modo que lanzar de nuevo el plan también reanude los
+// segmentos ya subidos aunque haya cambiado el día UTC.
+func latestUnfinishedPlanPrefix(st *store.State, agentID, planID, targetID string) string {
+	var latest *store.Job
+	for _, j := range st.Jobs {
+		if j == nil || j.AgentID != agentID || j.PlanID != planID || j.Type != contracts.JobTypeBackupImage {
+			continue
+		}
+		if latest == nil || j.CreatedAt.After(latest.CreatedAt) {
+			latest = j
+		}
+	}
+	if latest == nil || (latest.State != store.JobFailed && latest.State != store.JobCanceled && latest.State != store.JobExpired) {
+		return ""
+	}
+	if jobTargetID(latest) != targetID {
+		return ""
+	}
+	return resolveRetryResumePrefix(st, latest)
 }
 
 // --- Restore points ---

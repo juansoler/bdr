@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
+	pkgimg "github.com/juansoler/bdr/packages/image"
 )
 
 // TestFSUploadDest: el destino de ruta física escribe segmentos y
@@ -31,9 +32,12 @@ func TestFSUploadDest(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Segmento nuevo: se escribe en <root>/<prefix>/<clave>.
-	key, err := dest.putSegment(ctx, dest.Prefix()+"disk0-seg0000-abc", []byte("hola"), now)
+	key, reused, err := dest.putSegment(ctx, dest.Prefix()+"disk0-seg0000-abc", []byte("hola"), now)
 	if err != nil {
 		t.Fatalf("putSegment: %v", err)
+	}
+	if reused {
+		t.Fatal("el primer putSegment no debía marcarse como reutilizado")
 	}
 	if key != "equipo1/image/disk0-seg0000-abc" {
 		t.Fatalf("key: %q", key)
@@ -48,12 +52,12 @@ func TestFSUploadDest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reanudación: %v", err)
 	}
-	key2, err := resumed.putSegment(ctx, key, []byte("OTRO"), now)
+	key2, reused2, err := resumed.putSegment(ctx, key, []byte("OTRO"), now)
 	if err != nil {
 		t.Fatalf("putSegment reanudado: %v", err)
 	}
-	if key2 != key {
-		t.Fatalf("key reanudada: %q", key2)
+	if !reused2 || key2 != key {
+		t.Fatalf("key reanudada: reused=%v key=%q", reused2, key2)
 	}
 	data, _ = os.ReadFile(filepath.Join(root, "equipo1", "image", "disk0-seg0000-abc"))
 	if string(data) != "hola" {
@@ -85,10 +89,10 @@ func TestFSUploadDest(t *testing.T) {
 	}
 
 	// Claves con recorrido de directorio: rechazadas.
-	if _, err := dest.putSegment(ctx, "../escape", []byte("x"), now); err == nil {
+	if _, _, err := dest.putSegment(ctx, "../escape", []byte("x"), now); err == nil {
 		t.Fatal("clave con ../ aceptada")
 	}
-	if _, err := dest.putSegment(ctx, "/absoluta", []byte("x"), now); err == nil {
+	if _, _, err := dest.putSegment(ctx, "/absoluta", []byte("x"), now); err == nil {
 		t.Fatal("clave absoluta aceptada")
 	}
 
@@ -123,7 +127,7 @@ func TestFSUploadDestEstructuraBackup(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Segmento: la clave completa hereda el prefijo nodo/máquina/fecha.
-	key, err := dest.putSegment(ctx, dest.Prefix()+"disk0-seg0000-abc123", []byte("datos"), now)
+	key, _, err := dest.putSegment(ctx, dest.Prefix()+"disk0-seg0000-abc123", []byte("datos"), now)
 	if err != nil {
 		t.Fatalf("putSegment: %v", err)
 	}
@@ -141,12 +145,12 @@ func TestFSUploadDestEstructuraBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reanudación: %v", err)
 	}
-	key2, err := resumed.putSegment(ctx, key, []byte("CAMBIADO"), now)
+	key2, reused2, err := resumed.putSegment(ctx, key, []byte("CAMBIADO"), now)
 	if err != nil {
 		t.Fatalf("putSegment reanudado: %v", err)
 	}
-	if key2 != key {
-		t.Fatalf("key reanudada: %q", key2)
+	if !reused2 || key2 != key {
+		t.Fatalf("key reanudada: reused=%v key=%q", reused2, key2)
 	}
 	data, _ = os.ReadFile(filepath.Join(root, "cliente-a", "backup",
 		"pve1", "servidor-01", "2026-11-23", "vm", "disk0-seg0000-abc123"))
@@ -205,5 +209,80 @@ func TestGuestMachine(t *testing.T) {
 		if got := guestMachine(in[0], in[1]); got != want {
 			t.Errorf("guestMachine(%q, %q) = %q; quiero %q", in[0], in[1], got, want)
 		}
+	}
+}
+
+// TestResumePrefixAcrossDaysReusesSegments reproduce el caso real donde un
+// backup de imagen falla tras pasar la medianoche (dejando objetos en
+// 2026-12-03/image/) y el reintento el 2026-12-04 usa resume_prefix: debe
+// continuar en 2026-12-03/image/, reutilizar los segmentos ya subidos sin
+// reescribirlos y subir únicamente los que faltaban.
+func TestResumePrefixAcrossDaysReusesSegments(t *testing.T) {
+	ajustaTamañosTest(t)
+	root := t.TempDir()
+	creds := &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem, Path: root, Prefix: "backupbdr",
+	}
+
+	// Disco de 4 segmentos: el primer intento sube solo los 2 primeros el 2026-12-03.
+	fullDisk := make([]byte, 4*testSegmentSize)
+	for s := 0; s < 4; s++ {
+		for i := 0; i < testSegmentSize; i++ {
+			fullDisk[s*testSegmentSize+i] = byte('A' + s)
+		}
+	}
+
+	day1, err := newFSUploadDestWithResume(creds, "image", "EXCLUIR_CLUSTER_TVGSRV", "2026-12-03", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1 := &pkgimg.Manifest{SchemaVersion: 1, Kind: "image"}
+	done1 := int64(0)
+	stats1, err := captureSource(context.Background(), day1,
+		bytes.NewReader(fullDisk[:2*testSegmentSize]),
+		pkgimg.Disk{Index: 0, TotalBytes: int64(2 * testSegmentSize)},
+		m1, func(int64, int64, string) {}, &done1)
+	if err != nil {
+		t.Fatalf("intento parcial día 1: %v", err)
+	}
+	if stats1.BytesUploaded != int64(2*testSegmentSize) || stats1.BytesReused != 0 {
+		t.Fatalf("stats día 1 inesperadas: %+v", stats1)
+	}
+
+	// Al día siguiente (2026-12-04) llega el reintento con resume_prefix = day1.Prefix().
+	day2, err := newFSUploadDestWithResume(creds, "image", "EXCLUIR_CLUSTER_TVGSRV", "2026-12-04", day1.Prefix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if day2.Prefix() != day1.Prefix() {
+		t.Fatalf("el reintento cambió de carpeta: %q ≠ %q", day2.Prefix(), day1.Prefix())
+	}
+	objs, bytesExisting := day2.ExistingStats()
+	if objs != 2 || bytesExisting != int64(2*testSegmentSize) {
+		t.Fatalf("ExistingStats = (%d, %d); esperaba (2, %d)", objs, bytesExisting, 2*testSegmentSize)
+	}
+
+	m2 := &pkgimg.Manifest{SchemaVersion: 1, Kind: "image"}
+	done2 := int64(0)
+	var lastPct int
+	stats2, err := captureSource(context.Background(), day2,
+		bytes.NewReader(fullDisk),
+		pkgimg.Disk{Index: 0, TotalBytes: int64(len(fullDisk))},
+		m2, func(d, tot int64, _ string) {
+			if tot > 0 {
+				lastPct = int((d * 90) / tot)
+			}
+		}, &done2)
+	if err != nil {
+		t.Fatalf("reintento día 2: %v", err)
+	}
+	if stats2.BytesReused != int64(2*testSegmentSize) {
+		t.Fatalf("BytesReused = %d; esperaba %d", stats2.BytesReused, 2*testSegmentSize)
+	}
+	if stats2.BytesUploaded != int64(2*testSegmentSize) {
+		t.Fatalf("BytesUploaded = %d; esperaba solo los %d faltantes", stats2.BytesUploaded, 2*testSegmentSize)
+	}
+	if lastPct != 90 {
+		t.Fatalf("porcentaje final de lectura = %d; esperaba 90", lastPct)
 	}
 }

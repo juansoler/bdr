@@ -123,6 +123,50 @@ func (m *clusterMask) excludeExtent(startLCN, count int64, countUserExcluded boo
 	}
 }
 
+// allUnallocated devuelve true si todos los clústeres que cubren
+// [volOffset, volOffset+length) están marcados como bit == 0 (libres o
+// excluidos), permitiendo rellenar con ceros sin hacer lectura física en disco.
+func (m *clusterMask) allUnallocated(volOffset, length int64) bool {
+	if m == nil || length <= 0 || m.bytesPerCluster <= 0 || volOffset < 0 {
+		return false
+	}
+	endOffset := volOffset + length
+	firstCluster := volOffset / m.bytesPerCluster
+	lastCluster := (endOffset - 1) / m.bytesPerCluster
+	if firstCluster <= 0 || lastCluster >= m.totalClusters {
+		return false
+	}
+	firstByte := int(firstCluster >> 3)
+	lastByte := int(lastCluster >> 3)
+	if lastByte >= len(m.allocated) {
+		return false
+	}
+	if firstByte == lastByte {
+		for lcn := firstCluster; lcn <= lastCluster; lcn++ {
+			if m.isAllocated(lcn) {
+				return false
+			}
+		}
+		return true
+	}
+	for lcn := firstCluster; (lcn >> 3) == int64(firstByte); lcn++ {
+		if m.isAllocated(lcn) {
+			return false
+		}
+	}
+	for b := firstByte + 1; b < lastByte; b++ {
+		if m.allocated[b] != 0x00 {
+			return false
+		}
+	}
+	for lcn := int64(lastByte) << 3; lcn <= lastCluster; lcn++ {
+		if m.isAllocated(lcn) {
+			return false
+		}
+	}
+	return true
+}
+
 // applyMask pone a 0x00 en buf cualquier rango correspondiente a un clúster con
 // bit == 0 dentro del volumen en [volOffset, volOffset+len(buf)).
 func (m *clusterMask) applyMask(volOffset int64, buf []byte) {
@@ -230,6 +274,12 @@ func (c *compositeDiskReader) ReadAt(p []byte, off int64) (int, error) {
 			subLen := chunkEnd - cur
 			volOff := cur - reg.offset
 			dst := p[written : written+subLen]
+			if reg.mask != nil && reg.mask.allUnallocated(volOff, subLen) {
+				clear(dst)
+				written += subLen
+				cur += subLen
+				continue
+			}
 			n, err := readAlignedAt(reg.reader, dst, volOff, reg.size, c.align)
 			if n > 0 && reg.mask != nil {
 				reg.mask.applyMask(volOff, dst[:n])

@@ -35,8 +35,13 @@ type uploadDest interface {
 	// Prefix devuelve el prefijo de claves del namespace, con barra final
 	// ("image/" | "vm/", opcionalmente bajo el prefijo del destino).
 	Prefix() string
+	// ExistingStats devuelve cuántos objetos de datos (sin manifiestos) y bytes
+	// había ya en Prefix() al abrir el destino (para informar de reanudación).
+	ExistingStats() (objects int, bytes int64)
 	// putSegment sube un segmento si no existe ya (reanudación incremental).
-	putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, error)
+	// Devuelve la clave del blob (la propia o una existente con idéntico
+	// SHA-256 y tamaño bajo Prefix) y reused=true si se omitió la subida.
+	putSegment(ctx context.Context, key string, data []byte, now time.Time) (blobKey string, reused bool, err error)
 	// putRaw sube un objeto arbitrario (manifiestos) siempre.
 	putRaw(ctx context.Context, key string, data []byte, now time.Time) error
 	// getManifest descarga y parsea un objeto manifiesto.
@@ -55,6 +60,14 @@ type uploadDest interface {
 // que leen por clave completa) el prefijo queda como siempre.
 func newUploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, ns string,
 	machine, date string, retentionDays int) (uploadDest, error) {
+	return newUploadDestWithResume(ctx, creds, ns, machine, date, "", retentionDays)
+}
+
+// newUploadDestWithResume permite fijar resumePrefix (dest_prefix de un intento
+// previo incompleto) para continuar exactamente en la misma carpeta aunque haya
+// cambiado el día UTC entre el fallo y el reintento.
+func newUploadDestWithResume(ctx context.Context, creds *contracts.RepositoryCredentials, ns string,
+	machine, date, resumePrefix string, retentionDays int) (uploadDest, error) {
 	if creds == nil {
 		return nil, &CodeError{Code: "E_VALIDATION",
 			Message: "this operation requires a storage target (choose a target in the plan or the action)"}
@@ -62,11 +75,11 @@ func newUploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, 
 	switch creds.Kind {
 	case contracts.RepoKindFilesystem:
 		if contracts.IsSMBPath(creds.Path) {
-			return newSMBUploadDest(ctx, creds, ns, machine, date)
+			return newSMBUploadDestWithResume(ctx, creds, ns, machine, date, resumePrefix)
 		}
-		return newFSUploadDest(creds, ns, machine, date)
+		return newFSUploadDestWithResume(creds, ns, machine, date, resumePrefix)
 	case contracts.RepoKindS3, "":
-		return newS3UploadDest(ctx, creds, ns, machine, date, retentionDays)
+		return newS3UploadDestWithResume(ctx, creds, ns, machine, date, resumePrefix, retentionDays)
 	default:
 		return nil, &CodeError{Code: "E_VALIDATION",
 			Message: "the target does not support direct image/VM/LXC upload (type " + creds.Kind + ")"}
@@ -85,6 +98,106 @@ func uploadPrefix(creds *contracts.RepositoryCredentials, ns, machine, date stri
 	}
 	parts = append(parts, ns)
 	return strings.Join(parts, "/") + "/"
+}
+
+// resolveUploadPrefix valida resumePrefix (si se indicó al reintentar un job) y
+// lo devuelve con barra final; en caso contrario construye el prefijo normal
+// para machine/date.
+func resolveUploadPrefix(creds *contracts.RepositoryCredentials, ns, machine, date, resumePrefix string) string {
+	if rp := strings.Trim(resumePrefix, "/"); rp != "" {
+		if _, err := fsKeyPath("/", rp); err == nil && (rp == ns || strings.HasSuffix(rp, "/"+ns)) {
+			credPfx := ""
+			if creds != nil {
+				credPfx = strings.Trim(creds.Prefix, "/")
+			}
+			if credPfx == "" || strings.HasPrefix(rp, credPfx+"/") {
+				return rp + "/"
+			}
+		}
+	}
+	return uploadPrefix(creds, ns, machine, date)
+}
+
+// existingIndex indexa los objetos ya presentes en el destino por clave exacta
+// y por (tamaño, SHA-256) dentro de prefix para reutilizar segmentos en
+// reintentos sin volver a transferirlos.
+type existingIndex struct {
+	prefix string
+	byKey  map[string]int64
+	byHash map[string]string
+	count  int
+	bytes  int64
+}
+
+func newExistingIndex(prefix string, sizes map[string]int64) *existingIndex {
+	idx := &existingIndex{
+		prefix: prefix,
+		byKey:  make(map[string]int64, len(sizes)),
+		byHash: make(map[string]string, len(sizes)),
+	}
+	for k, sz := range sizes {
+		idx.byKey[k] = sz
+		if !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		base := path.Base(k)
+		if strings.HasPrefix(base, "manifest-") && strings.HasSuffix(base, ".json") {
+			continue
+		}
+		idx.count++
+		if sz > 0 {
+			idx.bytes += sz
+		}
+		if h := extractSegmentSHA256(base); h != "" && sz > 0 {
+			idx.byHash[fmt.Sprintf("%d:%s", sz, h)] = k
+		}
+	}
+	return idx
+}
+
+func (idx *existingIndex) lookup(key string, size int64) (string, bool) {
+	if idx == nil {
+		return "", false
+	}
+	if _, ok := idx.byKey[key]; ok {
+		return key, true
+	}
+	if h := extractSegmentSHA256(path.Base(key)); h != "" && size > 0 {
+		if prev, ok := idx.byHash[fmt.Sprintf("%d:%s", size, h)]; ok {
+			return prev, true
+		}
+	}
+	return "", false
+}
+
+func (idx *existingIndex) record(key string, size int64) {
+	if idx == nil {
+		return
+	}
+	idx.byKey[key] = size
+	if strings.HasPrefix(key, idx.prefix) && size > 0 {
+		if h := extractSegmentSHA256(path.Base(key)); h != "" {
+			hk := fmt.Sprintf("%d:%s", size, h)
+			if _, ok := idx.byHash[hk]; !ok {
+				idx.byHash[hk] = key
+			}
+		}
+	}
+}
+
+func extractSegmentSHA256(base string) string {
+	i := strings.LastIndexByte(base, '-')
+	if i < 0 || len(base)-(i+1) != 64 {
+		return ""
+	}
+	h := base[i+1:]
+	for j := 0; j < len(h); j++ {
+		c := h[j]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return ""
+		}
+	}
+	return strings.ToLower(h)
 }
 
 // fsKeyPath resuelve la ruta local de una clave y rechaza recorridos de
@@ -106,10 +219,14 @@ func fsKeyPath(root, key string) (string, error) {
 type fsUploadDest struct {
 	root     string // ruta base del destino
 	prefix   string // con barra final
-	existing map[string]bool
+	existing *existingIndex
 }
 
 func newFSUploadDest(creds *contracts.RepositoryCredentials, ns, machine, date string) (*fsUploadDest, error) {
+	return newFSUploadDestWithResume(creds, ns, machine, date, "")
+}
+
+func newFSUploadDestWithResume(creds *contracts.RepositoryCredentials, ns, machine, date, resumePrefix string) (*fsUploadDest, error) {
 	if creds.Path == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
 			Message: "the target credentials do not include the physical path"}
@@ -118,20 +235,25 @@ func newFSUploadDest(creds *contracts.RepositoryCredentials, ns, machine, date s
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "prepare the target path: " + err.Error()}
 	}
-	prefix := uploadPrefix(creds, ns, machine, date)
-	existing, err := listFSKeys(root)
+	prefix := resolveUploadPrefix(creds, ns, machine, date, resumePrefix)
+	sizes, err := listFSKeySizes(root, prefix)
 	if err != nil {
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list target: " + err.Error()}
 	}
-	return &fsUploadDest{root: root, prefix: prefix, existing: existing}, nil
+	return &fsUploadDest{root: root, prefix: prefix, existing: newExistingIndex(prefix, sizes)}, nil
 }
 
-// listFSKeys recorre el árbol del destino y devuelve las claves existentes
-// (rutas relativas con "/" como separador). Si la ruta aún no existe, el
-// destino está vacío.
-func listFSKeys(root string) (map[string]bool, error) {
-	out := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+// listFSKeySizes recorre la subcarpeta de prefix dentro de root y devuelve las
+// claves existentes con su tamaño en bytes. Si aún no existe, devuelve vacío.
+func listFSKeySizes(root, prefix string) (map[string]int64, error) {
+	out := map[string]int64{}
+	scanDir := root
+	if trimmed := strings.Trim(prefix, "/"); trimmed != "" {
+		if p, err := fsKeyPath(root, trimmed); err == nil {
+			scanDir = p
+		}
+	}
+	err := filepath.WalkDir(scanDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil
@@ -141,11 +263,15 @@ func listFSKeys(root string) (map[string]bool, error) {
 		if d.IsDir() {
 			return nil
 		}
-		rel, rerr := filepath.Rel(root, path)
+		rel, rerr := filepath.Rel(root, p)
 		if rerr != nil {
 			return rerr
 		}
-		out[filepath.ToSlash(rel)] = true
+		var sz int64
+		if fi, ierr := d.Info(); ierr == nil {
+			sz = fi.Size()
+		}
+		out[filepath.ToSlash(rel)] = sz
 		return nil
 	})
 	if err != nil {
@@ -154,18 +280,38 @@ func listFSKeys(root string) (map[string]bool, error) {
 	return out, nil
 }
 
+// listFSKeys recorre el árbol completo del destino y devuelve las claves existentes.
+func listFSKeys(root string) (map[string]bool, error) {
+	sizes, err := listFSKeySizes(root, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(sizes))
+	for k := range sizes {
+		out[k] = true
+	}
+	return out, nil
+}
+
 func (u *fsUploadDest) Prefix() string { return u.prefix }
 
+func (u *fsUploadDest) ExistingStats() (int, int64) {
+	if u.existing == nil {
+		return 0, 0
+	}
+	return u.existing.count, u.existing.bytes
+}
+
 // putSegment escribe el segmento si no existe ya (reanudación incremental).
-func (u *fsUploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, error) {
-	if _, ok := u.existing[key]; ok {
-		return key, nil
+func (u *fsUploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, bool, error) {
+	if existingKey, ok := u.existing.lookup(key, int64(len(data))); ok {
+		return existingKey, true, nil
 	}
 	if err := u.writeFS(key, data); err != nil {
-		return "", err
+		return "", false, err
 	}
-	u.existing[key] = true
-	return key, nil
+	u.existing.record(key, int64(len(data)))
+	return key, false, nil
 }
 
 func (u *fsUploadDest) putRaw(ctx context.Context, key string, data []byte, now time.Time) error {
@@ -257,7 +403,7 @@ type s3UploadDest struct {
 	prefix     string // con barra final
 	retain     bool
 	retainDays int
-	existing   map[string]bool
+	existing   *existingIndex
 	// newClient crea un cliente S3 nuevo (misma configuración): los
 	// reintentos lo usan para descartar conexiones keep-alive envenenadas.
 	newClient func() (*minio.Client, error)
@@ -398,6 +544,11 @@ func s3SafeURI(u *url.URL) string {
 
 func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, ns string,
 	machine, date string, retentionDays int) (*s3UploadDest, error) {
+	return newS3UploadDestWithResume(ctx, creds, ns, machine, date, "", retentionDays)
+}
+
+func newS3UploadDestWithResume(ctx context.Context, creds *contracts.RepositoryCredentials, ns string,
+	machine, date, resumePrefix string, retentionDays int) (*s3UploadDest, error) {
 	if creds.Endpoint == "" || creds.Bucket == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
 			Message: "the S3 target credentials do not include an endpoint or bucket"}
@@ -431,31 +582,50 @@ func newS3UploadDest(ctx context.Context, creds *contracts.RepositoryCredentials
 	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "invalid target endpoint"}
 	}
-	prefix := uploadPrefix(creds, ns, machine, date)
-	existing, err := listKeys(ctx, mc, creds.Bucket, prefix)
+	prefix := resolveUploadPrefix(creds, ns, machine, date, resumePrefix)
+	sizes, err := listKeySizes(ctx, mc, creds.Bucket, prefix)
 	if err != nil {
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list target: " + s3ErrDetail(err)}
 	}
 	return &s3UploadDest{
 		mc: mc, bucket: creds.Bucket, rootPrefix: strings.Trim(creds.Prefix, "/"), prefix: prefix,
-		retain: retentionDays > 0, retainDays: retentionDays, existing: existing,
+		retain: retentionDays > 0, retainDays: retentionDays, existing: newExistingIndex(prefix, sizes),
 		newClient: clientFactory, rec: rec,
 	}, nil
 }
 
-func listKeys(ctx context.Context, mc *minio.Client, bucket, prefix string) (map[string]bool, error) {
-	out := map[string]bool{}
+func listKeySizes(ctx context.Context, mc *minio.Client, bucket, prefix string) (map[string]int64, error) {
+	out := map[string]int64{}
 	objects := mc.ListObjects(ctx, bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true})
 	for obj := range objects {
 		if obj.Err != nil {
 			return nil, obj.Err
 		}
-		out[obj.Key] = true
+		out[obj.Key] = obj.Size
+	}
+	return out, nil
+}
+
+func listKeys(ctx context.Context, mc *minio.Client, bucket, prefix string) (map[string]bool, error) {
+	sizes, err := listKeySizes(ctx, mc, bucket, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(sizes))
+	for k := range sizes {
+		out[k] = true
 	}
 	return out, nil
 }
 
 func (u *s3UploadDest) Prefix() string { return u.prefix }
+
+func (u *s3UploadDest) ExistingStats() (int, int64) {
+	if u.existing == nil {
+		return 0, 0
+	}
+	return u.existing.count, u.existing.bytes
+}
 
 // putOpts aplica Object Lock GOVERNANCE si el destino lo pide y parte de
 // un PUT único (sin multipart). putOnce ajusta DisableMultipart, PartSize y
@@ -785,16 +955,16 @@ func withClockHint(msg string) string {
 }
 
 // putSegment sube un segmento si no existe ya (reanudación incremental).
-// Devuelve la clave del objeto.
-func (u *s3UploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, error) {
-	if _, ok := u.existing[key]; ok {
-		return key, nil
+// Devuelve la clave del objeto y si fue reutilizado sin transferir.
+func (u *s3UploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, bool, error) {
+	if existingKey, ok := u.existing.lookup(key, int64(len(data))); ok {
+		return existingKey, true, nil
 	}
 	if err := u.putObject(ctx, key, data, now); err != nil {
-		return "", err
+		return "", false, err
 	}
-	u.existing[key] = true
-	return key, nil
+	u.existing.record(key, int64(len(data)))
+	return key, false, nil
 }
 
 // putRaw sube un objeto arbitrario (manifiestos) siempre.
@@ -839,7 +1009,7 @@ type smbUploadDest struct {
 	share    *smb2.Share
 	root     string // subdirectorio dentro del recurso (subdir + prefijo)
 	prefix   string // con barra final
-	existing map[string]bool
+	existing *existingIndex
 }
 
 // defaultSMBPort añade el puerto 445 al host si no lo trae (admite [IPv6]).
@@ -854,6 +1024,10 @@ func defaultSMBPort(host string) string {
 }
 
 func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredentials, ns, machine, date string) (*smbUploadDest, error) {
+	return newSMBUploadDestWithResume(ctx, creds, ns, machine, date, "")
+}
+
+func newSMBUploadDestWithResume(ctx context.Context, creds *contracts.RepositoryCredentials, ns, machine, date, resumePrefix string) (*smbUploadDest, error) {
 	info, ok := contracts.ParseSMBPath(creds.Path)
 	if !ok || info.Share == "" {
 		return nil, &CodeError{Code: "E_VALIDATION",
@@ -885,7 +1059,8 @@ func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredential
 			root = p
 		}
 	}
-	existing, err := listSMBKeys(share, root)
+	prefix := resolveUploadPrefix(creds, ns, machine, date, resumePrefix)
+	sizes, err := listSMBKeySizes(share, root)
 	if err != nil {
 		_ = share.Umount()
 		_ = sess.Logoff()
@@ -893,7 +1068,7 @@ func newSMBUploadDest(ctx context.Context, creds *contracts.RepositoryCredential
 	}
 	return &smbUploadDest{
 		sess: sess, share: share, root: root,
-		prefix: uploadPrefix(creds, ns, machine, date), existing: existing,
+		prefix: prefix, existing: newExistingIndex(prefix, sizes),
 	}, nil
 }
 
@@ -903,13 +1078,13 @@ func (u *smbUploadDest) smbPath(key string) (string, error) {
 	return fsKeyPath("/", key) // valida la clave…
 }
 
-// listSMBKeys recorre el árbol del recurso y devuelve las claves existentes
-// como rutas relativas con "/" (vacío si el root aún no existe).
-func listSMBKeys(share *smb2.Share, root string) (map[string]bool, error) {
-	out := map[string]bool{}
+// listSMBKeySizes recorre el árbol del recurso y devuelve las claves existentes
+// (relativas a root) con su tamaño en bytes.
+func listSMBKeySizes(share *smb2.Share, root string) (map[string]int64, error) {
+	out := map[string]int64{}
 	var walk func(dir string) error
 	walk = func(dir string) error {
-		entries, err := share.ReadDir(smbJoin(dir))
+		entries, err := share.ReadDir(smbJoin(root, dir))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, os.ErrNotExist) {
 				return nil
@@ -931,12 +1106,26 @@ func listSMBKeys(share *smb2.Share, root string) (map[string]bool, error) {
 				}
 				continue
 			}
-			out[p] = true
+			out[p] = e.Size()
 		}
 		return nil
 	}
-	if err := walk(root); err != nil {
+	if err := walk(""); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// listSMBKeys recorre el árbol del recurso y devuelve las claves existentes
+// como rutas relativas con "/" (vacío si el root aún no existe).
+func listSMBKeys(share *smb2.Share, root string) (map[string]bool, error) {
+	sizes, err := listSMBKeySizes(share, root)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(sizes))
+	for k := range sizes {
+		out[k] = true
 	}
 	return out, nil
 }
@@ -953,6 +1142,13 @@ func smbJoin(parts ...string) string {
 }
 
 func (u *smbUploadDest) Prefix() string { return u.prefix }
+
+func (u *smbUploadDest) ExistingStats() (int, int64) {
+	if u.existing == nil {
+		return 0, 0
+	}
+	return u.existing.count, u.existing.bytes
+}
 
 func (u *smbUploadDest) objectPath(key string) (string, error) {
 	if _, err := fsKeyPath("/", key); err != nil {
@@ -994,15 +1190,15 @@ func (u *smbUploadDest) writeSMB(key string, data []byte) error {
 	return nil
 }
 
-func (u *smbUploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, error) {
-	if _, ok := u.existing[key]; ok {
-		return key, nil
+func (u *smbUploadDest) putSegment(ctx context.Context, key string, data []byte, now time.Time) (string, bool, error) {
+	if existingKey, ok := u.existing.lookup(key, int64(len(data))); ok {
+		return existingKey, true, nil
 	}
 	if err := u.writeSMB(key, data); err != nil {
-		return "", err
+		return "", false, err
 	}
-	u.existing[key] = true
-	return key, nil
+	u.existing.record(key, int64(len(data)))
+	return key, false, nil
 }
 
 func (u *smbUploadDest) putRaw(ctx context.Context, key string, data []byte, now time.Time) error {

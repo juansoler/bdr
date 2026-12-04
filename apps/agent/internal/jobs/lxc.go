@@ -69,11 +69,14 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 	}
 	machine := guestMachine(payload.Node, guest)
 	date := time.Now().UTC().Format(dateFormat)
-	dest, err := newUploadDest(ctx, creds, "lxc", machine, date, payload.RetentionDays)
+	dest, err := newUploadDestWithResume(ctx, creds, "lxc", machine, date, payload.ResumePrefix, payload.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
+	if objs, existingBytes := dest.ExistingStats(); objs > 0 {
+		progress(0, fmt.Sprintf("resuming in %s (%d objects, %s already in target)", dest.Prefix(), objs, humanBytes(existingBytes)), 0)
+	}
 	start := time.Now()
 
 	estimated := lxcEstimatedBytes(cfg)
@@ -254,7 +257,7 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 		archiveHasher.Write(chunk)
 		sum := sha256Hex(chunk)
 		name := fmt.Sprintf("ct%d-seg%04d", vmID, seg)
-		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, chunk, time.Now().UTC())
+		key, reused, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, chunk, time.Now().UTC())
 		if err != nil {
 			_ = pr.Close()
 			return seg, bytesDone, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "subir segmento: " + err.Error()}
@@ -276,7 +279,11 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 				pct = 95
 			}
 		}
-		progress(pct, fmt.Sprintf("segmento %d (%s)", seg, humanBytes(int64(n))), bytesDone)
+		if reused {
+			progress(pct, fmt.Sprintf("segmento %d (%s reutilizados)", seg, humanBytes(int64(n))), bytesDone)
+		} else {
+			progress(pct, fmt.Sprintf("segmento %d (%s)", seg, humanBytes(int64(n))), bytesDone)
+		}
 		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
 			break
 		}

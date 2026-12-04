@@ -71,11 +71,14 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		machine = "unnamed"
 	}
 	date := time.Now().UTC().Format(dateFormat)
-	dest, err := newUploadDest(ctx, creds, "image", machine, date, payload.RetentionDays)
+	dest, err := newUploadDestWithResume(ctx, creds, "image", machine, date, payload.ResumePrefix, payload.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
+	if objs, existingBytes := dest.ExistingStats(); objs > 0 {
+		progress(0, fmt.Sprintf("resuming in %s (%d objects, %s already in target)", dest.Prefix(), objs, humanBytes(existingBytes)), 0)
+	}
 
 	start := time.Now()
 	CleanupOrphanVSSShadows(r.DataDir, r.Log)
@@ -109,10 +112,21 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 	}
 
 	result := contracts.ImageJobResult{Disks: []contracts.ImageDiskResult{}}
+	var totalAll int64
+	for _, d := range disks {
+		totalAll += d.TotalBytes
+	}
+	bytesDone := int64(0)
 	prog := func(done, total int64, msg string) {
+		if total <= 0 {
+			total = totalAll
+		}
 		pct := 0
 		if total > 0 {
 			pct = int((done * 90) / total)
+			if pct > 90 {
+				pct = 90
+			}
 		}
 		progress(pct, msg, done)
 	}
@@ -121,10 +135,13 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 			return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
 		}
 		basePct := (i * 90) / len(disks)
-		progress(basePct, fmt.Sprintf("capturing disk %d (%s) of %d", disks[i].Index, disks[i].DevicePath, len(disks)), result.BytesTotal)
+		if totalAll > 0 {
+			basePct = int((bytesDone * 90) / totalAll)
+		}
+		progress(basePct, fmt.Sprintf("capturing disk %d (%s) of %d", disks[i].Index, disks[i].DevicePath, len(disks)), bytesDone)
 
 		capHandle, oerr := openDiskCaptureSource(ctx, r.DataDir, &disks[i], payload.Excludes, r.Log, func(msg string) {
-			progress(basePct, msg, result.BytesTotal)
+			progress(basePct, msg, bytesDone)
 		})
 		if oerr != nil {
 			return nil, oerr
@@ -135,17 +152,18 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 			manifest.UnallocatedBytesCaptured = capHandle.UnallocatedCaptured
 		}
 		d := disks[i]
-		stats, cerr := captureSource(ctx, dest, capHandle.Reader, d, manifest, prog, &result.BytesTotal)
+		stats, cerr := captureSource(ctx, dest, capHandle.Reader, d, manifest, prog, &bytesDone)
 		_ = capHandle.Close()
 		if cerr != nil {
 			return nil, cerr
 		}
 		result.Disks = append(result.Disks, contracts.ImageDiskResult{
 			Index: d.Index, Device: d.DevicePath, Table: d.Table,
-			TotalBytes: d.TotalBytes, Segments: stats.Streams, SHA256: stats.DiskSHA256,
+			TotalBytes: stats.BytesRead, Segments: stats.Streams, SHA256: stats.DiskSHA256,
 		})
-		result.BytesTotal += d.TotalBytes
+		result.BytesTotal += stats.BytesRead
 		result.BytesUploaded += stats.BytesUploaded
+		result.BytesReused += stats.BytesReused
 		result.ExcludedBytes += capHandle.ExcludedBytes
 	}
 
@@ -191,10 +209,13 @@ type captureStats struct {
 	// BytesRead son los bytes leídos del origen: siempre el tamaño virtual
 	// completo del disco.
 	BytesRead int64
-	// BytesUploaded son los bytes transferidos al destino (solo blobs):
-	// los huecos a cero no se suben y los runs dispersos se suben a su
-	// tamaño real.
+	// BytesUploaded son los bytes transferidos al destino en esta ejecución
+	// (solo blobs nuevos): los huecos a cero no se suben y los runs dispersos
+	// se suben a su tamaño real.
 	BytesUploaded int64
+	// BytesReused son los bytes ya existentes en el destino reutilizados sin
+	// volver a subirlos durante una reanudación.
+	BytesReused int64
 	// DiskSHA256 es el hash SHA-256 lineal completo del disco capturado.
 	DiskSHA256 string
 }
@@ -264,9 +285,14 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 		if err := emitSegmentStreams(ctx, dest, idx, seg, offset, chunk, time.Now().UTC(), manifest, &stats); err != nil {
 			return stats, err
 		}
-		if stats.Streams%20 == 0 || n < int(imageSegmentSize) {
-			progress(*bytesDone, 0, fmt.Sprintf("disk %d: segment %d (%s read, %s uploaded)",
-				idx, seg, humanBytes(stats.BytesRead), humanBytes(stats.BytesUploaded)))
+		if stats.Streams == 1 || stats.Streams%20 == 0 || offset+int64(n) >= total || n < int(imageSegmentSize) {
+			if stats.BytesReused > 0 {
+				progress(*bytesDone, total, fmt.Sprintf("disk %d: segment %d (%s read, %s reused, %s uploaded)",
+					idx, seg, humanBytes(stats.BytesRead), humanBytes(stats.BytesReused), humanBytes(stats.BytesUploaded)))
+			} else {
+				progress(*bytesDone, total, fmt.Sprintf("disk %d: segment %d (%s read, %s uploaded)",
+					idx, seg, humanBytes(stats.BytesRead), humanBytes(stats.BytesUploaded)))
+			}
 		}
 		if n < int(imageSegmentSize) {
 			break
@@ -322,7 +348,7 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 	case nonZeroBytes*2 >= segLen:
 		// Denso: el segmento entero en una sola petición, como siempre.
 		sum := sha256Hex(chunk)
-		key, err := dest.putSegment(ctx, dest.Prefix()+base+"-"+sum, chunk, now)
+		key, reused, err := dest.putSegment(ctx, dest.Prefix()+base+"-"+sum, chunk, now)
 		if err != nil {
 			return &CodeError{Code: "E_IMAGE_UPLOAD",
 				Message: fmt.Sprintf("disk %d seg %d: %v", diskIdx, seg, err)}
@@ -333,7 +359,11 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 			State: pkgimg.SegmentCompleted, Blob: key,
 		})
 		stats.Streams++
-		stats.BytesUploaded += segLen
+		if reused {
+			stats.BytesReused += segLen
+		} else {
+			stats.BytesUploaded += segLen
+		}
 		return nil
 	}
 
@@ -362,7 +392,7 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 		data := chunk[rel : rel+r.size]
 		sum := sha256Hex(data)
 		name := fmt.Sprintf("%s-run%03d", base, i)
-		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, data, now)
+		key, reused, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, data, now)
 		if err != nil {
 			return &CodeError{Code: "E_IMAGE_UPLOAD",
 				Message: fmt.Sprintf("disk %d seg %d run %d: %v", diskIdx, seg, i, err)}
@@ -373,7 +403,11 @@ func emitSegmentStreams(ctx context.Context, dest uploadDest, diskIdx, seg int, 
 			State: pkgimg.SegmentCompleted, Blob: key,
 		})
 		stats.Streams++
-		stats.BytesUploaded += r.size
+		if reused {
+			stats.BytesReused += r.size
+		} else {
+			stats.BytesUploaded += r.size
+		}
 		i++
 	}
 	return nil

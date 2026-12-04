@@ -319,7 +319,7 @@ func TestPutObjectEscalaAMultipartParaObjetosPequenos(t *testing.T) {
 	// Un objeto grande fija el modo multipart para el resto del backup: el
 	// siguiente no vuelve a pagar los PUT simples fallidos.
 	grande := make([]byte, 9<<20)
-	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"ct1-seg0000", grande, time.Now()); err != nil {
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"ct1-seg0000", grande, time.Now()); err != nil {
 		t.Fatalf("putSegment grande = %v", err)
 	}
 	fs.mu.Lock()
@@ -328,7 +328,7 @@ func TestPutObjectEscalaAMultipartParaObjetosPequenos(t *testing.T) {
 	if dest.uploadMode != s3ModeMultipart {
 		t.Errorf("uploadMode = %d; quiero s3ModeMultipart", dest.uploadMode)
 	}
-	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"ct1-seg0001", grande, time.Now()); err != nil {
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"ct1-seg0001", grande, time.Now()); err != nil {
 		t.Fatalf("segundo putSegment = %v", err)
 	}
 	fs.mu.Lock()
@@ -352,7 +352,7 @@ func TestPutObjectRunsDispersos4MiBReutilizanMultipart(t *testing.T) {
 	run4MiB := make([]byte, 4<<20)
 	run4MiB[0] = 0xAA
 
-	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-run001", run4MiB, time.Now()); err != nil {
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-run001", run4MiB, time.Now()); err != nil {
 		t.Fatalf("primer run 4 MiB = %v", err)
 	}
 	if dest.uploadMode != s3ModeMultipart {
@@ -363,7 +363,7 @@ func TestPutObjectRunsDispersos4MiBReutilizanMultipart(t *testing.T) {
 	fs.mu.Unlock()
 
 	run4MiB[1] = 0xBB
-	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0001-run003", run4MiB, time.Now()); err != nil {
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0001-run003", run4MiB, time.Now()); err != nil {
 		t.Fatalf("segundo run 4 MiB = %v", err)
 	}
 	if err := dest.putRaw(context.Background(), dest.Prefix()+"manifest-fin.json", []byte(`{"ok":true}`), time.Now()); err != nil {
@@ -423,7 +423,7 @@ func TestPutObjectAttemptTimeoutReintentaSinMatarJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-abc", []byte("hola"), time.Now()); err != nil {
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-abc", []byte("hola"), time.Now()); err != nil {
 		t.Fatalf("putSegment debía recuperarse tras timeout del primer intento: %v", err)
 	}
 	mu.Lock()

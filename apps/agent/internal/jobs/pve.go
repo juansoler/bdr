@@ -258,11 +258,14 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 	}
 	machine := guestMachine(payload.Node, guest)
 	date := time.Now().UTC().Format(dateFormat)
-	dest, err := newUploadDest(ctx, creds, "vm", machine, date, payload.RetentionDays)
+	dest, err := newUploadDestWithResume(ctx, creds, "vm", machine, date, payload.ResumePrefix, payload.RetentionDays)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
+	if objs, existingBytes := dest.ExistingStats(); objs > 0 {
+		progress(0, fmt.Sprintf("resuming in %s (%d objects, %s already in target)", dest.Prefix(), objs, humanBytes(existingBytes)), 0)
+	}
 	start := time.Now()
 
 	disks, err := disksFromConfig(ctx, cfg)

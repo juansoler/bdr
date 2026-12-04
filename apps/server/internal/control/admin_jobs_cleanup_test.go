@@ -103,3 +103,90 @@ func TestJobCleanupIncomplete(t *testing.T) {
 		t.Fatalf("GET tras limpiar: esperaba 409, got %d", status)
 	}
 }
+
+// TestJobRetryPropagatesResumePrefix verifica que al reintentar un backup de
+// imagen fallido (o un segundo reintento cancelado al día siguiente) el nuevo
+// job hereda resume_prefix con la carpeta original, salvo que ya se haya
+// ejecutado la limpieza de objetos incompletos.
+func TestJobRetryPropagatesResumePrefix(t *testing.T) {
+	ts, st := newStorageTestAPI(t, t.TempDir(), "/bin/true")
+	root := t.TempDir()
+	targetID := createFSTarget(t, ts, root)
+
+	prefix := "backupbdr/backup/EXCLUIR_CLUSTER_TVGSRV/2026-12-03/image/"
+	now := time.Now().UTC()
+	payload, _ := json.Marshal(contracts.ImageJobPayload{
+		PlanID: "p-img", PlanName: "EXCLUIR_CLUSTER_TVGSRV", StorageTargetID: targetID,
+	})
+	result, _ := json.Marshal(map[string]any{"dest_prefix": prefix})
+	if err := st.Update(context.Background(), func(s *store.State) error {
+		s.Jobs["j-day1"] = &store.Job{
+			ID: "j-day1", Type: contracts.JobTypeBackupImage, State: store.JobFailed,
+			AgentID: "a1", PlanID: "p-img", Payload: payload, Result: result,
+			CreatedAt: now.Add(-24 * time.Hour), UpdatedAt: now,
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/jobs/j-day1/retry", adminToken, nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("retry j-day1: %d %s", status, body)
+	}
+	var r1 contracts.BackupResponse
+	_ = json.Unmarshal(body, &r1)
+
+	var p1 contracts.ImageJobPayload
+	_ = st.View(context.Background(), func(s *store.State) error {
+		return json.Unmarshal(s.Jobs[r1.JobID].Payload, &p1)
+	})
+	if p1.ResumePrefix != prefix {
+		t.Fatalf("ResumePrefix del reintento = %q; esperaba %q", p1.ResumePrefix, prefix)
+	}
+
+	// Si ese reintento se cancela al día siguiente y se vuelve a reintentar,
+	// sigue apuntando al prefijo original de 163 GB.
+	_ = st.Update(context.Background(), func(s *store.State) error {
+		j2 := s.Jobs[r1.JobID]
+		j2.State = store.JobCanceled
+		j2.Result, _ = json.Marshal(map[string]any{"dest_prefix": "backupbdr/backup/EXCLUIR_CLUSTER_TVGSRV/2026-12-04/image/"})
+		return nil
+	})
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/jobs/"+r1.JobID+"/retry", adminToken, nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("retry encadenado: %d %s", status, body)
+	}
+	var r2 contracts.BackupResponse
+	_ = json.Unmarshal(body, &r2)
+	var p2 contracts.ImageJobPayload
+	_ = st.View(context.Background(), func(s *store.State) error {
+		return json.Unmarshal(s.Jobs[r2.JobID].Payload, &p2)
+	})
+	if p2.ResumePrefix != prefix {
+		t.Fatalf("ResumePrefix del reintento encadenado = %q; esperaba %q", p2.ResumePrefix, prefix)
+	}
+
+	// Tras limpiar ambos, un nuevo reintento empieza limpio (sin resume_prefix).
+	_ = st.Update(context.Background(), func(s *store.State) error {
+		s.Jobs["j-day1"].Result, _ = json.Marshal(map[string]any{"dest_prefix": prefix, "cleaned": true})
+		s.Jobs[r1.JobID].Result, _ = json.Marshal(map[string]any{"dest_prefix": "backupbdr/backup/EXCLUIR_CLUSTER_TVGSRV/2026-12-04/image/", "cleaned": true})
+		s.Jobs[r2.JobID].State = store.JobCanceled
+		s.Jobs[r2.JobID].Result = nil
+		s.Jobs[r2.JobID].Payload = payload
+		return nil
+	})
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/jobs/"+r2.JobID+"/retry", adminToken, nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("retry tras limpiar: %d %s", status, body)
+	}
+	var r3 contracts.BackupResponse
+	_ = json.Unmarshal(body, &r3)
+	var p3 contracts.ImageJobPayload
+	_ = st.View(context.Background(), func(s *store.State) error {
+		return json.Unmarshal(s.Jobs[r3.JobID].Payload, &p3)
+	})
+	if p3.ResumePrefix != "" {
+		t.Fatalf("ResumePrefix tras limpiar debía quedar vacío: %q", p3.ResumePrefix)
+	}
+}
