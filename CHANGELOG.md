@@ -2,6 +2,30 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.2] — 2026-12-04
+
+### Corregido
+
+- **Backups de imagen/VSS en S3 (Hetzner Object Storage / Ceph RGW) lentos y abortados a las 24 h (`E_IMAGE_UPLOAD`)**:
+  - **Reutilización de `s3ModeMultipart` en runs dispersos de 4 MiB (`upload.go`)**:
+    los trozos dispersos (`captureRunSize = 4 MiB`, habituales en discos NTFS
+    fragmentados o alrededor de carpetas excluidas con VSS) eran menores que
+    `multipartPartSize` (8 MiB), por lo que reiniciaban cada vez a `put`,
+    `put-sin-firma` y `put-md5` (12 peticiones rechazadas y ~54 s de espera por
+    cada run de 4 MiB) antes de llegar a `multipart`. Ahora cualquier objeto no
+    vacío fija y reutiliza el modo aceptado por el backend desde el primer
+    segmento o run.
+  - **Sin tope global de 24 h en capturas (`image_runner.go`, `pve.go`, `lxc.go`, `image_fetch.go`)**:
+    eliminado `context.WithTimeout(..., 24*time.Hour)` para que los backups
+    grandes o sobre enlaces WAN lentos solo se cancelen si el operador lo pide;
+    cada intento individual de subida S3 queda acotado por `s3PutAttemptTimeout`
+    (15 min) con cliente nuevo al reintentar, y la fecha de Object Lock se
+    refresca en cada segmento.
+  - **Aviso de desfase horario de S3 (`upload.go`)**: el mensaje de sincronizar
+    el reloj local ya solo se añade ante `RequestTimeTooSkewed` o certificados
+    TLS fuera de fecha, nunca ante `context deadline exceeded` ni errores de red
+    ordinarios.
+
 ## [0.20.1] — 2026-12-03
 
 ### Corregido

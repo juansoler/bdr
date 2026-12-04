@@ -263,8 +263,6 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
 	start := time.Now()
 
 	disks, err := disksFromConfig(ctx, cfg)

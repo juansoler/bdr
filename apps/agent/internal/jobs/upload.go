@@ -288,6 +288,11 @@ var s3ModeNames = [...]string{"put", "put-sin-firma", "put-md5", "multipart"}
 // intento). Variable para que los tests no esperen.
 var s3RetryDelay = 3 * time.Second
 
+// s3PutAttemptTimeout acota cada intento individual de subida S3 para que una
+// conexión colgada se descarte y reintente con cliente nuevo, sin imponer un
+// tope global de reloj al job completo (que puede durar más de 24 h).
+var s3PutAttemptTimeout = 15 * time.Minute
+
 // multipartPartSize es el tamaño de parte del multipart manual: 8 MiB está
 // por debajo de cualquier límite de PUT observado en los backends Ceph de
 // proveedor.
@@ -472,7 +477,7 @@ func (u *s3UploadDest) putOpts(now time.Time) minio.PutObjectOptions {
 // se usa para filtrar: S3 siempre lo asigna, el fallo flaky trae el código
 // con Message vacío.
 func esRetryableS3(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	var resp minio.ErrorResponse
@@ -493,30 +498,44 @@ func esRetryableS3(err error) bool {
 
 // putObject sube un objeto al destino S3 y escala de estrategia cuando el
 // backend la rechaza con 400 InvalidRequest. Hetzner Object Storage (Ceph
-// RGW) rechaza el PUT simple —también para objetos pequeños: el manifiesto de
-// un backup no entraba— mientras el ciclo multipart sí funciona. El orden es:
+// RGW) rechaza el PUT simple —también para objetos pequeños y runs dispersos
+// de 4 MiB— mientras el ciclo multipart sí funciona. El orden es:
 // PUT único firmado → PUT con UNSIGNED-PAYLOAD → PUT con Content-MD5 →
-// multipart manual (una sola parte para objetos pequeños, que minio-go no
+// multipart manual (una sola parte para objetos ≤ 8 MiB, que minio-go no
 // enviaría por multipart por sí solo).
 //
-// Los objetos grandes repiten el modo que ya funcionó para el backup (evita
-// un rechazo por segmento). Los pequeños (≤ 8 MiB, los manifiestos) prueban
-// desde el primero: el modo que necesita un segmento grande no tiene por qué
-// ser el que acepta un manifiesto, y un rechazo de un objeto diminuto no
-// cuesta transferencia.
+// Todos los objetos no vacíos (segmentos de 16 MiB, runs dispersos de 4 MiB y
+// manifiestos) reutilizan y fijan uploadMode en cuanto un camino funciona,
+// evitando repetir los PUT simples rechazados (y sus esperas de reintento) en
+// cada run disperso. Si un modo heredado (> s3ModeSingle) fallase con
+// InvalidRequest en un objeto posterior, se prueban también los modos previos.
 func (u *s3UploadDest) putObject(ctx context.Context, key string, data []byte, now time.Time) error {
 	start := u.uploadMode
-	if len(data) <= int(multipartPartSize) {
+	if len(data) == 0 {
 		start = s3ModeSingle
 	}
-	var probados []string
+	order := make([]int, 0, s3ModeMultipart+1)
 	for mode := start; mode <= s3ModeMultipart; mode++ {
+		if len(data) == 0 && mode == s3ModeMultipart {
+			continue
+		}
+		order = append(order, mode)
+	}
+	for mode := s3ModeSingle; mode < start; mode++ {
+		order = append(order, mode)
+	}
+
+	var probados []string
+	for _, mode := range order {
 		err := u.putObjectRetries(ctx, key, data, now, mode)
 		if err == nil {
-			if len(data) > int(multipartPartSize) {
+			if len(data) > 0 {
 				u.uploadMode = mode
 			}
 			return nil
+		}
+		if ctx.Err() != nil {
+			return u.uploadErr(key, data, s3ModeNames[mode]+": "+s3ErrDetail(ctx.Err()))
 		}
 		if !esInvalidRequest(err) {
 			return u.uploadErr(key, data, s3ModeNames[mode]+": "+s3ErrDetail(err))
@@ -561,9 +580,14 @@ func (u *s3UploadDest) putObjectRetries(ctx context.Context, key string, data []
 			}
 		}
 		u.rec.reset()
-		err := u.putOnce(ctx, key, data, now, mode)
+		attemptCtx, cancel := context.WithTimeout(ctx, s3PutAttemptTimeout)
+		err := u.putOnce(attemptCtx, key, data, now, mode)
+		cancel()
 		if err == nil {
 			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if !esRetryableS3(err) {
 			return err
@@ -701,6 +725,29 @@ func s3KeyName(key string) string {
 	return key
 }
 
+// isClockSkewErr detecta si el fallo de S3 o TLS se debe a un reloj local
+// desincronizado (RequestTimeTooSkewed o certificado TLS aún no válido /
+// caducado al arrancar desde la ISO sin NTP). Nunca debe activarse ante
+// context.DeadlineExceeded ni errores de red ordinarios.
+func isClockSkewErr(err error) bool {
+	if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var resp minio.ErrorResponse
+	if errors.As(err, &resp) {
+		msg := strings.ToLower(resp.Message)
+		return resp.Code == "RequestTimeTooSkewed" ||
+			strings.Contains(msg, "difference between the request time") ||
+			strings.Contains(msg, "time is too skewed")
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "requesttimetooskewed") ||
+		strings.Contains(msg, "difference between the request time") ||
+		strings.Contains(msg, "time is too skewed") ||
+		strings.Contains(msg, "not yet valid") ||
+		strings.Contains(msg, "certificate has expired")
+}
+
 // s3ErrDetail describe un error de S3 con el código HTTP, mensaje y
 // RequestID/HostID del backend, para diagnosticar fallos de implementaciones
 // compatibles que devuelven mensajes vacíos. Si el rechazo es por desfase de
@@ -712,7 +759,10 @@ func s3ErrDetail(err error) string {
 	}
 	var resp minio.ErrorResponse
 	if !errors.As(err, &resp) {
-		return withClockHint(err.Error())
+		if isClockSkewErr(err) {
+			return withClockHint(err.Error())
+		}
+		return err.Error()
 	}
 	base := ""
 	if resp.Message == "" {
@@ -722,7 +772,7 @@ func s3ErrDetail(err error) string {
 		base = fmt.Sprintf("%v (HTTP %d, code %s, message %q, request %q, host %q)",
 			err, resp.StatusCode, resp.Code, resp.Message, resp.RequestID, resp.HostID)
 	}
-	if resp.Code == "RequestTimeTooSkewed" || strings.Contains(strings.ToLower(resp.Message), "difference between the request time") {
+	if isClockSkewErr(err) {
 		return withClockHint(base)
 	}
 	return base
@@ -777,7 +827,7 @@ func (u *s3UploadDest) listManifestKeys(ctx context.Context) ([]string, error) {
 	}
 	keys, err := listKeys(ctx, u.mc, u.bucket, pfx)
 	if err != nil {
-		return nil, errors.New(withClockHint(err.Error()))
+		return nil, errors.New(s3ErrDetail(err))
 	}
 	return filterManifestKeys(keys), nil
 }

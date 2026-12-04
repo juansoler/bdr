@@ -60,26 +60,29 @@ func cmdImageFetch(args []string) {
 		log.Error("invalid endpoint", "error", err.Error())
 		os.Exit(1)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Hour)
-	defer cancel()
+	ctx := context.Background()
 
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		log.Error("directory", "error", err.Error())
 		os.Exit(1)
 	}
 	// Manifiesto.
-	obj, err := mc.GetObject(ctx, *bucket, *manifestKey, minio.GetObjectOptions{})
+	mctx, mcancel := context.WithTimeout(ctx, 5*time.Minute)
+	obj, err := mc.GetObject(mctx, *bucket, *manifestKey, minio.GetObjectOptions{})
 	if err != nil {
+		mcancel()
 		log.Error("manifest", "error", err.Error())
 		os.Exit(1)
 	}
 	var manifest pkgimg.Manifest
 	if err := json.NewDecoder(obj).Decode(&manifest); err != nil {
 		_ = obj.Close()
+		mcancel()
 		log.Error("invalid manifest", "error", err.Error())
 		os.Exit(1)
 	}
 	_ = obj.Close()
+	mcancel()
 	if err := manifest.VerifyStructure(); err != nil {
 		log.Error("manifest integrity check failed", "error", err.Error())
 		os.Exit(1)
@@ -113,7 +116,10 @@ func cmdImageFetch(args []string) {
 				continue
 			}
 		}
-		if err := mc.FGetObject(ctx, *bucket, s.Blob, local, minio.GetObjectOptions{}); err != nil {
+		sctx, scancel := context.WithTimeout(ctx, 10*time.Minute)
+		err := mc.FGetObject(sctx, *bucket, s.Blob, local, minio.GetObjectOptions{})
+		scancel()
+		if err != nil {
 			log.Error("segment", "blob", s.Blob, "error", err.Error())
 			os.Exit(1)
 		}

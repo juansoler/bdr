@@ -74,8 +74,6 @@ func (r *VMRunner) BackupLXC(ctx context.Context, creds *contracts.RepositoryCre
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
 	start := time.Now()
 
 	estimated := lxcEstimatedBytes(cfg)
@@ -207,7 +205,6 @@ func startVzdump(ctx context.Context, vmid int, mode string) (*exec.Cmd, io.Read
 func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manifest,
 	src io.Reader, estimated int64, progress func(percent int, msg string, bytesDone int64)) (int, int64, error) {
 
-	now := time.Now().UTC()
 	vmID := 0
 	if manifest.LXC != nil {
 		vmID = manifest.LXC.VMID
@@ -257,7 +254,7 @@ func streamArchive(ctx context.Context, dest uploadDest, manifest *pkgimg.Manife
 		archiveHasher.Write(chunk)
 		sum := sha256Hex(chunk)
 		name := fmt.Sprintf("ct%d-seg%04d", vmID, seg)
-		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, chunk, now)
+		key, err := dest.putSegment(ctx, dest.Prefix()+name+"-"+sum, chunk, time.Now().UTC())
 		if err != nil {
 			_ = pr.Close()
 			return seg, bytesDone, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "subir segmento: " + err.Error()}

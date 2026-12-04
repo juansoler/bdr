@@ -80,15 +80,24 @@ func TestS3ErrDetailAvisaDesfaseReloj(t *testing.T) {
 		Message:    "The difference between the request time and the server's time is too large.",
 		StatusCode: http.StatusForbidden,
 	}
-	for _, err := range []error{skew, fmt.Errorf("listar: %w", skew)} {
+	tlsCertSkew := errors.New("Get https://hel1.your-objectstorage.com: tls: failed to verify certificate: x509: certificate has expired or is not yet valid")
+	for _, err := range []error{skew, fmt.Errorf("listar: %w", skew), tlsCertSkew} {
 		msg := s3ErrDetail(err)
 		if !strings.Contains(msg, "option 5") || !strings.Contains(msg, "ntpd") {
 			t.Fatalf("el aviso de reloj falta en %q", msg)
 		}
 	}
-	otro := minio.ErrorResponse{Code: "AccessDenied", Message: "Access Denied", StatusCode: http.StatusForbidden}
-	if msg := s3ErrDetail(otro); strings.Contains(msg, "option 5") {
-		t.Fatalf("un error ajeno no debe llevar el aviso de reloj: %q", msg)
+	ajenos := []error{
+		minio.ErrorResponse{Code: "AccessDenied", Message: "Access Denied", StatusCode: http.StatusForbidden},
+		context.DeadlineExceeded,
+		fmt.Errorf("put-md5: %w", context.DeadlineExceeded),
+		context.Canceled,
+		&net.OpError{Op: "dial", Err: errors.New("no such host")},
+	}
+	for _, otro := range ajenos {
+		if msg := s3ErrDetail(otro); strings.Contains(msg, "option 5") || strings.Contains(msg, "15 min") {
+			t.Fatalf("un error ajeno (%v) no debe llevar el aviso de reloj: %q", otro, msg)
+		}
 	}
 }
 
@@ -327,6 +336,101 @@ func TestPutObjectEscalaAMultipartParaObjetosPequenos(t *testing.T) {
 	fs.mu.Unlock()
 	if simplesFinal != simplesTrasGrande {
 		t.Errorf("el segundo segmento repitió PUT simples fallidos (%d → %d)", simplesTrasGrande, simplesFinal)
+	}
+}
+
+// Regresión Windows Server 2025 en Hetzner/Ceph RGW: los runs dispersos de
+// 4 MiB (captureRunSize <= multipartPartSize) deben fijar y reutilizar
+// s3ModeMultipart sin volver a intentar put / put-sin-firma / put-md5 en cada
+// uno de los miles de runs de un disco fragmentado o con exclusiones VSS.
+func TestPutObjectRunsDispersos4MiBReutilizanMultipart(t *testing.T) {
+	viejo := s3RetryDelay
+	s3RetryDelay = 0
+	t.Cleanup(func() { s3RetryDelay = viejo })
+
+	dest, fs := newFakeS3Dest(t)
+	run4MiB := make([]byte, 4<<20)
+	run4MiB[0] = 0xAA
+
+	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-run001", run4MiB, time.Now()); err != nil {
+		t.Fatalf("primer run 4 MiB = %v", err)
+	}
+	if dest.uploadMode != s3ModeMultipart {
+		t.Fatalf("uploadMode tras primer run 4 MiB = %d; quiero s3ModeMultipart", dest.uploadMode)
+	}
+	fs.mu.Lock()
+	simplesTrasPrimero := fs.simples
+	fs.mu.Unlock()
+
+	run4MiB[1] = 0xBB
+	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0001-run003", run4MiB, time.Now()); err != nil {
+		t.Fatalf("segundo run 4 MiB = %v", err)
+	}
+	if err := dest.putRaw(context.Background(), dest.Prefix()+"manifest-fin.json", []byte(`{"ok":true}`), time.Now()); err != nil {
+		t.Fatalf("manifiesto final = %v", err)
+	}
+	fs.mu.Lock()
+	simplesFinal := fs.simples
+	fs.mu.Unlock()
+	if simplesFinal != simplesTrasPrimero {
+		t.Fatalf("los runs de 4 MiB / manifiesto repitieron PUT simples rechazados (%d → %d)", simplesTrasPrimero, simplesFinal)
+	}
+}
+
+// Un bloqueo de socket en un intento individual debe expirar por
+// s3PutAttemptTimeout y recuperarse en el reintento sin matar el job global.
+func TestPutObjectAttemptTimeoutReintentaSinMatarJob(t *testing.T) {
+	viejoDelay := s3RetryDelay
+	s3RetryDelay = 0
+	t.Cleanup(func() { s3RetryDelay = viejoDelay })
+	viejoTimeout := s3PutAttemptTimeout
+	s3PutAttemptTimeout = 60 * time.Millisecond
+	t.Cleanup(func() { s3PutAttemptTimeout = viejoTimeout })
+
+	var mu sync.Mutex
+	puts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("list-type") {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, `<ListBucketResult><Name>backupbdr</Name><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>`)
+			return
+		}
+		if r.Method == http.MethodPut {
+			mu.Lock()
+			puts++
+			primero := puts == 1
+			mu.Unlock()
+			if primero {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("ETag", `"ok"`)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	dest, err := newS3UploadDest(context.Background(), &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindS3, Endpoint: strings.TrimPrefix(srv.URL, "http://"),
+		Bucket: "backupbdr", Region: "hel1", AccessKey: "ak", SecretKey: "sk", NoTLS: true,
+	}, "image", "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0000-abc", []byte("hola"), time.Now()); err != nil {
+		t.Fatalf("putSegment debía recuperarse tras timeout del primer intento: %v", err)
+	}
+	mu.Lock()
+	totalPuts := puts
+	mu.Unlock()
+	if totalPuts < 2 {
+		t.Fatalf("puts = %d; esperaba >= 2 tras expirar el primer intento", totalPuts)
 	}
 }
 

@@ -76,8 +76,6 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		return nil, err
 	}
 	defer func() { attachCleanupPrefix(err, dest) }()
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
 
 	start := time.Now()
 	CleanupOrphanVSSShadows(r.DataDir, r.Log)
@@ -224,7 +222,6 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 	buf := make([]byte, imageSegmentSize)
 	var stats captureStats
 	diskHasher := sha256.New()
-	now := time.Now().UTC()
 	for seg := 0; ; seg++ {
 		if err := ctx.Err(); err != nil {
 			return stats, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
@@ -264,7 +261,7 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 		diskHasher.Write(chunk)
 		stats.BytesRead += int64(n)
 		*bytesDone += int64(n)
-		if err := emitSegmentStreams(ctx, dest, idx, seg, offset, chunk, now, manifest, &stats); err != nil {
+		if err := emitSegmentStreams(ctx, dest, idx, seg, offset, chunk, time.Now().UTC(), manifest, &stats); err != nil {
 			return stats, err
 		}
 		if stats.Streams%20 == 0 || n < int(imageSegmentSize) {
