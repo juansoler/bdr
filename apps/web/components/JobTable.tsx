@@ -4,6 +4,7 @@ import type { Agent, Job } from "@/lib/api";
 import { formatBytes, formatDateTime, shortId } from "@/lib/format";
 import { EmptyState, Progress, StatusBadge, triggerLabel } from "./ui";
 import { Button } from "./ui";
+import { useT } from "@/lib/language-context";
 
 const ACTIVE_STATES = new Set(["pending", "leased", "running"]);
 const RETRYABLE_STATES = new Set(["failed", "expired", "canceled"]);
@@ -25,12 +26,17 @@ export function JobTable({
   onRetry?: (job: Job) => void;
   busyId?: string | null;
 }) {
+  const t = useT();
+
   if (jobs.length === 0) {
     return (
       <EmptyState
-        index="00 / JOBS"
-        title="No jobs yet"
-        description="When you start a backup, the job will appear here with its progress and result."
+        index={t("00 / JOBS", "00 / TRABAJOS")}
+        title={t("No jobs yet", "Aún no hay trabajos")}
+        description={t(
+          "When you start a backup, the job will appear here with its progress and result.",
+          "Cuando inicies una copia de seguridad, el trabajo aparecerá aquí con su progreso y resultado.",
+        )}
       />
     );
   }
@@ -43,16 +49,18 @@ export function JobTable({
       <table className="w-full min-w-[760px] border-collapse text-left">
         <thead>
           <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-            <th className="px-3 py-3 font-normal">Job</th>
-            <th className="px-3 py-3 font-normal">Agent</th>
-            {!compact ? <th className="px-3 py-3 font-normal">Type</th> : null}
-            {!compact ? <th className="px-3 py-3 font-normal">Trigger</th> : null}
-            <th className="px-3 py-3 font-normal">Status</th>
-            <th className="px-3 py-3 font-normal">Progress</th>
-            <th className="px-3 py-3 font-normal">Message</th>
-            <th className="px-3 py-3 font-normal">Updated</th>
+            <th className="px-3 py-3 font-normal">{t("Job", "Trabajo")}</th>
+            <th className="px-3 py-3 font-normal">{t("Agent", "Equipo")}</th>
+            {!compact ? <th className="px-3 py-3 font-normal">{t("Type", "Tipo")}</th> : null}
+            {!compact ? (
+              <th className="px-3 py-3 font-normal">{t("Trigger", "Disparador")}</th>
+            ) : null}
+            <th className="px-3 py-3 font-normal">{t("Status", "Estado")}</th>
+            <th className="px-3 py-3 font-normal">{t("Progress", "Progreso")}</th>
+            <th className="px-3 py-3 font-normal">{t("Message", "Mensaje")}</th>
+            <th className="px-3 py-3 font-normal">{t("Updated", "Actualizado")}</th>
             {hasActions ? (
-              <th className="px-3 py-3 text-right font-normal">Actions</th>
+              <th className="px-3 py-3 text-right font-normal">{t("Actions", "Acciones")}</th>
             ) : null}
           </tr>
         </thead>
@@ -67,7 +75,10 @@ export function JobTable({
                 : job.result?.snapshots && job.result.snapshots.length > 0
                   ? job.result.snapshots.map((s) => s.path).join(", ")
                   : job.result?.restored && job.result.restored.length > 0
-                    ? `${job.result.restored.length} element(s) restored`
+                    ? t(
+                        `${job.result.restored.length} element(s) restored`,
+                        `${job.result.restored.length} elemento(s) restaurado(s)`,
+                      )
                     : "—";
             return (
               <tr
@@ -124,7 +135,7 @@ export function JobTable({
                     <div className="flex justify-end gap-1.5">
                       {onView ? (
                         <Button variant="ghost" size="sm" onClick={() => onView(job)}>
-                          Details
+                          {t("Details", "Detalles")}
                         </Button>
                       ) : null}
                       {onCancel && active && !cancelRequested ? (
@@ -134,12 +145,12 @@ export function JobTable({
                           loading={busyId === job.id}
                           onClick={() => onCancel(job)}
                         >
-                          Cancel
+                          {t("Cancel", "Cancelar")}
                         </Button>
                       ) : null}
                       {onCancel && active && cancelRequested ? (
                         <Button variant="quiet" size="sm" disabled>
-                          Canceling…
+                          {t("Canceling…", "Cancelando…")}
                         </Button>
                       ) : null}
                       {onRetry && RETRYABLE_STATES.has(job.state) ? (
@@ -149,7 +160,7 @@ export function JobTable({
                           loading={busyId === job.id}
                           onClick={() => onRetry(job)}
                         >
-                          Retry
+                          {t("Retry", "Reintentar")}
                         </Button>
                       ) : null}
                     </div>

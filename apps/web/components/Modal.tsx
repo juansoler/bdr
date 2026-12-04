@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { useLanguage } from "@/lib/language-context";
 import { Button, cx } from "./ui";
 
 // Contenedor genérico de diálogo: overlay, panel recortado y cabecera.
@@ -17,6 +18,7 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const { lang } = useLanguage();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -50,8 +52,8 @@ export function Modal({
               {title}
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            Close
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label={lang === "es" ? "Cerrar" : "Close"}>
+            {lang === "es" ? "Cerrar" : "Close"}
           </Button>
         </div>
         {children}

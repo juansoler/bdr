@@ -21,6 +21,7 @@ import {
   cx,
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { useT } from "@/lib/language-context";
 import {
   ApiError,
   api,
@@ -33,6 +34,7 @@ import {
 import { formatDateTime, interfaceSummary, networkSummary, primaryIP, shortId, timeAgo } from "@/lib/format";
 
 function AgentsList() {
+  const t = useT();
   const { token } = useAuth();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -60,11 +62,11 @@ function AgentsList() {
       setPlans(p.items ?? []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the inventory.");
+      setError(err instanceof Error ? err.message : t("Could not load the inventory.", "No se pudo cargar el inventario."));
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, t]);
 
   useEffect(() => {
     load();
@@ -95,13 +97,13 @@ function AgentsList() {
         token,
         { method: "POST", body: "{}" },
       );
-      setNotice(`Job ${shortId(out.job_id)} queued for ${agent.hostname}.`);
+      setNotice(t(`Job ${shortId(out.job_id)} queued for ${agent.hostname}.`, `Trabajo ${shortId(out.job_id)} en cola para ${agent.hostname}.`));
       await load();
     } catch (err) {
       if (err instanceof ApiError && err.code === "E_PLAN_REQUIRED") {
-        setError(`${agent.hostname} has no plan assigned. Create or assign a plan first.`);
+        setError(t(`${agent.hostname} has no plan assigned. Create or assign a plan first.`, `${agent.hostname} no tiene un plan asignado. Crea o asigna un plan primero.`));
       } else {
-        setError(err instanceof Error ? err.message : "Could not start the backup.");
+        setError(err instanceof Error ? err.message : t("Could not start the backup.", "No se pudo iniciar la copia."));
       }
     } finally {
       setBusyId(null);
@@ -111,18 +113,18 @@ function AgentsList() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="02 / Inventory"
-        title="Agents"
-        description="Enrolled machines, their contact status and the last known run. Start a backup, open details or revoke access."
+        kicker={t("02 / Inventory", "02 / Inventario")}
+        title={t("Agents", "Equipos")}
+        description={t("Enrolled machines, their contact status and the last known run. Start a backup, open details or revoke access.", "Máquinas registradas, su estado de contacto y la última ejecución conocida. Inicia una copia, abre los detalles o revoca el acceso.")}
         actions={
           <>
             <Button variant="secondary" onClick={load} loading={loading}>
-              Refresh
+              {t("Refresh", "Actualizar")}
             </Button>
             <Button variant="secondary" onClick={() => setShowRescueISO(true)}>
-              Rescue media (ISO)
+              {t("Rescue media (ISO)", "Medios de rescate (ISO)")}
             </Button>
-            <Button onClick={() => setShowEnroll(true)}>Install agent</Button>
+            <Button onClick={() => setShowEnroll(true)}>{t("Install agent", "Instalar equipo")}</Button>
           </>
         }
       />
@@ -158,15 +160,15 @@ function AgentsList() {
           <div className="p-5">
             <EmptyState
               index="00 / FLEET"
-              title={agents.length === 0 ? "No agents" : "No matches"}
+              title={agents.length === 0 ? t("No agents", "Sin equipos") : t("No matches", "Sin coincidencias")}
               description={
                 agents.length === 0
-                  ? "Generate a one-time token and run enrollment on the machine. It will appear here after its first heartbeat."
-                  : "Try another hostname, group, operating system or identifier."
+                  ? t("Generate a one-time token and run enrollment on the machine. It will appear here after its first heartbeat.", "Genera un token de un solo uso y ejecuta el registro en la máquina. Aparecerá aquí tras su primer latido.")
+                  : t("Try another hostname, group, operating system or identifier.", "Prueba otro nombre, grupo, sistema operativo o identificador.")
               }
               action={
                 agents.length === 0 ? (
-                  <Button onClick={() => setShowEnroll(true)}>Generate token</Button>
+                  <Button onClick={() => setShowEnroll(true)}>{t("Generate token", "Generar token")}</Button>
                 ) : null
               }
             />
@@ -176,15 +178,15 @@ function AgentsList() {
             <table className="w-full min-w-[1200px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                  <th className="px-4 py-3 font-normal">Agent</th>
-                  <th className="px-4 py-3 font-normal">Status</th>
-                  <th className="px-4 py-3 font-normal">System</th>
-                  <th className="px-4 py-3 font-normal">Hardware</th>
-                  <th className="px-4 py-3 font-normal">Red</th>
-                  <th className="px-4 py-3 font-normal">Grupos</th>
-                  <th className="px-4 py-3 font-normal">Backups</th>
-                  <th className="px-4 py-3 font-normal">Last job</th>
-                  <th className="px-4 py-3 text-right font-normal">Actions</th>
+                  <th className="px-4 py-3 font-normal">{t("Agent", "Equipo")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Status", "Estado")}</th>
+                  <th className="px-4 py-3 font-normal">{t("System", "Sistema")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Hardware", "Hardware")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Red", "Red")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Grupos", "Grupos")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Backups", "Copias")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Last job", "Último trabajo")}</th>
+                  <th className="px-4 py-3 text-right font-normal">{t("Actions", "Acciones")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -230,26 +232,26 @@ function AgentsList() {
                         <p className="text-xs text-slate-300">{agent.os_version || agent.os_family}</p>
                         <p className="mt-0.5 font-mono text-[10px] text-slate-600">{agent.arch}</p>
                       </td>
-                      <td className="px-4 py-4 font-mono text-[11px] text-slate-400">
-                        <p>{inv ? `${inv.cpu_cores} vCPU` : "—"}</p>
-                        <p className="mt-0.5 text-slate-600">
-                          {inv?.ram_mb ? `${Math.round(inv.ram_mb / 1024)} GB RAM` : "no inventory"}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4 font-mono text-[11px]">
-                        {inv?.network?.length ? (
-                          <>
-                            <p className="text-slate-200" title={networkSummary(inv)}>
-                              {primaryIP(inv)}
-                            </p>
-                            <p className="mt-0.5 text-slate-600">
-                              {interfaceSummary(inv)} active interfaces
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-slate-600">no inventory</span>
-                        )}
-                      </td>
+                       <td className="px-4 py-4 font-mono text-[11px] text-slate-400">
+                         <p>{inv ? `${inv.cpu_cores} vCPU` : "—"}</p>
+                         <p className="mt-0.5 text-slate-600">
+                           {inv?.ram_mb ? `${Math.round(inv.ram_mb / 1024)} GB RAM` : t("no inventory", "sin inventario")}
+                         </p>
+                       </td>
+                       <td className="px-4 py-4 font-mono text-[11px]">
+                         {inv?.network?.length ? (
+                           <>
+                             <p className="text-slate-200" title={networkSummary(inv)}>
+                               {primaryIP(inv)}
+                             </p>
+                             <p className="mt-0.5 text-slate-600">
+                               {interfaceSummary(inv)} {t("active interfaces", "interfaces activas")}
+                             </p>
+                           </>
+                         ) : (
+                           <span className="text-slate-600">{t("no inventory", "sin inventario")}</span>
+                         )}
+                       </td>
                       <td className="max-w-[160px] px-4 py-4">
                         {groups.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
@@ -333,8 +335,8 @@ function AgentsList() {
       </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-        <span>{plans.length} plan(s) available</span>
-        <span>Agents without a plan cannot run backups</span>
+        <span>{t(`${plans.length} plan(s) available`, `${plans.length} plan(es) disponible(s)`)}</span>
+        <span>{t("Agents without a plan cannot run backups", "Los equipos sin plan no pueden ejecutar copias")}</span>
       </div>
 
       {showEnroll ? (
@@ -346,7 +348,7 @@ function AgentsList() {
           agent={revokeTarget}
           onClose={() => setRevokeTarget(null)}
           onDone={() => {
-            setNotice(`Access revoked for ${revokeTarget.hostname}.`);
+            setNotice(t(`Access revoked for ${revokeTarget.hostname}.`, `Acceso revocado para ${revokeTarget.hostname}.`));
             return load();
           }}
         />
@@ -357,7 +359,7 @@ function AgentsList() {
           agent={deleteTarget}
           onClose={() => setDeleteTarget(null)}
           onDone={() => {
-            setNotice(`Agent ${deleteTarget.hostname} removed from the inventory.`);
+            setNotice(t(`Agent ${deleteTarget.hostname} removed from the inventory.`, `Equipo ${deleteTarget.hostname} eliminado del inventario.`));
             return load();
           }}
         />

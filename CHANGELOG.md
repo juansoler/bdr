@@ -2,6 +2,17 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.1] — 2026-12-03
+
+### Corregido
+
+- **El selector de idioma ahora traduce toda la interfaz, no solo unos pocos
+  textos**: la barra de navegación, los menús, las páginas (resumen, equipos,
+  planes, trabajos, puntos de recuperación, alertas, Proxmox, almacenamiento,
+  SQL Server, PostgreSQL y sistema), los modales, los badges de estado y las
+  fechas relativas se muestran en español al elegir *Español* y vuelven a
+  inglés al elegir *English*. El inglés sigue siendo el idioma por defecto.
+
 ## [0.20.0] — 2026-12-03
 
 ### Añadido

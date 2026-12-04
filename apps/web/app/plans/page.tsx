@@ -29,6 +29,7 @@ import {
   type TargetType,
 } from "@/lib/api";
 import { formatDateTime, retentionSummary, shortId } from "@/lib/format";
+import { useT } from "@/lib/language-context";
 
 interface FormState {
   name: string;
@@ -72,6 +73,7 @@ const INITIAL_FORM: FormState = {
 
 export default function PlansPage() {
   const { token } = useAuth();
+  const tr = useT();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [agents, setAgents] = useState<AgentList["items"]>([]);
   const [groups, setGroups] = useState<GroupList["items"]>([]);
@@ -102,9 +104,11 @@ export default function PlansPage() {
       setTargets(s.items ?? []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load plans.");
+      setError(
+        err instanceof Error ? err.message : tr("Could not load plans.", "No se pudieron cargar los planes."),
+      );
     }
-  }, [token]);
+  }, [token, tr]);
 
   useEffect(() => {
     load();
@@ -140,16 +144,29 @@ export default function PlansPage() {
     const pathList = splitLines(form.paths);
     const excludeList = splitLines(form.excludes);
     if (!form.name.trim() || (!isImage && pathList.length === 0)) {
-      setError("The plan needs a name" + (isImage ? "." : " and at least one path."));
+      setError(
+        tr("The plan needs a name", "El plan necesita un nombre") +
+          (isImage ? "." : tr(" and at least one path.", " y al menos una ruta.")),
+      );
       return;
     }
     if (isImage && !form.storageTargetId) {
-      setError("Image plans require a storage target (S3 or a physical path; create it in the Storage section).");
+      setError(
+        tr(
+          "Image plans require a storage target (S3 or a physical path; create it in the Storage section).",
+          "Los planes de imagen requieren un destino de almacenamiento (S3 o una ruta física; créalo en la sección Almacenamiento).",
+        ),
+      );
       return;
     }
     const diskList = isImage ? parseDisks(form.disks) : [];
     if (diskList === null) {
-      setError("Disks to capture: enter numeric indexes separated by commas (e.g. 0, 1). Empty = all fixed disks.");
+      setError(
+        tr(
+          "Disks to capture: enter numeric indexes separated by commas (e.g. 0, 1). Empty = all fixed disks.",
+          "Discos a capturar: introduce índices numéricos separados por comas (p. ej. 0, 1). Vacío = todos los discos fijos.",
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -188,12 +205,18 @@ export default function PlansPage() {
         token,
         { method: editingPlan ? "PATCH" : "POST", body },
       );
-      setNotice(`Plan «${plan.name}» ${editingPlan ? "updated" : "created"}.`);
+      setNotice(
+        editingPlan
+          ? tr(`Plan «${plan.name}» updated.`, `Plan «${plan.name}» actualizado.`)
+          : tr(`Plan «${plan.name}» created.`, `Plan «${plan.name}» creado.`),
+      );
       setEditingPlan(null);
       setForm(INITIAL_FORM);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the plan.");
+      setError(
+        err instanceof Error ? err.message : tr("Could not save the plan.", "No se pudo guardar el plan."),
+      );
     } finally {
       setBusy(false);
     }
@@ -236,7 +259,9 @@ export default function PlansPage() {
       );
       setValidation((prev) => ({ ...prev, [plan.id]: out }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not validate the plan.");
+      setError(
+        err instanceof Error ? err.message : tr("Could not validate the plan.", "No se pudo validar el plan."),
+      );
     } finally {
       setValidating(null);
     }
@@ -245,12 +270,15 @@ export default function PlansPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="03 / Policies"
-        title="Protection plans"
-        description="Define what is copied (paths or a full machine image), with what schedule and retention, and assign it to agents or groups."
+        kicker={tr("03 / Policies", "03 / Políticas")}
+        title={tr("Protection plans", "Planes de protección")}
+        description={tr(
+          "Define what is copied (paths or a full machine image), with what schedule and retention, and assign it to agents or groups.",
+          "Define qué se copia (rutas o una imagen completa de la máquina), con qué programación y retención, y asígnalo a equipos o grupos.",
+        )}
         actions={
           <Button variant="secondary" onClick={load}>
-            Refresh
+            {tr("Refresh", "Actualizar")}
           </Button>
         }
       />
@@ -265,27 +293,27 @@ export default function PlansPage() {
       <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
         <Card cut className="h-fit p-5 sm:p-6">
           <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-            {editingPlan ? "Edit plan" : "New plan"}
+            {editingPlan ? tr("Edit plan", "Editar plan") : tr("New plan", "Nuevo plan")}
           </p>
           <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-            {editingPlan ? `«${editingPlan.name}»` : "Define selection"}
+            {editingPlan ? `«${editingPlan.name}»` : tr("Define selection", "Definir selección")}
           </h2>
           <form onSubmit={create} className="mt-5 space-y-4">
-            <Field label="Name">
+            <Field label={tr("Name", "Nombre")}>
               <Input
                 value={form.name}
                 onChange={(e) => set("name", e.target.value)}
-                placeholder="Server files"
+                placeholder={tr("Server files", "Archivos del servidor")}
               />
             </Field>
-            <Field label="Description (optional)">
+            <Field label={tr("Description (optional)", "Descripción (opcional)")}>
               <Input
                 value={form.description}
                 onChange={(e) => set("description", e.target.value)}
-                placeholder="Nightly copy of critical data"
+                placeholder={tr("Nightly copy of critical data", "Copia nocturna de datos críticos")}
               />
             </Field>
-            <Field label="Plan type">
+            <Field label={tr("Plan type", "Tipo de plan")}>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -298,8 +326,8 @@ export default function PlansPage() {
                       : "border-ink-600 text-slate-400 hover:border-ink-500",
                   )}
                 >
-                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Files</span>
-                  <span className="text-xs text-slate-500">Specific paths with Kopia (deduplicated)</span>
+                  <span className="block font-mono text-[10px] uppercase tracking-widest2">{tr("Files", "Archivos")}</span>
+                  <span className="text-xs text-slate-500">{tr("Specific paths with Kopia (deduplicated)", "Rutas concretas con Kopia (deduplicadas)")}</span>
                 </button>
                 <button
                   type="button"
@@ -312,39 +340,69 @@ export default function PlansPage() {
                       : "border-ink-600 text-slate-400 hover:border-ink-500",
                   )}
                 >
-                  <span className="block font-mono text-[10px] uppercase tracking-widest2">Full image</span>
-                  <span className="text-xs text-slate-500">Whole machine to a storage target (S3 or a physical path), to deploy on another machine</span>
+                  <span className="block font-mono text-[10px] uppercase tracking-widest2">{tr("Full image", "Imagen completa")}</span>
+                  <span className="text-xs text-slate-500">
+                    {tr(
+                      "Whole machine to a storage target (S3 or a physical path), to deploy on another machine",
+                      "Máquina completa a un destino de almacenamiento (S3 o una ruta física), para desplegar en otra máquina",
+                    )}
+                  </span>
                 </button>
               </div>
             </Field>
             {form.kind === "image" ? (
               <>
               <div className="border border-ink-600 bg-ink-900/40 p-3 text-xs text-slate-400">
-                Image capture reads <strong className="text-slate-200">all fixed disks</strong> on the
-                machine and uploads each segment <strong className="text-slate-200">directly to the storage
-                target</strong> (it does not use space on the machine; unchanged segments are not
-                re-uploaded). It includes the partition table, ESP, system and data. On Windows it uses
-                consistent <strong className="text-slate-200">VSS</strong> snapshots and automatically skips{" "}
-                <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and NTFS free
-                space. Deployment to another machine is done by booting the{" "}
-                <strong className="text-signal">BDR Rescue ISO</strong> (downloadable in Agents,
-                System or Restore points) or by restoring as a VM in Proxmox.
+                {tr("Image capture reads ", "La captura de imagen lee ")}
+                <strong className="text-slate-200">{tr("all fixed disks", "todos los discos fijos")}</strong>
+                {tr(
+                  " on the machine and uploads each segment ",
+                  " de la máquina y sube cada segmento ",
+                )}
+                <strong className="text-slate-200">
+                  {tr("directly to the storage target", "directamente al destino de almacenamiento")}
+                </strong>
+                {tr(
+                  " (it does not use space on the machine; unchanged segments are not re-uploaded). It includes the partition table, ESP, system and data. On Windows it uses consistent ",
+                  " (no ocupa espacio en la máquina; los segmentos sin cambios no se vuelven a subir). Incluye la tabla de particiones, la ESP, el sistema y los datos. En Windows usa snapshots ",
+                )}
+                <strong className="text-slate-200">VSS</strong>
+                {tr(
+                  " snapshots and automatically skips ",
+                  " consistentes y omite automáticamente ",
+                )}
+                <code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code>
+                {tr(
+                  " and NTFS free space. Deployment to another machine is done by booting the ",
+                  " y el espacio libre NTFS. El despliegue en otra máquina se hace arrancando el ",
+                )}
+                <strong className="text-signal">BDR Rescue ISO</strong>
+                {tr(
+                  " (downloadable in Agents, System or Restore points) or by restoring as a VM in Proxmox.",
+                  " (descargable en Equipos, Sistema o Puntos de recuperación) o restaurando como VM en Proxmox.",
+                )}
               </div>
               <Field
-                label="Disks to capture (optional)"
-                hint="Comma-separated indexes. Empty = all fixed disks. Disks outside the selection are excluded from the image (they will not be restored in a bare-metal deployment)."
+                label={tr("Disks to capture (optional)", "Discos a capturar (opcional)")}
+                hint={tr(
+                  "Comma-separated indexes. Empty = all fixed disks. Disks outside the selection are excluded from the image (they will not be restored in a bare-metal deployment).",
+                  "Índices separados por comas. Vacío = todos los discos fijos. Los discos fuera de la selección se excluyen de la imagen (no se restaurarán en un despliegue bare-metal).",
+                )}
               >
                 <Input
                   value={form.disks}
                   onChange={(e) => set("disks", e.target.value)}
-                  placeholder="0, 1   (empty = all)"
+                  placeholder={tr("0, 1   (empty = all)", "0, 1   (vacío = todos)")}
                   spellCheck={false}
                   className="font-mono"
                 />
               </Field>
               <Field
-                label="Excluded folders (optional)"
-                hint="One absolute path per line (e.g. C:\DATA). Their data blocks are skipped during capture, and on restore the empty root folder is kept."
+                label={tr("Excluded folders (optional)", "Carpetas excluidas (opcional)")}
+                hint={tr(
+                  "One absolute path per line (e.g. C:\\DATA). Their data blocks are skipped during capture, and on restore the empty root folder is kept.",
+                  "Una ruta absoluta por línea (p. ej. C:\\DATA). Sus bloques de datos se omiten durante la captura y, al restaurar, se mantiene la carpeta raíz vacía.",
+                )}
               >
                 <Textarea
                   value={form.excludes}
@@ -356,7 +414,7 @@ export default function PlansPage() {
               </>
             ) : (
               <>
-            <Field label="Paths" hint="One path per line. Example: C:\\Data or /srv/data">
+            <Field label={tr("Paths", "Rutas")} hint={tr("One path per line. Example: C:\\\\Data or /srv/data", "Una ruta por línea. Ejemplo: C:\\Data o /srv/data")}>
               <Textarea
                 value={form.paths}
                 onChange={(e) => set("paths", e.target.value)}
@@ -364,7 +422,7 @@ export default function PlansPage() {
                 rows={4}
               />
             </Field>
-            <Field label="Exclusions (optional)" hint="One path per line.">
+            <Field label={tr("Exclusions (optional)", "Exclusiones (opcional)")} hint={tr("One path per line.", "Una ruta por línea.")}>
               <Textarea
                 value={form.excludes}
                 onChange={(e) => set("excludes", e.target.value)}
@@ -376,18 +434,20 @@ export default function PlansPage() {
             )}
 
             <Field
-              label="Storage target"
+              label={tr("Storage target", "Destino de almacenamiento")}
               hint={
                 targets.length === 0
-                  ? "No targets: the central repository is used."
-                  : "Targets are defined in the Storage section."
+                  ? tr("No targets: the central repository is used.", "Sin destinos: se usa el repositorio central.")
+                  : tr("Targets are defined in the Storage section.", "Los destinos se definen en Almacenamiento.")
               }
             >
               <Select
                 value={form.storageTargetId}
                 onChange={(e) => set("storageTargetId", e.target.value)}
               >
-                <option value="">Central repository (with replicas)</option>
+                <option value="">
+                  {tr("Central repository (with replicas)", "Repositorio central (con réplicas)")}
+                </option>
                 {targets.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}
@@ -398,12 +458,12 @@ export default function PlansPage() {
 
             <div className="border-t border-ink-700 pt-4">
               <p className="mb-3 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                Schedule
+                {tr("Schedule", "Programación")}
               </p>
               <div className="space-y-4">
                 <Field
-                  label="Cron expression"
-                  hint="@daily, @hourly or a 5-field cron (0 3 * * *). Empty = manual only."
+                  label={tr("Cron expression", "Expresión cron")}
+                  hint={tr("@daily, @hourly or a 5-field cron (0 3 * * *). Empty = manual only.", "@daily, @horario o un cron de 5 campos (0 3 * * *). Vacío = solo manual.")}
                 >
                   <Input
                     value={form.schedule}
@@ -413,7 +473,7 @@ export default function PlansPage() {
                     className="font-mono"
                   />
                 </Field>
-                <Field label="Timezone" hint="IANA, e.g. Europe/Madrid.">
+                <Field label={tr("Timezone", "Zona horaria")} hint={tr("IANA, e.g. Europe/Madrid.", "IANA, p. ej. Europe/Madrid.")}>
                   <Input
                     value={form.timezone}
                     onChange={(e) => set("timezone", e.target.value)}
@@ -423,7 +483,7 @@ export default function PlansPage() {
                   />
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Window start" hint="HH:MM (optional).">
+                  <Field label={tr("Window start", "Inicio de ventana")} hint={tr("HH:MM (optional).", "HH:MM (opcional).")}>
                     <Input
                       value={form.windowStart}
                       onChange={(e) => set("windowStart", e.target.value)}
@@ -431,7 +491,7 @@ export default function PlansPage() {
                       className="font-mono"
                     />
                   </Field>
-                  <Field label="Window end" hint="HH:MM; if lower, it crosses midnight.">
+                  <Field label={tr("Window end", "Fin de ventana")} hint={tr("HH:MM; if lower, it crosses midnight.", "HH:MM; si es inferior, cruza medianoche.")}>
                     <Input
                       value={form.windowEnd}
                       onChange={(e) => set("windowEnd", e.target.value)}
@@ -445,10 +505,10 @@ export default function PlansPage() {
 
             <div className="border-t border-ink-700 pt-4">
               <p className="mb-3 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                GFS retention
+                {tr("GFS retention", "Retención GFS")}
               </p>
               <div className="grid grid-cols-3 gap-3">
-                <Field label="Latest">
+                <Field label={tr("Latest", "Últimas")}>
                   <Input
                     type="number"
                     min={0}
@@ -456,7 +516,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepLatest", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Hourly">
+                <Field label={tr("Hourly", "Por hora")}>
                   <Input
                     type="number"
                     min={0}
@@ -464,7 +524,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepHourly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Daily">
+                <Field label={tr("Daily", "Diarias")}>
                   <Input
                     type="number"
                     min={0}
@@ -472,7 +532,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepDaily", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Weekly">
+                <Field label={tr("Weekly", "Semanales")}>
                   <Input
                     type="number"
                     min={0}
@@ -480,7 +540,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepWeekly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Monthly">
+                <Field label={tr("Monthly", "Mensuales")}>
                   <Input
                     type="number"
                     min={0}
@@ -488,7 +548,7 @@ export default function PlansPage() {
                     onChange={(e) => set("keepMonthly", Number(e.target.value) || 0)}
                   />
                 </Field>
-                <Field label="Annual">
+                <Field label={tr("Annual", "Anuales")}>
                   <Input
                     type="number"
                     min={0}
@@ -500,15 +560,20 @@ export default function PlansPage() {
             </div>
 
             <div className="flex items-center justify-between border-t border-ink-700 pt-4">
-              <Badge tone="ice">kind: {form.kind === "image" ? "image (full machine)" : "file"}</Badge>
+              <Badge tone="ice">
+                {tr("kind:", "tipo:")}{" "}
+                {form.kind === "image"
+                  ? tr("image (full machine)", "imagen (máquina completa)")
+                  : tr("file", "archivo")}
+              </Badge>
               <div className="flex gap-2">
                 {editingPlan ? (
                   <Button type="button" variant="ghost" onClick={() => { setEditingPlan(null); setForm(INITIAL_FORM); }}>
-                    Cancel
+                    {tr("Cancel", "Cancelar")}
                   </Button>
                 ) : null}
                 <Button type="submit" loading={busy}>
-                  {editingPlan ? "Save changes" : "Create plan"}
+                  {editingPlan ? tr("Save changes", "Guardar cambios") : tr("Create plan", "Crear plan")}
                 </Button>
               </div>
             </div>
@@ -519,8 +584,8 @@ export default function PlansPage() {
           {plans.length === 0 ? (
             <EmptyState
               index="00 / PLANS"
-              title="No plans"
-              description="Create a plan with at least one path and assign it to an agent or group so it can run backups."
+              title={tr("No plans", "Sin planes")}
+              description={tr("Create a plan with at least one path and assign it to an agent or group so it can run backups.", "Crea un plan con al menos una ruta y asígnalo a un equipo o grupo para que pueda ejecutar copias.")}
             />
           ) : (
             plans.map((plan) => {
@@ -534,7 +599,7 @@ export default function PlansPage() {
                           {plan.name}
                         </h3>
                         <Badge tone={plan.enabled ? "signal" : "neutral"}>
-                          {plan.enabled ? "Active" : "Inactive"}
+                          {plan.enabled ? tr("Active", "Activo") : tr("Inactive", "Inactivo")}
                         </Badge>
                         <Badge tone="ice">{plan.kind}</Badge>
                         <Badge tone="neutral">{retentionSummary(plan.retention)}</Badge>
@@ -553,7 +618,7 @@ export default function PlansPage() {
                         variant="secondary"
                         onClick={() => startEdit(plan)}
                       >
-                        Edit
+                        {tr("Edit", "Editar")}
                       </Button>
                       <Button
                         size="sm"
@@ -561,13 +626,13 @@ export default function PlansPage() {
                         loading={validating === plan.id}
                         onClick={() => validate(plan)}
                       >
-                        Validate
+                        {tr("Validate", "Validar")}
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => setAssignPlan(plan)}>
-                        Assign
+                        {tr("Assign", "Asignar")}
                       </Button>
                       <Button size="sm" variant="danger" onClick={() => setDeletePlan(plan)}>
-                        Delete
+                        {tr("Delete", "Eliminar")}
                       </Button>
                     </div>
                   </div>
@@ -575,7 +640,7 @@ export default function PlansPage() {
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <div>
                       <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                        Paths
+                        {tr("Paths", "Rutas")}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {plan.kind === "image" ? (
@@ -585,12 +650,12 @@ export default function PlansPage() {
                                 key={d}
                                 className="border border-signal/40 bg-ink-950 px-2 py-1 font-mono text-[10px] text-signal"
                               >
-                                disk {d}
+                                {tr(`disk ${d}`, `disco ${d}`)}
                               </code>
                             ))
                           ) : (
                             <code className="border border-signal/40 bg-ink-950 px-2 py-1 font-mono text-[10px] text-signal">
-                              full machine (image)
+                              {tr("full machine (image)", "máquina completa (imagen)")}
                             </code>
                           )
                         ) : (
@@ -607,7 +672,7 @@ export default function PlansPage() {
                     </div>
                     <div>
                       <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                        Exclusions
+                        {tr("Exclusions", "Exclusiones")}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {plan.excludes && plan.excludes.length > 0 ? (
@@ -620,7 +685,7 @@ export default function PlansPage() {
                             </code>
                           ))
                         ) : (
-                          <span className="font-mono text-[10px] text-slate-600">none</span>
+                          <span className="font-mono text-[10px] text-slate-600">{tr("none", "ninguna")}</span>
                         )}
                       </div>
                     </div>
@@ -628,18 +693,18 @@ export default function PlansPage() {
 
                   <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-ink-700 pt-3 font-mono text-[10px]">
                     <span className="text-slate-500">
-                      <span className="text-slate-600">schedule:</span>{" "}
-                      <span className="text-slate-300">{plan.schedule || "manual only"}</span>
+                      <span className="text-slate-600">{tr("schedule:", "programación:")}</span>{" "}
+                      <span className="text-slate-300">{plan.schedule || tr("manual only", "solo manual")}</span>
                       {plan.window ? (
                         <span className="text-slate-600">
                           {" "}
-                          · window {plan.window.start}–{plan.window.end}
+                          · {tr("window", "ventana")} {plan.window.start}–{plan.window.end}
                         </span>
                       ) : null}
                     </span>
                     {plan.next_runs && plan.next_runs.length > 0 ? (
                       <span className="text-slate-500">
-                        <span className="text-slate-600">next:</span>{" "}
+                        <span className="text-slate-600">{tr("next:", "próxima:")}</span>{" "}
                         <span className="text-ice">{formatDateTime(plan.next_runs[0])}</span>
                         {plan.next_runs.length > 1 ? (
                           <span className="text-slate-600"> (+{plan.next_runs.length - 1})</span>
@@ -662,7 +727,7 @@ export default function PlansPage() {
                     >
                       <div className="flex items-center gap-2">
                         <Badge tone={v.valid ? "signal" : "danger"}>
-                          {v.valid ? "Valid configuration" : "Invalid configuration"}
+                          {v.valid ? tr("Valid configuration", "Configuración válida") : tr("Invalid configuration", "Configuración inválida")}
                         </Badge>
                       </div>
                       {v.errors && v.errors.length > 0 ? (
@@ -681,7 +746,7 @@ export default function PlansPage() {
                       ) : null}
                       {v.next_runs && v.next_runs.length > 0 ? (
                         <p className="mt-2 font-mono text-[10px] text-slate-500">
-                          next runs:{" "}
+                          {tr("next runs:", "próximas ejecuciones:")}{" "}
                           {v.next_runs.map((t) => formatDateTime(t)).join(" · ")}
                         </p>
                       ) : null}
@@ -695,7 +760,7 @@ export default function PlansPage() {
       </div>
 
       <p className="border-t border-ink-800 pt-4 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-        An agent without an assigned plan returns E_PLAN_REQUIRED when starting a backup
+        {tr("An agent without an assigned plan returns E_PLAN_REQUIRED when starting a backup", "Un equipo sin plan asignado devuelve E_PLAN_REQUIRED al iniciar una copia")}
       </p>
 
       {assignPlan ? (
@@ -706,7 +771,7 @@ export default function PlansPage() {
           groups={groups}
           onClose={() => setAssignPlan(null)}
           onDone={async (label) => {
-            setNotice(`Plan «${assignPlan.name}» assigned to ${label}.`);
+            setNotice(tr(`Plan «${assignPlan.name}» assigned to ${label}.`, `Plan «${assignPlan.name}» asignado a ${label}.`));
             setAssignPlan(null);
             await load();
           }}
@@ -719,7 +784,7 @@ export default function PlansPage() {
           plan={deletePlan}
           onClose={() => setDeletePlan(null)}
           onDone={async () => {
-            setNotice(`Plan «${deletePlan.name}» deleted.`);
+            setNotice(tr(`Plan «${deletePlan.name}» deleted.`, `Plan «${deletePlan.name}» eliminado.`));
             setDeletePlan(null);
             await load();
           }}
@@ -750,11 +815,13 @@ function AssignModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const tr = useT();
+
   const options = targetType === "agent" ? agents : groups;
 
   async function assign() {
     if (!targetId) {
-      setError("Select a target for the assignment.");
+      setError(tr("Select a target for the assignment.", "Selecciona un destino para la asignación."));
       return;
     }
     setBusy(true);
@@ -770,15 +837,15 @@ function AssignModal({
           : groups.find((g) => g.id === targetId)?.name ?? shortId(targetId);
       await onDone(label);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not assign the plan.");
+      setError(err instanceof Error ? err.message : tr("Could not assign the plan.", "No se pudo asignar el plan."));
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Assignment" title={`Assign «${plan.name}»`} onClose={onClose}>
+    <Modal kicker={tr("Assignment", "Asignación")} title={tr(`Assign «${plan.name}»`, `Asignar «${plan.name}»`)} onClose={onClose}>
       <div className="mt-6 space-y-5">
-        <Field label="Target type">
+        <Field label={tr("Target type", "Tipo de destino")}>
           <Select
             value={targetType}
             onChange={(e) => {
@@ -786,25 +853,25 @@ function AssignModal({
               setTargetId("");
             }}
           >
-            <option value="agent">Agent</option>
-            <option value="group">Group</option>
+            <option value="agent">{tr("Agent", "Equipo")}</option>
+            <option value="group">{tr("Group", "Grupo")}</option>
           </Select>
         </Field>
         <Field
-          label={targetType === "agent" ? "Target agent" : "Target group"}
+          label={targetType === "agent" ? tr("Target agent", "Equipo de destino") : tr("Target group", "Grupo de destino")}
           hint={
             targetType === "agent"
-              ? "Direct assignment takes precedence over the group one."
-              : "All group members inherit the plan."
+              ? tr("Direct assignment takes precedence over the group one.", "La asignación directa tiene prioridad sobre la del grupo.")
+              : tr("All group members inherit the plan.", "Todos los miembros del grupo heredan el plan.")
           }
         >
           <Select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
             <option value="">
               {options.length === 0
                 ? targetType === "agent"
-                  ? "No enrolled agents"
-                  : "No groups created"
-                : "Select…"}
+                  ? tr("No enrolled agents", "Sin equipos registrados")
+                  : tr("No groups created", "Sin grupos creados")
+                : tr("Select…", "Seleccionar…")}
             </option>
             {targetType === "agent"
               ? agents.map((a) => (
@@ -824,10 +891,10 @@ function AssignModal({
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {tr("Cancel", "Cancelar")}
           </Button>
           <Button onClick={assign} loading={busy} disabled={!targetId}>
-            Assign plan
+            {tr("Assign plan", "Asignar plan")}
           </Button>
         </div>
       </div>
@@ -850,6 +917,8 @@ function DeleteModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const tr = useT();
+
   async function remove() {
     setBusy(true);
     setError(null);
@@ -857,28 +926,26 @@ function DeleteModal({
       await api(`/api/v1/admin/backup-plans/${plan.id}`, token, { method: "DELETE" });
       await onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the plan.");
+      setError(err instanceof Error ? err.message : tr("Could not delete the plan.", "No se pudo eliminar el plan."));
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Destructive action" title="Delete plan" onClose={onClose}>
+    <Modal kicker={tr("Destructive action", "Acción destructiva")} title={tr("Delete plan", "Eliminar plan")} onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          Plan <span className="font-mono text-danger">{plan.name}</span> and its
-          assignments will be deleted. Restore points already created are not deleted. The operation
-          is recorded in the audit log.
+          {tr("Plan", "Plan")} <span className="font-mono text-danger">{plan.name}</span> {tr("and its assignments will be deleted. Restore points already created are not deleted. The operation is recorded in the audit log.", "y sus asignaciones se eliminarán. Los puntos de recuperación ya creados no se eliminan. La operación queda registrada en el registro de auditoría.")}
         </div>
 
         {error ? <ErrorBox message={error} /> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {tr("Cancel", "Cancelar")}
           </Button>
           <Button variant="danger" onClick={remove} loading={busy}>
-            Delete plan
+            {tr("Delete plan", "Eliminar plan")}
           </Button>
         </div>
       </div>

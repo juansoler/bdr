@@ -17,6 +17,7 @@ import {
   type StorageTargetView,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useT } from "@/lib/language-context";
 
 interface AgentSummary {
   id: string;
@@ -33,6 +34,7 @@ interface AgentSummary {
 
 export default function ProxmoxPage() {
   const { token } = useAuth();
+  const tr = useT();
   const [instances, setInstances] = useState<PVEInstanceSummary[]>([]);
   const [vms, setVms] = useState<Record<string, PVEVMList | null>>({});
   const [agents, setAgents] = useState<AgentSummary[]>([]);
@@ -104,11 +106,11 @@ export default function ProxmoxPage() {
       })));
       setTargets(tg.items ?? []);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load instances.");
+      setError(err instanceof ApiError ? err.message : tr("Could not load instances.", "No se pudieron cargar las instancias."));
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, tr]);
 
   useEffect(() => {
     if (token) load();
@@ -174,11 +176,11 @@ export default function ProxmoxPage() {
         applyP2VDefaultsForRP(chosenRP, imgs);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load Proxmox images or storages.");
+      setError(err instanceof ApiError ? err.message : tr("Could not load Proxmox images or storages.", "No se pudieron cargar las imágenes o el almacenamiento de Proxmox."));
     } finally {
       setBusy(null);
     }
-  }, [token, applyP2VDefaultsForRP]);
+  }, [token, applyP2VDefaultsForRP, tr]);
 
   useEffect(() => {
     if (!pendingQueryRP || loading || instances.length === 0) return;
@@ -193,11 +195,11 @@ export default function ProxmoxPage() {
   async function launchP2VRestore(e: React.FormEvent) {
     e.preventDefault();
     if (!p2vInstanceId || !p2vRpId) {
-      setError("Select a machine image to restore.");
+      setError(tr("Select a machine image to restore.", "Selecciona una imagen de máquina para restaurar."));
       return;
     }
     if (!p2vStorage) {
-      setError("Select the destination storage in Proxmox.");
+      setError(tr("Select the destination storage in Proxmox.", "Selecciona el almacenamiento de destino en Proxmox."));
       return;
     }
     setBusy(`p2v-go-${p2vInstanceId}`);

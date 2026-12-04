@@ -7,6 +7,10 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
+import { useLanguage, useT } from "@/lib/language-context";
+import { getLanguage } from "@/lib/language";
+
+type Localized = { en: string; es: string };
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -136,42 +140,44 @@ export function Dot({ tone = "signal", live = false }: { tone?: Tone; live?: boo
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { tone: Tone; label: string; live?: boolean }> = {
-    online: { tone: "signal", label: "Online", live: true },
-    pending: { tone: "alert", label: "Pending" },
-    offline: { tone: "danger", label: "Offline" },
-    revoked: { tone: "neutral", label: "Revoked" },
-    running: { tone: "ice", label: "Running", live: true },
-    leased: { tone: "ice", label: "Leased" },
-    succeeded: { tone: "signal", label: "Succeeded" },
-    failed: { tone: "danger", label: "Failed" },
-    canceled: { tone: "neutral", label: "Canceled" },
-    expired: { tone: "alert", label: "Expired" },
+  const { lang } = useLanguage();
+  const map: Record<string, { tone: Tone; label: Localized; live?: boolean }> = {
+    online: { tone: "signal", label: { en: "Online", es: "En línea" }, live: true },
+    pending: { tone: "alert", label: { en: "Pending", es: "Pendiente" } },
+    offline: { tone: "danger", label: { en: "Offline", es: "Sin conexión" } },
+    revoked: { tone: "neutral", label: { en: "Revoked", es: "Revocado" } },
+    running: { tone: "ice", label: { en: "Running", es: "En ejecución" }, live: true },
+    leased: { tone: "ice", label: { en: "Leased", es: "Reservado" } },
+    succeeded: { tone: "signal", label: { en: "Succeeded", es: "Correcto" } },
+    failed: { tone: "danger", label: { en: "Failed", es: "Fallido" } },
+    canceled: { tone: "neutral", label: { en: "Canceled", es: "Cancelado" } },
+    expired: { tone: "alert", label: { en: "Expired", es: "Caducado" } },
   };
-  const item = map[status] ?? { tone: "neutral" as Tone, label: status };
+  const item = map[status] ?? { tone: "neutral" as Tone, label: { en: status, es: status } };
   return (
     <Badge tone={item.tone}>
       <Dot tone={item.tone} live={item.live} />
-      {item.label}
+      {item.label[lang]}
     </Badge>
   );
 }
 
 // Estado de verificación de un punto de recuperación.
 export function VerifyBadge({ state }: { state: string }) {
-  const map: Record<string, { tone: Tone; label: string; live?: boolean }> = {
-    unverified: { tone: "neutral", label: "Not verified" },
-    running: { tone: "ice", label: "Verifying", live: true },
-    structural_ok: { tone: "signal", label: "Structure OK" },
-    content_ok: { tone: "signal", label: "Content OK" },
-    bit_exact_ok: { tone: "signal", label: "Bit-for-bit OK" },
-    failed: { tone: "danger", label: "Verification failed" },
+  const { lang } = useLanguage();
+  const map: Record<string, { tone: Tone; label: Localized; live?: boolean }> = {
+    unverified: { tone: "neutral", label: { en: "Not verified", es: "Sin verificar" } },
+    running: { tone: "ice", label: { en: "Verifying", es: "Verificando" }, live: true },
+    structural_ok: { tone: "signal", label: { en: "Structure OK", es: "Estructura OK" } },
+    content_ok: { tone: "signal", label: { en: "Content OK", es: "Contenido OK" } },
+    bit_exact_ok: { tone: "signal", label: { en: "Bit-for-bit OK", es: "Bit a bit OK" } },
+    failed: { tone: "danger", label: { en: "Verification failed", es: "Verificación fallida" } },
   };
-  const item = map[state] ?? { tone: "neutral" as Tone, label: state };
+  const item = map[state] ?? { tone: "neutral" as Tone, label: { en: state, es: state } };
   return (
     <Badge tone={item.tone}>
       <Dot tone={item.tone} live={item.live} />
-      {item.label}
+      {item.label[lang]}
     </Badge>
   );
 }
@@ -191,15 +197,16 @@ export function severityTone(severity: string): Tone {
 }
 
 export function severityLabel(severity: string): string {
+  const es = getLanguage() === "es";
   switch (severity) {
     case "critical":
-      return "Critical";
+      return es ? "Crítica" : "Critical";
     case "high":
-      return "High";
+      return es ? "Alta" : "High";
     case "medium":
-      return "Medium";
+      return es ? "Media" : "Medium";
     case "low":
-      return "Low";
+      return es ? "Baja" : "Low";
     default:
       return severity;
   }
@@ -221,17 +228,18 @@ export function repoStatusTone(status: string): Tone {
 }
 
 export function repoStatusLabel(status: string): string {
+  const es = getLanguage() === "es";
   switch (status) {
     case "ok":
-      return "Operational";
+      return es ? "Operativo" : "Operational";
     case "limited":
-      return "Limited";
+      return es ? "Limitado" : "Limited";
     case "error":
-      return "Error";
+      return es ? "Error" : "Error";
     case "unconfigured":
-      return "Not configured";
+      return es ? "Sin configurar" : "Not configured";
     case "unknown":
-      return "Unknown";
+      return es ? "Desconocido" : "Unknown";
     default:
       return status;
   }
@@ -239,13 +247,14 @@ export function repoStatusLabel(status: string): string {
 
 // Etiquetas de disparo de un job.
 export function triggerLabel(trigger?: string): string {
+  const es = getLanguage() === "es";
   switch (trigger) {
     case "manual":
-      return "Manual";
+      return es ? "Manual" : "Manual";
     case "schedule":
-      return "Scheduled";
+      return es ? "Programado" : "Scheduled";
     case "retry":
-      return "Retry";
+      return es ? "Reintento" : "Retry";
     case "api":
       return "API";
     default:
@@ -367,12 +376,13 @@ export function EmptyState({
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const t = useT();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border border-danger/30 bg-danger/5 px-4 py-3">
       <p className="font-mono text-xs text-danger">{message}</p>
       {onRetry ? (
         <Button variant="quiet" size="sm" onClick={onRetry}>
-          Retry
+          {t("Retry", "Reintentar")}
         </Button>
       ) : null}
     </div>

@@ -1,31 +1,39 @@
 import type { Inventory, NetInterface, Retention } from "./api";
+import { getLanguage } from "./language";
 
-const dateFmt = new Intl.DateTimeFormat("es-ES", {
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+function dateFormat(): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(getLanguage() === "es" ? "es-ES" : "en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function formatDateTime(value?: string): string {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  return dateFmt.format(d);
+  return dateFormat().format(d);
 }
 
+// Texto relativo («hace 5m» / «5m ago»). El idioma se lee de la preferencia
+// guardada; los componentes que consumen `useLanguage` se repintan al cambiar.
 export function timeAgo(value?: string): string {
-  if (!value) return "nunca";
+  const es = getLanguage() === "es";
+  if (!value) return es ? "nunca" : "never";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "nunca";
+  if (Number.isNaN(d.getTime())) return es ? "nunca" : "never";
   const seconds = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
-  if (seconds < 60) return `hace ${seconds}s`;
+  const suffix = (n: number, unit: string) =>
+    es ? `hace ${n}${unit}` : `${n}${unit} ago`;
+  if (seconds < 60) return suffix(seconds, "s");
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `hace ${minutes}m`;
+  if (minutes < 60) return suffix(minutes, "m");
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `hace ${hours}h`;
+  if (hours < 48) return suffix(hours, "h");
   const days = Math.floor(hours / 24);
-  return `hace ${days}d`;
+  return suffix(days, "d");
 }
 
 export function shortId(value?: string): string {

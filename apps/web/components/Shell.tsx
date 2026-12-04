@@ -5,24 +5,35 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { api, publicHealth, type Health, type Summary, type UpdateStatus, type UpdateInstallResponse } from "@/lib/api";
-import { LanguageProvider, useLanguage } from "@/lib/language-context";
+import { useLanguage } from "@/lib/language-context";
+import type { Language } from "@/lib/language";
 import { Badge, Button, Dot, cx, Select } from "./ui";
 
-const NAV = [
-  { href: "/", index: "01", label: "Summary", hint: "Global status" },
-  { href: "/agents", index: "02", label: "Agents", hint: "Inventory and actions" },
-  { href: "/plans", index: "03", label: "Plans", hint: "Selection and destinations" },
-  { href: "/jobs", index: "04", label: "Jobs", hint: "Execution and errors" },
-  { href: "/restore-points", index: "05", label: "Restore points", hint: "Snapshots and exploration" },
-  { href: "/alerts", index: "06", label: "Alerts", hint: "Open incidents", alertBadge: true },
-  { href: "/proxmox", index: "07", label: "Proxmox", hint: "Instances and inventory" },
-  { href: "/storage", index: "08", label: "Storage", hint: "S3 and physical paths" },
-  { href: "/sql", index: "09", label: "SQL Server", hint: "Backups, plans and PITR" },
-  { href: "/pg", index: "10", label: "PostgreSQL", hint: "pg_dump and restore" },
-  { href: "/settings", index: "11", label: "System", hint: "Alerts, audit and config" },
-] as const;
+type Localized = { en: string; es: string };
 
-function Brand({ compact = false }: { compact?: boolean }) {
+// Etiquetas de navegación bilingües. El idioma activo llega desde el
+// LanguageProvider de la barra lateral; así el menú cambia al instante.
+const NAV: ReadonlyArray<{
+  href: string;
+  index: string;
+  label: Localized;
+  hint: Localized;
+  alertBadge?: boolean;
+}> = [
+  { href: "/", index: "01", label: { en: "Summary", es: "Resumen" }, hint: { en: "Global status", es: "Estado global" } },
+  { href: "/agents", index: "02", label: { en: "Agents", es: "Equipos" }, hint: { en: "Inventory and actions", es: "Inventario y acciones" } },
+  { href: "/plans", index: "03", label: { en: "Plans", es: "Planes" }, hint: { en: "Selection and destinations", es: "Selección y destinos" } },
+  { href: "/jobs", index: "04", label: { en: "Jobs", es: "Trabajos" }, hint: { en: "Execution and errors", es: "Ejecución y errores" } },
+  { href: "/restore-points", index: "05", label: { en: "Restore points", es: "Puntos de recuperación" }, hint: { en: "Snapshots and exploration", es: "Snapshots y exploración" } },
+  { href: "/alerts", index: "06", label: { en: "Alerts", es: "Alertas" }, hint: { en: "Open incidents", es: "Incidentes abiertos" }, alertBadge: true },
+  { href: "/proxmox", index: "07", label: { en: "Proxmox", es: "Proxmox" }, hint: { en: "Instances and inventory", es: "Instancias e inventario" } },
+  { href: "/storage", index: "08", label: { en: "Storage", es: "Almacenamiento" }, hint: { en: "S3 and physical paths", es: "S3 y rutas físicas" } },
+  { href: "/sql", index: "09", label: { en: "SQL Server", es: "SQL Server" }, hint: { en: "Backups, plans and PITR", es: "Backups, planes y PITR" } },
+  { href: "/pg", index: "10", label: { en: "PostgreSQL", es: "PostgreSQL" }, hint: { en: "pg_dump and restore", es: "pg_dump y restauración" } },
+  { href: "/settings", index: "11", label: { en: "System", es: "Sistema" }, hint: { en: "Alerts, audit and config", es: "Alertas, auditoría y configuración" } },
+];
+
+function Brand({ compact = false, lang = "en" }: { compact?: boolean; lang?: Language }) {
   return (
     <Link href="/" className="group flex items-center gap-3">
       <span className="relative flex h-9 w-9 items-center justify-center border border-signal/60 bg-signal/10">
@@ -35,7 +46,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
         </span>
         {!compact ? (
           <span className="mt-0.5 block font-mono text-[8px] uppercase tracking-[0.28em] text-slate-500">
-            Control plane
+            {lang === "es" ? "Plano de control" : "Control plane"}
           </span>
         ) : null}
       </span>
@@ -139,6 +150,7 @@ function useUpdateBanner(): {
 // instrucción de ejecutar el instalador.
 function UpdateBanner({ update }: { update: UpdateStatus }) {
   const { token } = useAuth();
+  const { lang } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,7 +167,7 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
         window.setTimeout(() => window.location.reload(), 12000);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start the update.");
+      setError(err instanceof Error ? err.message : (lang === "es" ? "No se pudo iniciar la actualización." : "Could not start the update."));
       setBusy(false);
     }
   }
@@ -163,20 +175,22 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
   return (
     <div className="fixed inset-x-0 top-0 z-20 flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200">
       <span className="font-mono uppercase tracking-widest2 text-signal">
-        Update {update.latest} available
+        {lang === "es" ? `Actualización ${update.latest} disponible` : `Update ${update.latest} available`}
       </span>
       <span className="text-slate-400">
-        version in execution {update.current} · notified; nothing installs without your confirmation
+        {lang === "es"
+          ? `versión en ejecución ${update.current} · notificada; nada se instala sin tu confirmación`
+          : `version in execution ${update.current} · notified; nothing installs without your confirmation`}
       </span>
       {update.notes_url ? (
         <a href={update.notes_url} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-signal">
-          Release notes
+          {lang === "es" ? "Notas de la versión" : "Release notes"}
         </a>
       ) : null}
       <span className="ml-auto flex items-center gap-3">
         {error ? <span className="text-danger">{error}</span> : null}
         <Button size="sm" variant="primary" loading={busy} onClick={installNow}>
-          Update now
+          {lang === "es" ? "Actualizar ahora" : "Update now"}
         </Button>
       </span>
     </div>
@@ -190,13 +204,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const openAlerts = useOpenAlerts();
   const { status: update, refresh: checkUpdates, checking: updateChecking } = useUpdateBanner();
   const { lang, setLang } = useLanguage();
+  const t = (en: string, es: string) => (lang === "es" ? es : en);
   const updateNote = update?.last_error
-    ? `channel: ${update.last_error}`
+    ? t(`channel: ${update.last_error}`, `canal: ${update.last_error}`)
     : update?.update_available
-      ? `available ${update.latest}`
+      ? t(`available ${update.latest}`, `disponible ${update.latest}`)
       : update?.checked_at
-        ? `up to date · ${new Date(update.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-        : "channel not checked";
+        ? t(
+            `up to date · ${new Date(update.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+            `al día · ${new Date(update.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+          )
+        : t("channel not checked", "canal sin comprobar");
 
   return (
     <div className="relative z-10 flex min-h-screen">
@@ -206,7 +224,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           bajas los últimos enlaces y el pie quedan inalcanzables porque el
           scroll de la página no mueve un elemento sticky. */}
       <aside className="scroll-thin sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-ink-700 bg-ink-950/80 px-4 py-5 lg:flex">
-        <Brand />
+        <Brand lang={lang} />
 
         <nav className="mt-6 flex flex-none flex-col gap-1">
           {NAV.map((item) => {
@@ -228,10 +246,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-display text-lg uppercase leading-none tracking-[0.14em]">
-                    {item.label}
+                    {item.label[lang]}
                   </span>
                   <span className="mt-1 block text-[10px] text-slate-500 group-hover:text-slate-400">
-                    {item.hint}
+                    {item.hint[lang]}
                   </span>
                 </span>
                 {"alertBadge" in item && item.alertBadge ? <AlertCount count={openAlerts} /> : null}
@@ -244,7 +262,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em]">
             <span className="flex items-center gap-2 text-slate-500">
               <Dot tone={health ? "signal" : "danger"} live={Boolean(health)} />
-              {health ? `API ${health.version}` : "API offline"}
+              {health ? `API ${health.version}` : t("API offline", "API sin conexión")}
             </span>
             <span className="text-slate-600">v0.4</span>
           </div>
@@ -282,11 +300,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 border-b border-ink-700 bg-ink-950/85 backdrop-blur lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <Brand compact />
+            <Brand compact lang={lang} />
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
                 <Dot tone={health ? "signal" : "danger"} live={Boolean(health)} />
-                {health ? "online" : "offline"}
+                {health ? t("online", "en línea") : t("offline", "sin conexión")}
               </span>
               <Button variant="ghost" size="sm" onClick={signOut}>
                 {lang === "es" ? "Salir" : "Sign out"}
@@ -308,7 +326,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                       : "border-ink-700 text-slate-400",
                   )}
                 >
-                  {item.label}
+                  {item.label[lang]}
                   {"alertBadge" in item && item.alertBadge && openAlerts ? (
                     <span className="ml-2 font-mono text-[9px] text-danger">({openAlerts})</span>
                   ) : null}
@@ -321,8 +339,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-8 sm:py-10">{children}</main>
 
         <footer className="mx-auto flex w-full max-w-7xl items-center justify-between border-t border-ink-800 px-4 py-5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-600 sm:px-8">
-          <span className="text-slate-500">{lang === "es" ? "BDR Console · uso propio" : "BDR Console · own use"}</span>
-          <span className="hidden sm:inline">{lang === "es" ? "Los datos no salen de tu infraestructura" : "Data does not leave your infrastructure"}</span>
+          <span className="text-slate-500">{t("BDR Console · own use", "BDR Console · uso propio")}</span>
+          <span className="hidden sm:inline">{t("Data does not leave your infrastructure", "Los datos no salen de tu infraestructura")}</span>
         </footer>
       </div>
     </div>
@@ -330,9 +348,5 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <LanguageProvider>
-      <ShellInner>{children}</ShellInner>
-    </LanguageProvider>
-  );
+  return <ShellInner>{children}</ShellInner>;
 }

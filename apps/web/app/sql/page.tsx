@@ -6,6 +6,7 @@ import { Button, ErrorBox, Field, Input, Select, cx } from "@/components/ui";
 import { Modal } from "@/components/Modal";
 import { ApiError, api, apiConfigBackup, type AgentList, type ConfigBackup, type RestorePointViewList, type StorageTargetList, type StorageTargetView } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useT } from "@/lib/language-context";
 
 // Tipos alineados con contracts.SQLPlanView, contracts.RestorePointSQLView
 // y los payloads de los endpoints /api/v1/admin/sql/*.
@@ -99,6 +100,7 @@ const fmtGiB = (b?: number) => {
 };
 
 export default function SQLPage() {
+  const tr = useT();
   const { token } = useAuth();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [targets, setTargets] = useState<StorageTargetView[]>([]);
@@ -182,7 +184,7 @@ export default function SQLPage() {
       setPlans(pl.items ?? []);
       setRps((rp.items ?? []).filter((r) => r.kind === "sql") as SQLRPView[]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load SQL information.");
+      setError(err instanceof ApiError ? err.message : tr("Could not load SQL information.", "No se pudo cargar la información de SQL."));
     } finally {
       setLoading(false);
     }
@@ -199,7 +201,7 @@ export default function SQLPage() {
     try {
       await fn();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Operation failed.");
+      setError(err instanceof ApiError ? err.message : tr("Operation failed.", "La operación ha fallado."));
     } finally {
       setBusy(null);
     }
@@ -239,7 +241,7 @@ export default function SQLPage() {
             const job = await api<{ state: string; error_message?: string }>(jobURL, token);
             if (JOB_TERMINAL.includes(job.state)) {
               if (job.state !== "succeeded") {
-                setError(`Inventory failed on the node: ${job.error_message ?? job.state}`);
+                setError(`${tr("Inventory failed on the node", "Error de inventario en el nodo")}: ${job.error_message ?? job.state}`);
               }
               break;
             }
@@ -252,7 +254,7 @@ export default function SQLPage() {
         setDbUpdatedAt(r.updated_at ?? null);
       } catch (err) {
         if (dbReqId.current === reqId) {
-          setError(err instanceof ApiError ? err.message : "Could not obtain the database inventory.");
+          setError(err instanceof ApiError ? err.message : tr("Could not obtain the database inventory.", "No se pudo obtener el inventario de bases de datos."));
           setDbList([]);
         }
       } finally {
@@ -279,7 +281,7 @@ export default function SQLPage() {
         if (chainReqId.current === reqId) setChain(v);
       } catch (err) {
         if (chainReqId.current === reqId) {
-          setError(err instanceof ApiError ? err.message : "Could not compute the restore chain.");
+          setError(err instanceof ApiError ? err.message : tr("Could not compute the restore chain.", "No se pudo calcular la cadena de restauración."));
         }
       } finally {
         if (chainReqId.current === reqId) setChainBusy(false);
@@ -312,15 +314,15 @@ export default function SQLPage() {
   const launchRestore = () =>
     act("restore", async () => {
       if (!chain?.valid || !chain.files?.length) {
-        setError("The chain is invalid or empty.");
+        setError(tr("The chain is invalid or empty.", "La cadena no es válida o está vacía."));
         return;
       }
       if (!dstAgentId || !dstServer) {
-        setError("Choose the destination agent and server.");
+        setError(tr("Choose the destination agent and server.", "Elige el equipo y el servidor de destino."));
         return;
       }
       if (!restoreConfirm) {
-        setError("Confirm the restore: it is destructive on the destination database.");
+        setError(tr("Confirm the restore: it is destructive on the destination database.", "Confirma la restauración: es destructiva en la base de datos de destino."));
         return;
       }
       // El destino de almacenamiento de la cadena: el agente lo necesita
@@ -339,7 +341,7 @@ export default function SQLPage() {
           ...(stopAt ? { stop_at: new Date(stopAt).toISOString() } : {}),
         }),
       });
-      setNotice(`Restore started: job ${res.job_id}.`);
+      setNotice(`${tr("Restore started: job", "Restauración iniciada: trabajo")} ${res.job_id}.`);
       setRestoreFor(null);
     });
 
@@ -393,7 +395,7 @@ export default function SQLPage() {
   }, [agentId, token]);
 
   const requireSel = () => {    if (!agentId || !server || !database || !targetId) {
-      setError("Choose agent, target and type the server and database.");
+      setError(tr("Choose agent, target and type the server and database.", "Elige equipo y destino, y escribe el servidor y la base de datos."));
       return false;
     }
     return true;
@@ -419,53 +421,53 @@ export default function SQLPage() {
           verify,
         }),
       });
-      setNotice(`Backup started: job ${res.job_id}. Follow it in Jobs.`);
+      setNotice(`${tr("Backup started: job", "Copia de seguridad iniciada: trabajo")} ${res.job_id}. ${tr("Follow it in Jobs.", "Síguela en Trabajos.")}`);
     });
 
   const runInventory = () =>
     act("inventory", async () => {
       if (!agentId || !server) {
-        setError("Choose an agent and type the server.");
+        setError(tr("Choose an agent and type the server.", "Elige un equipo y escribe el servidor."));
         return;
       }
       const res = await api<{ job_id: string }>("/api/v1/admin/sql/inventory", token, {
         method: "POST",
         body: JSON.stringify({ agent_id: agentId, server, instance }),
       });
-      setNotice(`Inventory started: job ${res.job_id}. The result is in the job details.`);
+      setNotice(`${tr("Inventory started: job", "Inventario iniciado: trabajo")} ${res.job_id}. ${tr("The result is in the job details.", "El resultado está en los detalles del trabajo.")}`);
     });
 
   const runVerify = (repoURI: string) =>
     act(`verify-${repoURI}`, async () => {
       if (!agentId || !server) {
-        setError("Choose agent and server above to verify.");
+        setError(tr("Choose agent and server above to verify.", "Elige equipo y servidor arriba para verificar."));
         return;
       }
       const res = await api<{ job_id: string }>("/api/v1/admin/sql/verify", token, {
         method: "POST",
         body: JSON.stringify({ ...basePayload(), repo_uri: repoURI }),
       });
-      setNotice(`Verification started: job ${res.job_id}.`);
+      setNotice(`${tr("Verification started: job", "Verificación iniciada: trabajo")} ${res.job_id}.`);
     });
 
   const runCheckDB = () =>
     act("checkdb", async () => {
       if (!agentId || !server || !database) {
-        setError("Choose an agent and type the server and database.");
+        setError(tr("Choose an agent and type the server and database.", "Elige un equipo y escribe el servidor y la base de datos."));
         return;
       }
       const res = await api<{ job_id: string }>("/api/v1/admin/sql/checkdb", token, {
         method: "POST",
         body: JSON.stringify({ agent_id: agentId, server, instance, database }),
       });
-      setNotice(`DBCC CHECKDB started: job ${res.job_id}. If there is corruption, the job fails and raises an alert.`);
+      setNotice(`${tr("DBCC CHECKDB started: job", "DBCC CHECKDB iniciado: trabajo")} ${res.job_id}. ${tr("If there is corruption, the job fails and raises an alert.", "Si hay corrupción, el trabajo falla y genera una alerta.")}`);
     });
 
   const createPlan = () =>
     act("plan", async () => {
       if (!requireSel()) return;
       if (!schedule) {
-        setError("The plan requires a schedule (cron).");
+        setError(tr("The plan requires a schedule (cron).", "El plan requiere una programación (cron)."));
         return;
       }
       await api("/api/v1/admin/sql/plans", token, {
@@ -481,7 +483,7 @@ export default function SQLPage() {
           verify,
         }),
       });
-      setNotice("Plan created.");
+      setNotice(tr("Plan created.", "Plan creado."));
       load();
     });
 

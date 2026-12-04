@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, type Agent } from "@/lib/api";
+import { useT } from "@/lib/language-context";
 import { Button, ErrorBox, Field, Textarea } from "./ui";
 import { Modal } from "./Modal";
 
@@ -21,6 +22,7 @@ export function RevokeModal({
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
   const confirmed = confirm.trim().toLowerCase() === agent.hostname.toLowerCase();
 
   async function revoke() {
@@ -30,13 +32,15 @@ export function RevokeModal({
       await api(`/api/v1/admin/agents/${agent.id}/revoke`, token, {
         method: "POST",
         body: JSON.stringify({
-          reason: reason.trim() || "Revoked from the administration console",
+          reason:
+            reason.trim() ||
+            t("Revoked from the administration console", "Revocado desde la consola de administración"),
         }),
       });
       await onDone();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not revoke the agent.");
+      setError(err instanceof Error ? err.message : t("Could not revoke the agent.", "No se pudo revocar el equipo."));
     } finally {
       setBusy(false);
     }

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui";
 import { RescueMediaPanel } from "@/components/RescueMediaModal";
 import { useAuth } from "@/lib/auth";
+import { useT } from "@/lib/language-context";
 import {
   api,
   apiConfigBackup,
@@ -81,6 +82,7 @@ function Labeled({ label, children }: { label: string; children: React.ReactNode
 }
 
 export default function SettingsPage() {
+  const t = useT();
   const { token } = useAuth();
   const [tab, setTab] = useState<Tab>("alerts");
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export default function SettingsPage() {
       setSmtpToText((s.smtp_to ?? []).join(", "));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load settings.");
+      setError(err instanceof Error ? err.message : t("Could not load settings.", "No se pudo cargar la configuración."));
     }
   }, [token]);
 
@@ -118,7 +120,7 @@ export default function SettingsPage() {
       setAuditItems(res.items ?? []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the audit log.");
+      setError(err instanceof Error ? err.message : t("Could not load the audit log.", "No se pudo cargar el registro de auditoría."));
     }
   }, [token, auditFilter]);
 
@@ -145,10 +147,10 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify(payload),
       });
-      setNotice("Settings saved.");
+      setNotice(t("Settings saved.", "Configuración guardada."));
       await loadSettings();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save settings.");
+      setError(err instanceof Error ? err.message : t("Could not save settings.", "No se pudo guardar la configuración."));
     } finally {
       setSaving(false);
     }
@@ -166,7 +168,7 @@ export default function SettingsPage() {
       );
       setTestResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error testing notifications.");
+      setError(err instanceof Error ? err.message : t("Error testing notifications.", "Error al probar las notificaciones."));
     } finally {
       setTesting(false);
     }
@@ -178,7 +180,7 @@ export default function SettingsPage() {
       const res = await api<AuditVerify>("/api/v1/admin/audit/verify", token);
       setVerifyRes(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not verify the audit log.");
+      setError(err instanceof Error ? err.message : t("Could not verify the audit log.", "No se pudo verificar el registro de auditoría."));
     }
   }
 
@@ -194,9 +196,9 @@ export default function SettingsPage() {
       a.download = `bdr-config-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice("Configuration backup downloaded.");
+      setNotice(t("Configuration backup downloaded.", "Copia de seguridad de la configuración descargada."));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not export the configuration.");
+      setError(err instanceof Error ? err.message : t("Could not export the configuration.", "No se pudo exportar la configuración."));
     } finally {
       setBackupBusy(false);
     }
@@ -212,9 +214,9 @@ export default function SettingsPage() {
       const text = await file.text();
       const snap = JSON.parse(text) as ConfigBackup;
       await apiConfigRestore(token, snap);
-      setNotice("Configuration restored successfully.");
+      setNotice(t("Configuration restored successfully.", "Configuración restaurada correctamente."));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid configuration file.");
+      setError(err instanceof Error ? err.message : t("Invalid configuration file.", "Archivo de configuración no válido."));
     } finally {
       setBackupBusy(false);
       e.target.value = "";
@@ -225,16 +227,19 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         kicker="11 / System"
-        title="Administration and settings"
-        description="Alert channels (Webhook, Slack, Discord, Telegram, Teams, ntfy and SMTP), cryptographic audit verification and global backup."
+        title={t("Administration and settings", "Administración y configuración")}
+        description={t(
+          "Alert channels (Webhook, Slack, Discord, Telegram, Teams, ntfy and SMTP), cryptographic audit verification and global backup.",
+          "Canales de alerta (Webhook, Slack, Discord, Telegram, Teams, ntfy y SMTP), verificación criptográfica de auditoría y copia de seguridad global.",
+        )}
       />
 
       <div className="flex flex-wrap gap-2 border-b border-ink-700 pb-3">
         {(
           [
-            ["alerts", "Alerts and channels"],
-            ["audit", "SHA-256 audit"],
-            ["backup", "Configuration backup"],
+            ["alerts", t("Alerts and channels", "Alertas y canales")],
+            ["audit", t("SHA-256 audit", "Auditoría SHA-256")],
+            ["backup", t("Configuration backup", "Copia de seguridad de la configuración")],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -268,16 +273,16 @@ export default function SettingsPage() {
         <form onSubmit={saveSettings} className="space-y-6">
           <Card className="space-y-4">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              General and thresholds
+              {t("General and thresholds", "General y umbrales")}
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Labeled label="Environment name">
+              <Labeled label={t("Environment name", "Nombre del entorno")}>
                 <Input
                   value={settings.environment_name}
                   onChange={(e) => setSettings({ ...settings, environment_name: e.target.value })}
                 />
               </Labeled>
-              <Labeled label="Minutes without contact (offline)">
+              <Labeled label={t("Minutes without contact (offline)", "Minutos sin contacto (sin conexión)")}>
                 <Input
                   type="number"
                   value={settings.agent_offline_minutes}
@@ -286,18 +291,18 @@ export default function SettingsPage() {
                   }
                 />
               </Labeled>
-              <Labeled label="Minimum severity">
+              <Labeled label={t("Minimum severity", "Severidad mínima")}>
                 <Select
                   value={settings.alert_min_severity}
                   onChange={(e) => setSettings({ ...settings, alert_min_severity: e.target.value })}
                 >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical</option>
+                  <option value="low">{t("Low", "Baja")}</option>
+                  <option value="medium">{t("Medium", "Media")}</option>
+                  <option value="high">{t("High", "Alta")}</option>
+                  <option value="critical">{t("Critical", "Crítica")}</option>
                 </Select>
               </Labeled>
-              <Labeled label="Re-notify every (hours)">
+              <Labeled label={t("Re-notify every (hours)", "Re-notificar cada (horas)")}>
                 <Input
                   type="number"
                   value={settings.alert_renotify_hours}
@@ -311,23 +316,23 @@ export default function SettingsPage() {
 
           <Card className="space-y-4">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              Webhook / Native messaging
+              {t("Webhook / Native messaging", "Webhook / Mensajería nativa")}
             </h2>
             <div className="grid gap-4 sm:grid-cols-3">
-              <Labeled label="Format">
+              <Labeled label={t("Format", "Formato")}>
                 <Select
                   value={settings.webhook_format ?? "generic"}
                   onChange={(e) => setSettings({ ...settings, webhook_format: e.target.value })}
                 >
-                  <option value="generic">Generic (JSON + HMAC)</option>
+                  <option value="generic">{t("Generic (JSON + HMAC)", "Genérico (JSON + HMAC)")}</option>
                   <option value="slack">Slack</option>
                   <option value="discord">Discord</option>
-                  <option value="telegram">Telegram (?chat_id=...)</option>
-                  <option value="teams">Microsoft Teams</option>
+                  <option value="telegram">{t("Telegram (?chat_id=...)", "Telegram (?chat_id=...)")}</option>
+                  <option value="teams">{t("Microsoft Teams", "Microsoft Teams")}</option>
                   <option value="ntfy">ntfy</option>
                 </Select>
               </Labeled>
-              <Labeled label="Webhook URL">
+              <Labeled label={t("Webhook URL", "URL del webhook")}>
                 <Input
                   placeholder="https://..."
                   value={settings.webhook_url}
@@ -337,13 +342,13 @@ export default function SettingsPage() {
               <Labeled
                 label={
                   settings.webhook_secret_configured
-                    ? "Secret / Bearer (configured)"
-                    : "Secret / Bearer (optional)"
+                    ? t("Secret / Bearer (configured)", "Secreto / Bearer (configurado)")
+                    : t("Secret / Bearer (optional)", "Secreto / Bearer (opcional)")
                 }
               >
                 <Input
                   type="password"
-                  placeholder="Leave empty to keep"
+                  placeholder={t("Leave empty to keep", "Dejar vacío para conservar")}
                   value={settings.webhook_secret ?? ""}
                   onChange={(e) => setSettings({ ...settings, webhook_secret: e.target.value })}
                 />
@@ -353,29 +358,29 @@ export default function SettingsPage() {
 
           <Card className="space-y-4">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              SMTP email
+              {t("SMTP email", "Email SMTP")}
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Labeled label="SMTP server">
+              <Labeled label={t("SMTP server", "Servidor SMTP")}>
                 <Input
                   value={settings.smtp_host}
                   onChange={(e) => setSettings({ ...settings, smtp_host: e.target.value })}
                 />
               </Labeled>
-              <Labeled label="Port">
+              <Labeled label={t("Port", "Puerto")}>
                 <Input
                   type="number"
                   value={settings.smtp_port}
                   onChange={(e) => setSettings({ ...settings, smtp_port: Number(e.target.value) })}
                 />
               </Labeled>
-              <Labeled label="Sender (From)">
+              <Labeled label={t("Sender (From)", "Remitente (De)")}>
                 <Input
                   value={settings.smtp_from}
                   onChange={(e) => setSettings({ ...settings, smtp_from: e.target.value })}
                 />
               </Labeled>
-              <Labeled label="SMTP user">
+              <Labeled label={t("SMTP user", "Usuario SMTP")}>
                 <Input
                   value={settings.smtp_username}
                   onChange={(e) => setSettings({ ...settings, smtp_username: e.target.value })}
@@ -384,18 +389,18 @@ export default function SettingsPage() {
               <Labeled
                 label={
                   settings.smtp_password_configured
-                    ? "SMTP password (configured)"
-                    : "SMTP password"
+                    ? t("SMTP password (configured)", "Contraseña SMTP (configurada)")
+                    : t("SMTP password", "Contraseña SMTP")
                 }
               >
                 <Input
                   type="password"
-                  placeholder="Leave empty to keep"
+                  placeholder={t("Leave empty to keep", "Dejar vacío para conservar")}
                   value={settings.smtp_password ?? ""}
                   onChange={(e) => setSettings({ ...settings, smtp_password: e.target.value })}
                 />
               </Labeled>
-              <Labeled label="Recipients (comma-separated)">
+              <Labeled label={t("Recipients (comma-separated)", "Destinatarios (separados por comas)")}>
                 <Input
                   value={smtpToText}
                   onChange={(e) => setSmtpToText(e.target.value)}
@@ -406,14 +411,14 @@ export default function SettingsPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" variant="primary" loading={saving}>
-              Save settings
+              {t("Save settings", "Guardar configuración")}
             </Button>
             <Button type="button" variant="secondary" loading={testing} onClick={testNotifications}>
-              Test channels
+              {t("Test channels", "Probar canales")}
             </Button>
             {testResult ? (
               <span className="font-mono text-xs text-slate-300">
-                Webhook: {testResult.webhook} · Email: {testResult.email}
+                Webhook: {testResult.webhook} · {t("Email", "Email")}: {testResult.email}
               </span>
             ) : null}
           </div>
@@ -424,29 +429,29 @@ export default function SettingsPage() {
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              Chained audit log
+              {t("Chained audit log", "Registro de auditoría encadenado")}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <Input
-                placeholder="Filter action..."
+                placeholder={t("Filter action...", "Filtrar acción...")}
                 value={auditFilter}
                 onChange={(e) => setAuditFilter(e.target.value)}
               />
               <Button variant="secondary" size="sm" onClick={loadAudit}>
-                Search
+                {t("Search", "Buscar")}
               </Button>
               <Button variant="primary" size="sm" onClick={verifyAudit}>
-                Verify SHA-256
+                {t("Verify SHA-256", "Verificar SHA-256")}
               </Button>
             </div>
           </div>
           {verifyRes ? (
             <div className="flex items-center gap-3 border border-ink-700 bg-ink-900/60 px-3 py-2 font-mono text-xs">
               <Badge tone={verifyRes.ok ? "signal" : "danger"}>
-                {verifyRes.ok ? "Chain intact" : "Chain broken"}
+                {verifyRes.ok ? t("Chain intact", "Cadena intacta") : t("Chain broken", "Cadena rota")}
               </Badge>
               <span>
-                {verifyRes.events} events (#{verifyRes.first_seq} – #{verifyRes.last_seq})
+                {verifyRes.events} {t("events", "eventos")} (#{verifyRes.first_seq} – #{verifyRes.last_seq})
               </span>
               {!verifyRes.ok && verifyRes.broken_reason ? (
                 <span className="text-danger">
@@ -460,11 +465,11 @@ export default function SettingsPage() {
               <thead className="border-b border-ink-700 text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">#</th>
-                  <th className="py-2 pr-3">Date</th>
-                  <th className="py-2 pr-3">Actor</th>
-                  <th className="py-2 pr-3">Action</th>
-                  <th className="py-2 pr-3">Target</th>
-                  <th className="py-2">Result</th>
+                  <th className="py-2 pr-3">{t("Date", "Fecha")}</th>
+                  <th className="py-2 pr-3">{t("Actor", "Actor")}</th>
+                  <th className="py-2 pr-3">{t("Action", "Acción")}</th>
+                  <th className="py-2 pr-3">{t("Target", "Destino")}</th>
+                  <th className="py-2">{t("Result", "Resultado")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-800">
@@ -492,18 +497,20 @@ export default function SettingsPage() {
         <div className="space-y-6">
           <Card className="space-y-4">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              Control plane backup and migration
+              {t("Control plane backup and migration", "Copia de seguridad y migración del plano de control")}
             </h2>
             <p className="text-sm text-slate-400">
-              Export the operational configuration (settings, agents, plans, groups, S3/SMB targets,
-              repo credentials and SQL plans) in portable JSON format to migrate or restore.
+              {t(
+                "Export the operational configuration (settings, agents, plans, groups, S3/SMB targets, repo credentials and SQL plans) in portable JSON format to migrate or restore.",
+                "Exporta la configuración operativa (ajustes, equipos, planes, grupos, destinos S3/SMB, credenciales de repositorio y planes SQL) en formato JSON portable para migrar o restaurar.",
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-4">
               <Button variant="primary" loading={backupBusy} onClick={downloadConfigBackup}>
-                Export configuration (JSON)
+                {t("Export configuration (JSON)", "Exportar configuración (JSON)")}
               </Button>
               <label className="cursor-pointer border border-ink-600 px-3 py-2 font-mono text-xs uppercase tracking-widest2 text-slate-300 hover:border-signal hover:text-signal">
-                Restore from JSON
+                {t("Restore from JSON", "Restaurar desde JSON")}
                 <input
                   type="file"
                   accept="application/json"
@@ -516,12 +523,15 @@ export default function SettingsPage() {
 
           <Card className="space-y-4">
             <h2 className="font-mono text-xs uppercase tracking-widest2 text-slate-300">
-              Bare-metal boot media (rescue ISO)
+              {t("Bare-metal boot media (rescue ISO)", "Medio de arranque nativo (ISO de rescate)")}
             </h2>
             <p className="text-sm text-slate-400">
-              Download the official <code className="text-signal">bdr-rescue-amd64.iso</code>{" "}
-              image to have a contingency USB drive ready before any hardware
-              incident.
+              {t("Download the official", "Descarga la imagen oficial")}{" "}
+              <code className="text-signal">bdr-rescue-amd64.iso</code>{" "}
+              {t(
+                "image to have a contingency USB drive ready before any hardware incident.",
+                "para tener un USB de contingencia listo ante cualquier incidente de hardware.",
+              )}
             </p>
             <RescueMediaPanel token={token} />
           </Card>

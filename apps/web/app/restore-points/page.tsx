@@ -33,13 +33,19 @@ import {
   type RestoreResponse,
 } from "@/lib/api";
 import { formatBytes, formatDateTime, shortId, timeAgo } from "@/lib/format";
+import { useT } from "@/lib/language-context";
 
 const PAGE_SIZE = 25;
-const BROWSE_NOTICE =
-  "Browsing unavailable: the control plane has no direct access to the repository";
+
+const browseNotice = (t: (en: string, es: string) => string) =>
+  t(
+    "Browsing unavailable: the control plane has no direct access to the repository",
+    "Exploración no disponible: el plano de control no tiene acceso directo al repositorio",
+  );
 
 export default function RestorePointsPage() {
   const { token } = useAuth();
+  const t = useT();
   const [points, setPoints] = useState<RestorePoint[]>([]);
   const [agents, setAgents] = useState<AgentList["items"]>([]);
   const [plans, setPlans] = useState<PlanList["items"]>([]);
@@ -338,7 +344,7 @@ export default function RestorePointsPage() {
 
       {anyNotBrowsable ? (
         <p className="border-t border-ink-800 pt-4 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-          {BROWSE_NOTICE}
+          {browseNotice(t)}
         </p>
       ) : null}
 

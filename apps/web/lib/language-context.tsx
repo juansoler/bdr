@@ -43,3 +43,13 @@ export function useLanguage(): LanguageCtx {
   if (!ctx) throw new Error("useLanguage must be used within LanguageProvider");
   return ctx;
 }
+
+/**
+ * Devuelve una función `t(en, es)` ligada al idioma activo. Al consumir el
+ * contexto, el componente se vuelve a pintar cuando el usuario cambia de
+ * idioma, así que todo el texto pasa a español al instante.
+ */
+export function useT(): (en: string, es: string) => string {
+  const { lang } = useLanguage();
+  return useCallback((en: string, es: string) => (lang === "es" ? es : en), [lang]);
+}
