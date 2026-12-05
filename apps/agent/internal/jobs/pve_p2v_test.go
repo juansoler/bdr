@@ -1,8 +1,10 @@
 package jobs
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/juansoler/bdr/packages/contracts"
@@ -128,5 +130,102 @@ func TestEnsureESPFallbackLoader(t *testing.T) {
 	}
 	if string(got) != string(want) {
 		t.Fatalf("contenido bootx64.efi = %q, esperaba %q", got, want)
+	}
+}
+
+// Regresión P2V: synthesizeP2VConfig genera specs "storage:<GiB>" sin parámetro
+// "size=..."; buildNewVMCreatePlan debe preservar los GiB reales (51G, 100G) en
+// qm set en lugar de degradarlos a 1 GiB.
+func TestBuildNewVMCreatePlanPreservesP2VDiskSizes(t *testing.T) {
+	manifest := pkgimg.Manifest{
+		SchemaVersion: 1,
+		Kind:          "image",
+		Host:          pkgimg.Host{Hostname: "win-srv", OSFamily: "windows"},
+		Security:      pkgimg.Security{BootMode: "uefi"},
+		Disks: []pkgimg.Disk{
+			{
+				Index: 0, Table: "gpt", TotalBytes: 60 << 30,
+				Partitions: []pkgimg.Partition{{Index: 1, Offset: 1 << 20, Size: 100 << 20, Role: pkgimg.RoleESP}},
+			},
+			{Index: 1, Table: "gpt", TotalBytes: 200 << 30},
+		},
+	}
+	vm, _, err := synthesizeP2VConfig(manifest, contracts.RestoreVMJobPayload{Mode: "new"}, "local-lvm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, diskArgs := buildNewVMCreatePlan(120, vm.Name, vm.Config, "local-lvm")
+	joined := strings.Join(diskArgs, " ")
+	for _, want := range []string{
+		"--efidisk0=local-lvm:1,efitype=4m,pre-enrolled-keys=0",
+		"--sata0=local-lvm:60",
+		"--sata1=local-lvm:200",
+		"--tpmstate0=local-lvm:1,version=v2.0",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("diskArgs = %v; falta %q", diskArgs, want)
+		}
+	}
+}
+
+func TestSynthesizeP2VConfigMBRWithoutESPForcesBIOS(t *testing.T) {
+	manifest := pkgimg.Manifest{
+		SchemaVersion: 1,
+		Kind:          "image",
+		Host:          pkgimg.Host{Hostname: "legacy-win", OSFamily: "windows"},
+		Security:      pkgimg.Security{BootMode: "uefi"},
+		Disks: []pkgimg.Disk{
+			{
+				Index: 0, Table: "mbr", TotalBytes: 80 << 30,
+				Partitions: []pkgimg.Partition{{Index: 1, Offset: 1 << 20, Size: 79 << 30, Role: pkgimg.RoleData}},
+			},
+		},
+	}
+	vm, _, err := synthesizeP2VConfig(manifest, contracts.RestoreVMJobPayload{
+		Mode: "new", Firmware: "uefi",
+	}, "local-lvm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm.Config["bios"] != "seabios" {
+		t.Fatalf("bios = %q; esperaba seabios para imagen MBR sin ESP", vm.Config["bios"])
+	}
+	if _, hasEFI := vm.Config["efidisk0"]; hasEFI {
+		t.Fatal("imagen MBR forzada a BIOS no debe adjuntar efidisk0")
+	}
+}
+
+func TestFinalizeESPForVMRefreshesStaleBootX64AndCopiesGrubCfg(t *testing.T) {
+	esp := t.TempDir()
+	// EFI/BOOT ya existe con un binario viejo y sin grubx64.efi ni grub.cfg.
+	if err := os.MkdirAll(filepath.Join(esp, "EFI", "BOOT"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(esp, "EFI", "BOOT", "BOOTX64.EFI"), []byte("STALE"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ubuntuDir := filepath.Join(esp, "EFI", "ubuntu")
+	if err := os.MkdirAll(ubuntuDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(ubuntuDir, "shimx64.efi"), []byte("REAL-SHIM"), 0o644)
+	_ = os.WriteFile(filepath.Join(ubuntuDir, "grubx64.efi"), []byte("REAL-GRUB"), 0o644)
+	_ = os.WriteFile(filepath.Join(ubuntuDir, "grub.cfg"), []byte("search.fs_uuid 1234 root"), 0o644)
+
+	prevMnt := mountESPFunc
+	mountESPFunc = func(context.Context, string, pkgimg.Partition, bool) (string, func(), error) {
+		return esp, func() {}, nil
+	}
+	t.Cleanup(func() { mountESPFunc = prevMnt })
+
+	finalizeESPForVM(context.Background(), "/dev/nbd0", espDiskFixture(), uefiManifest(), nil)
+
+	gotBoot, err := os.ReadFile(filepath.Join(esp, "EFI", "BOOT", "BOOTX64.EFI"))
+	if err != nil || string(gotBoot) != "REAL-SHIM" {
+		t.Fatalf("BOOTX64.EFI = %q (err=%v); esperaba REAL-SHIM", gotBoot, err)
+	}
+	gotCfg, err := os.ReadFile(filepath.Join(esp, "EFI", "BOOT", "grub.cfg"))
+	if err != nil || !strings.Contains(string(gotCfg), "search.fs_uuid") {
+		t.Fatalf("grub.cfg no copiado a EFI/BOOT: %q (err=%v)", gotCfg, err)
 	}
 }

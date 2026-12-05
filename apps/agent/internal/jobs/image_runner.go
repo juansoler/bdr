@@ -94,21 +94,22 @@ func (r *ImageRunner) Capture(ctx context.Context, creds *contracts.RepositoryCr
 		return nil, err
 	}
 
+	hostMeta, secMeta := hostIdentityAndSecurity(ctx, disks)
 	manifest := &pkgimg.Manifest{
 		SchemaVersion:            1,
 		ManifestID:               fmt.Sprintf("img-%s-%d", payload.PlanID, start.UnixMilli()),
 		RunID:                    payload.PlanID,
 		AgentID:                  r.AgentID,
-		Host:                     hostIdentity(ctx),
+		Host:                     hostMeta,
 		Kind:                     "image",
 		ImageMode:                pkgimg.ModeRawDisk,
 		Consistency:              "crash_consistent",
 		CapturedAt:               start.UTC().Format(time.RFC3339),
-		Security:                 pkgimg.Security{BootMode: "uefi"},
+		Security:                 secMeta,
 		Excludes:                 append([]string(nil), payload.Excludes...),
 		UnallocatedBytesCaptured: true,
 		Tooling:                  pkgimg.Tooling{AgentVersion: version.Version},
-		RestoreHints:             pkgimg.RestoreHints{ExpectedFirmware: "uefi", SystemDisk: disks[0].Index},
+		RestoreHints:             pkgimg.RestoreHints{ExpectedFirmware: secMeta.BootMode, SystemDisk: disks[0].Index},
 	}
 
 	result := contracts.ImageJobResult{Disks: []contracts.ImageDiskResult{}}
@@ -418,13 +419,28 @@ type captureResult struct {
 	result      []byte
 }
 
-// hostIdentity describe el equipo físico que se está capturando (hostname,
-// familia y versión de SO, arquitectura) a partir del inventario del agente.
-func hostIdentity(ctx context.Context) pkgimg.Host {
+// hostIdentityAndSecurity describe el equipo físico que se está capturando
+// (hostname, SO, arquitectura y modo de firmware UEFI/BIOS + Secure Boot + TPM)
+// combinando el inventario del agente con la tabla de particiones detectada.
+func hostIdentityAndSecurity(ctx context.Context, disks []pkgimg.Disk) (pkgimg.Host, pkgimg.Security) {
 	host := pkgimg.Host{OSFamily: runtime.GOOS, Arch: runtime.GOARCH}
+	sec := pkgimg.Security{BootMode: "uefi"}
+	hasESP := false
+	for _, d := range disks {
+		for _, p := range d.Partitions {
+			if p.Role == pkgimg.RoleESP && p.Size > 0 {
+				hasESP = true
+				break
+			}
+		}
+	}
+	if !hasESP && len(disks) > 0 && strings.EqualFold(disks[0].Table, "mbr") {
+		sec.BootMode = "bios"
+	}
+
 	inv, err := inventory.Collect(ctx)
 	if err != nil {
-		return host
+		return host, sec
 	}
 	if inv.Hostname != "" {
 		host.Hostname = inv.Hostname
@@ -438,7 +454,19 @@ func hostIdentity(ctx context.Context) pkgimg.Host {
 	if inv.Arch != "" {
 		host.Arch = inv.Arch
 	}
-	return host
+	if inv.Firmware != nil {
+		mode := strings.ToLower(strings.TrimSpace(inv.Firmware.Mode))
+		if mode == "bios" || mode == "uefi" {
+			sec.BootMode = mode
+		}
+		if inv.Firmware.SecureBoot != nil {
+			sec.SecureBoot = *inv.Firmware.SecureBoot
+		}
+		if inv.Firmware.TPM != nil {
+			sec.TPM = *inv.Firmware.TPM
+		}
+	}
+	return host, sec
 }
 
 // guestOSFamily clasifica el ostype de qm config (win11, l26, other…) en la

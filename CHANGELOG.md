@@ -2,6 +2,31 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.4] — 2026-12-05
+
+### Corregido
+
+- **Las VMs creadas desde imagen/VSS en Proxmox (P2V) ahora arrancan correctamente**:
+  - **Tamaño real de los discos P2V (`pve.go`)**: `synthesizeP2VConfig` definía
+    los volúmenes como `<storage>:<GiB>` (sin atributo `size=`), por lo que el
+    constructor de `qm set` caía en el fallback de **`1 GiB`**, escribiendo solo
+    el primer GiB (ESP + cabecera NTFS `$MFT`) y omitiendo en silencio el resto
+    del sistema operativo. Ahora se extrae el tamaño real en GiB, se reaplica
+    `--boot` tras adjuntar los discos y se aborta con error explícito si un
+    volumen de datos es menor que el disco origen.
+  - **Sincronización del cargador OVMF en `EFI/Boot` (`esp.go`, `pve_p2v.go`)**:
+    como una VM nueva en Proxmox arranca con `efidisk0` vacío (sin entradas
+    NVRAM previas), `finalizeESPForVM` ahora actualiza siempre
+    `EFI/Boot/bootx64.efi` con el cargador principal real (`bootmgfw.efi` en
+    Windows o `shimx64.efi` + `grubx64.efi` + `grub.cfg` en Linux) aunque ya
+    existiera un fallback previo incompleto o desfasado, relee particiones y
+    vuelca buffers NBD antes de `qm start`.
+  - **Autodetección `UEFI` / `BIOS` y Secure Boot desactivado por defecto en P2V (`image_runner.go`, `pve_p2v.go`, `proxmox/page.tsx`)**:
+    las imágenes MBR sin partición ESP fuerzan `seabios` automáticamente, la
+    captura sella en el manifiesto el modo real de firmware/Secure Boot/TPM del
+    equipo y el asistente P2V deja `Secure Boot` desmarcado por defecto
+    (`pre-enrolled-keys=0`) para no bloquear cargadores sin firma Microsoft.
+
 ## [0.20.3] — 2026-12-04
 
 ### Corregido

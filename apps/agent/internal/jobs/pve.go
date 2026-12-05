@@ -487,71 +487,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		if name == "" {
 			name = manifest.VM.Name
 		}
-		// Separar specs de disco de la configuración general: los discos se
-		// adjuntan uno a uno con qm set después de crear la VM, de modo que
-		// un fallo identifique el disco exacto (y el job registre el
-		// comando completo).
-		var diskArgs []string
-		args := []string{"create", strconv.Itoa(targetVMID), "--name=" + name}
-		for k, v := range targetCfg {
-			switch {
-			case k == "name":
-				// ya está en create
-			case k == "vmid" || k == "digest":
-				// ignorar
-			case isDiskKey(k):
-				if strings.Contains(v, "media=cdrom") || strings.HasPrefix(v, "none") {
-					continue // CD-ROM: se adjunta después si hace falta
-				}
-				storage := payload.TargetStorage
-				if storage == "" {
-					storage = strings.Split(v, ":")[0]
-				}
-				params := diskParams(v)
-				var spec string
-				switch {
-				case strings.HasPrefix(k, "efidisk"):
-					spec = storage + ":1"
-					if et, ok := params["efitype"]; ok {
-						spec += ",efitype=" + et
-					}
-					if pk, ok := params["pre-enrolled-keys"]; ok {
-						spec += ",pre-enrolled-keys=" + pk
-					}
-				case strings.HasPrefix(k, "tpmstate"):
-					spec = storage + ":1"
-					if ver, ok := params["version"]; ok {
-						spec += ",version=" + ver
-					}
-				default:
-					sizeG := sizeToG(params["size"])
-					if sizeG == "" {
-						sizeG = "1"
-					}
-					spec = storage + ":" + sizeG
-					// Conserva los parámetros del disco original (ssd,
-					// discard, iothread, cache…) excepto el tamaño.
-					var extra []string
-					for pk, pv := range params {
-						if pk == "size" {
-							continue
-						}
-						extra = append(extra, pk+"="+pv)
-					}
-					sortStrings(extra)
-					if len(extra) > 0 {
-						spec += "," + strings.Join(extra, ",")
-					}
-				}
-				diskArgs = append(diskArgs, "--"+k+"="+spec)
-			case strings.HasPrefix(k, "net") || k == "scsihw" || k == "bios" ||
-				k == "machine" || k == "ostype" || k == "cores" || k == "memory" ||
-				k == "sockets" || k == "cpu" || k == "cpuunits" || k == "vga" ||
-				k == "serial" || k == "serial0" || k == "onboot" || k == "agent" || k == "boot":
-				args = append(args, "--"+k+"="+v)
-			}
-		}
-		sortStrings(diskArgs)
+		args, diskArgs := buildNewVMCreatePlan(targetVMID, name, targetCfg, payload.TargetStorage)
 		r.Log.Info("qm create", "args", strings.Join(args, " "))
 		progress(1, "qm create "+strings.Join(args, " "), 0)
 		if _, err := runProbe(120, "qm", args...); err != nil {
@@ -568,6 +504,11 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 				return nil, &CodeError{Code: "E_VM_CREATE",
 					Message: fmt.Sprintf("%s: %v", da, err)}
 			}
+		}
+		// Reaplicar el orden de arranque una vez que todos los discos existen
+		// para que Proxmox asigne bootindex al volumen recién creado.
+		if bootCfg := strings.TrimSpace(targetCfg["boot"]); bootCfg != "" {
+			_, _ = runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--boot="+bootCfg)
 		}
 		// La config de la VM nueva (pvesm genera volids distintos).
 		cfgOut, cerr := runProbe(60, "qm", "config", strconv.Itoa(targetVMID))
@@ -646,6 +587,19 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			if devSize <= 0 {
 				devSize = expected
 			}
+			isAuxDisk := strings.HasPrefix(origKey, "efidisk") || strings.HasPrefix(origKey, "tpmstate")
+			minRequired := expected
+			if d.TotalBytes > minRequired {
+				minRequired = d.TotalBytes
+			}
+			if !isAuxDisk && minRequired > 0 && devSize > 0 && devSize < minRequired {
+				cleanup()
+				return nil, &CodeError{
+					Code: "E_VM_DISKS",
+					Message: fmt.Sprintf("target volume %s (%s) is smaller (%s) than source disk %d (%s)",
+						volid, origKey, humanBytes(devSize), d.Index, humanBytes(minRequired)),
+				}
+			}
 			dst, oerr := os.OpenFile(dev, os.O_WRONLY, 0)
 			if oerr != nil {
 				cleanup()
@@ -683,6 +637,8 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			if isP2V {
 				finalizeP2VDiskBoot(ctx, dev, devSize, d, manifest, r.Log)
 			}
+			_, _ = runProbe(30, "sync")
+			_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
 			bytesWritten += d.TotalBytes
 			cleanup()
 		}
@@ -802,6 +758,95 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// buildNewVMCreatePlan separa los argumentos de `qm create` y los `--<disk>=...`
+// de `qm set` para crear una VM nueva (tanto desde una VM de Proxmox como desde
+// una configuración sintetizada P2V).
+func buildNewVMCreatePlan(targetVMID int, name string, targetCfg map[string]string, targetStorage string) ([]string, []string) {
+	var diskArgs []string
+	var optArgs []string
+	for k, v := range targetCfg {
+		switch {
+		case k == "name" || k == "vmid" || k == "digest":
+			// ignorar (name ya va en create)
+		case isDiskKey(k):
+			if strings.Contains(v, "media=cdrom") || strings.HasPrefix(v, "none") {
+				continue // CD-ROM: se adjunta después si hace falta
+			}
+			storage := targetStorage
+			if storage == "" {
+				storage = strings.Split(v, ":")[0]
+			}
+			params := diskParams(v)
+			var spec string
+			switch {
+			case strings.HasPrefix(k, "efidisk"):
+				spec = storage + ":1"
+				if et, ok := params["efitype"]; ok {
+					spec += ",efitype=" + et
+				}
+				if pk, ok := params["pre-enrolled-keys"]; ok {
+					spec += ",pre-enrolled-keys=" + pk
+				}
+			case strings.HasPrefix(k, "tpmstate"):
+				spec = storage + ":1"
+				if ver, ok := params["version"]; ok {
+					spec += ",version=" + ver
+				}
+			default:
+				sizeG := extractDiskSizeG(v, params)
+				if sizeG == "" {
+					sizeG = "1"
+				}
+				spec = storage + ":" + sizeG
+				// Conserva los parámetros del disco original (ssd,
+				// discard, iothread, cache…) excepto el tamaño.
+				var extra []string
+				for pk, pv := range params {
+					if pk == "size" {
+						continue
+					}
+					extra = append(extra, pk+"="+pv)
+				}
+				sortStrings(extra)
+				if len(extra) > 0 {
+					spec += "," + strings.Join(extra, ",")
+				}
+			}
+			diskArgs = append(diskArgs, "--"+k+"="+spec)
+		case strings.HasPrefix(k, "net") || k == "scsihw" || k == "bios" ||
+			k == "machine" || k == "ostype" || k == "cores" || k == "memory" ||
+			k == "sockets" || k == "cpu" || k == "cpuunits" || k == "vga" ||
+			k == "serial" || k == "serial0" || k == "onboot" || k == "agent" || k == "boot":
+			optArgs = append(optArgs, "--"+k+"="+v)
+		}
+	}
+	sortStrings(optArgs)
+	sortStrings(diskArgs)
+	args := append([]string{"create", strconv.Itoa(targetVMID), "--name=" + name}, optArgs...)
+	return args, diskArgs
+}
+
+// extractDiskSizeG obtiene los GiB de un descriptor de disco qm tanto en
+// formato de volumen existente ("local-lvm:vm-105-disk-0,size=64G") como en
+// formato de reserva P2V ("local-zfs:51" o "local-lvm:60,discard=on").
+func extractDiskSizeG(v string, params map[string]string) string {
+	if s := sizeToG(params["size"]); s != "" {
+		return s
+	}
+	first := strings.TrimSpace(strings.Split(v, ",")[0])
+	if _, after, ok := strings.Cut(first, ":"); ok {
+		after = strings.TrimSpace(after)
+		// En "storage:51" el sufijo tras ":" es el tamaño en GiB; en
+		// "storage:vm-105-disk-0" empieza por "vm-"/"base-" y no es numérico.
+		if _, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSuffix(after, "B"), "G"), 64); err == nil {
+			if s := sizeToG(after); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // diskParams separa el volid y los parámetros de un valor de disco qm

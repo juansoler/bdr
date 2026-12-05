@@ -560,10 +560,16 @@ func copyFile(dst, src string) error {
 
 // writeESPFallbackLoader deja un cargador en la ruta removible EFI/Boot para
 // que firmware sin NVRAM (OVMF de una VM nueva, placas tras resetear CMOS)
-// arranque. Para un shim hay que copiar también su grubx64.efi hermano, porque
-// shim carga el segundo nivel desde su propio directorio.
+// arranque. Para shim o grub copia también los ficheros hermanos que esperan
+// en su propio directorio (grubx64.efi y el stub grub.cfg de Ubuntu/Debian).
 func writeESPFallbackLoader(mnt string, loader espLoader) error {
+	if loader.Kind == "fallback" {
+		return nil
+	}
 	src := filepath.Join(mnt, filepath.FromSlash(strings.ReplaceAll(loader.Path, "\\", "/")))
+	if resolved, ok := resolveCasePath(mnt, splitESPPath(loader.Path)); ok {
+		src = resolved
+	}
 	if _, err := os.Stat(src); err != nil {
 		return err
 	}
@@ -571,26 +577,48 @@ func writeESPFallbackLoader(mnt string, loader espLoader) error {
 	if err != nil {
 		return err
 	}
-	if err := copyFile(filepath.Join(bootDir, "bootx64.efi"), src); err != nil {
-		return err
+	dstBoot := filepath.Join(bootDir, "bootx64.efi")
+	if existing, ok := resolveCasePath(bootDir, []string{"bootx64.efi"}); ok {
+		dstBoot = existing
+	}
+	if filepath.Clean(src) != filepath.Clean(dstBoot) {
+		if err := copyFile(dstBoot, src); err != nil {
+			return err
+		}
+	}
+	srcDir := filepath.Dir(src)
+	copyCompanion := func(fileName string) error {
+		companionSrc, ok := resolveCasePath(srcDir, []string{fileName})
+		if !ok {
+			return nil
+		}
+		companionDst := filepath.Join(bootDir, fileName)
+		if existing, ok := resolveCasePath(bootDir, []string{fileName}); ok {
+			companionDst = existing
+		}
+		if filepath.Clean(companionSrc) == filepath.Clean(companionDst) {
+			return nil
+		}
+		return copyFile(companionDst, companionSrc)
 	}
 	if loader.Kind == "shim" {
-		sibling := filepath.Join(filepath.Dir(src), "grubx64.efi")
-		if _, err := os.Stat(sibling); err == nil {
-			if err := copyFile(filepath.Join(bootDir, "grubx64.efi"), sibling); err != nil {
-				return err
-			}
+		if err := copyCompanion("grubx64.efi"); err != nil {
+			return err
+		}
+		if err := copyCompanion("grub.cfg"); err != nil {
+			return err
+		}
+	} else if loader.Kind == "grub" {
+		if err := copyCompanion("grub.cfg"); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // ensureESPFallbackLoader garantiza EFI/Boot/bootx64.efi en una ESP montada,
-// copiando EFI/Microsoft/Boot/bootmgfw.efi si falta (imágenes Windows).
+// copiando EFI/Microsoft/Boot/bootmgfw.efi si existe (imágenes Windows).
 func ensureESPFallbackLoader(espMount string) error {
-	if _, found := resolveCasePath(espMount, []string{"EFI", "Boot", "bootx64.efi"}); found {
-		return nil
-	}
 	msBoot, ok := resolveCasePath(espMount, []string{"EFI", "Microsoft", "Boot", "bootmgfw.efi"})
 	if !ok {
 		return nil
@@ -599,11 +627,21 @@ func ensureESPFallbackLoader(espMount string) error {
 	if err != nil {
 		return err
 	}
-	return copyFile(filepath.Join(bootDir, "bootx64.efi"), msBoot)
+	dstBoot := filepath.Join(bootDir, "bootx64.efi")
+	if existing, ok := resolveCasePath(bootDir, []string{"bootx64.efi"}); ok {
+		dstBoot = existing
+	}
+	if filepath.Clean(msBoot) == filepath.Clean(dstBoot) {
+		return nil
+	}
+	return copyFile(dstBoot, msBoot)
 }
 
 // finalizeESPForVM prepara la ESP de un disco virtual de Proxmox: OVMF arranca
-// sin NVRAM desde EFI/Boot/bootx64.efi, así que se copia ahí el cargador real.
+// sin entradas NVRAM previas desde EFI/Boot/bootx64.efi, así que se sincroniza
+// siempre allí el cargador principal detectado (p. ej. bootmgfw.efi actualizado
+// en Windows o shimx64.efi + grubx64.efi + grub.cfg en Ubuntu/Debian/RHEL,
+// incluso cuando ya existía un EFI/Boot/bootx64.efi incompleto o desfasado).
 func finalizeESPForVM(ctx context.Context, dev string, disk pkgimg.Disk, manifest pkgimg.Manifest, warn func(string)) {
 	if warn == nil {
 		warn = func(string) {}
@@ -633,7 +671,7 @@ func finalizeESPForVM(ctx context.Context, dev string, disk pkgimg.Disk, manifes
 		warn("warning: the restored ESP contains no EFI loader; the VM will not boot until one is installed")
 		return
 	}
-	if _, ok := resolveCasePath(mnt, []string{"EFI", "Boot", "bootx64.efi"}); ok {
+	if loader.Kind == "fallback" {
 		return
 	}
 	if err := writeESPFallbackLoader(mnt, loader); err != nil {

@@ -70,9 +70,9 @@ export default function ProxmoxPage() {
   const [p2vDiskBus, setP2vDiskBus] = useState<"sata" | "scsi">("sata");
   const [p2vNetBridge, setP2vNetBridge] = useState("vmbr0");
   const [p2vNetLinkDown, setP2vNetLinkDown] = useState(true);
-  const [p2vFirmware, setP2vFirmware] = useState<"uefi" | "bios">("uefi");
+  const [p2vFirmware, setP2vFirmware] = useState<"auto" | "uefi" | "bios">("auto");
   const [p2vTPM, setP2vTPM] = useState(true);
-  const [p2vSecureBoot, setP2vSecureBoot] = useState(true);
+  const [p2vSecureBoot, setP2vSecureBoot] = useState(false);
   const [p2vVerify, setP2vVerify] = useState(true);
   const [p2vStart, setP2vStart] = useState(true);
   const [pendingQueryRP, setPendingQueryRP] = useState<string | null>(null);
@@ -132,22 +132,41 @@ export default function ProxmoxPage() {
     const isWin = !srcAgent || srcAgent.os_family === "windows" || !srcAgent.os_family;
     setP2vDiskBus(isWin ? "sata" : "scsi");
 
-    const inv = srcAgent?.inventory;
-    if (inv?.cpu_cores && inv.cpu_cores > 0) {
-      setP2vCores(String(Math.min(8, Math.max(2, inv.cpu_cores))));
-    } else {
-      setP2vCores("4");
+    const applyInv = (inv?: AgentSummary["inventory"]) => {
+      if (inv?.cpu_cores && inv.cpu_cores > 0) {
+        setP2vCores(String(Math.min(8, Math.max(2, inv.cpu_cores))));
+      } else {
+        setP2vCores("4");
+      }
+      if (inv?.ram_mb && inv.ram_mb > 0) {
+        setP2vMemoryMiB(String(Math.min(16384, Math.max(4096, inv.ram_mb))));
+      } else {
+        setP2vMemoryMiB("4096");
+      }
+      if (inv?.firmware?.mode === "bios") {
+        setP2vFirmware("bios");
+        setP2vTPM(false);
+      } else if (inv?.firmware?.mode === "uefi") {
+        setP2vFirmware("uefi");
+        setP2vTPM(isWin);
+      } else {
+        setP2vFirmware("auto");
+        setP2vTPM(isWin);
+      }
+      // Secure Boot desactivado por defecto en P2V (pre-enrolled-keys=0) para no
+      // bloquear cargadores sin firma Microsoft; el operador puede activarlo.
+      setP2vSecureBoot(false);
+    };
+
+    applyInv(srcAgent?.inventory);
+    if (token && rp.agent_id && !srcAgent?.inventory) {
+      void api<{ inventory?: AgentSummary["inventory"] }>(`/api/v1/admin/agents/${rp.agent_id}`, token)
+        .then((detail) => {
+          if (detail?.inventory) applyInv(detail.inventory);
+        })
+        .catch(() => {});
     }
-    if (inv?.ram_mb && inv.ram_mb > 0) {
-      setP2vMemoryMiB(String(Math.min(16384, Math.max(4096, inv.ram_mb))));
-    } else {
-      setP2vMemoryMiB("4096");
-    }
-    const fw = inv?.firmware?.mode === "bios" ? "bios" : "uefi";
-    setP2vFirmware(fw);
-    setP2vTPM(isWin && fw === "uefi");
-    setP2vSecureBoot(inv?.firmware?.secure_boot ?? isWin);
-  }, [agents]);
+  }, [agents, token]);
 
   const openP2VWizard = useCallback(async (instanceId: string, preferredRpId?: string) => {
     setBusy(`p2v-load-${instanceId}`);
@@ -223,7 +242,7 @@ export default function ProxmoxPage() {
           net_bridge: p2vNetBridge.trim() || "vmbr0",
           net_model: isWin ? "e1000" : "virtio",
           net_link_down: p2vNetLinkDown,
-          firmware: p2vFirmware,
+          firmware: p2vFirmware === "auto" ? "" : p2vFirmware,
           tpm: p2vTPM,
           secure_boot: p2vSecureBoot,
           verify: p2vVerify,
@@ -692,9 +711,10 @@ export default function ProxmoxPage() {
                         <Field label="Firmware">
                           <select
                             value={p2vFirmware}
-                            onChange={(e) => setP2vFirmware(e.target.value as "uefi" | "bios")}
+                            onChange={(e) => setP2vFirmware(e.target.value as "auto" | "uefi" | "bios")}
                             className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                           >
+                            <option value="auto">{tr("Automatic (detect from image)", "Automático (detectar desde la imagen)")}</option>
                             <option value="uefi">UEFI (OVMF + ESP)</option>
                             <option value="bios">Legacy BIOS (SeaBIOS)</option>
                           </select>
@@ -711,7 +731,7 @@ export default function ProxmoxPage() {
                           Add vTPM 2.0 (recommended on Windows 11/Server)
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">
-                          <input type="checkbox" checked={p2vSecureBoot} onChange={(e) => setP2vSecureBoot(e.target.checked)} disabled={p2vFirmware !== "uefi"} className="accent-signal" />
+                          <input type="checkbox" checked={p2vSecureBoot} onChange={(e) => setP2vSecureBoot(e.target.checked)} disabled={p2vFirmware === "bios"} className="accent-signal" />
                           Secure Boot (preinstalled Microsoft keys)
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">

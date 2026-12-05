@@ -36,6 +36,12 @@ func synthesizeP2VConfig(manifest pkgimg.Manifest, payload contracts.RestoreVMJo
 	if firmware != "bios" {
 		firmware = "uefi"
 	}
+	// Salvaguarda física: si los discos del manifiesto llevan tabla MBR y no
+	// tienen ninguna partición ESP, OVMF nunca podrá arrancarlos (aunque la UI
+	// o un manifiesto antiguo pidiesen "uefi" por defecto).
+	if firmware == "uefi" && !manifestHasESP(manifest) && strings.EqualFold(manifest.Disks[0].Table, "mbr") {
+		firmware = "bios"
+	}
 
 	bus := strings.TrimSpace(strings.ToLower(payload.DiskBus))
 	if bus == "" {
@@ -163,6 +169,18 @@ func bytesToCeilGiB(b int64) int64 {
 	return (b + gib - 1) / gib
 }
 
+// manifestHasESP indica si algún disco del manifiesto declara una partición ESP.
+func manifestHasESP(manifest pkgimg.Manifest) bool {
+	for _, d := range manifest.Disks {
+		for _, p := range d.Partitions {
+			if p.Role == pkgimg.RoleESP && p.Size > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // sanitizePVEName adapta un hostname a las restricciones DNS/VM name de Proxmox.
 func sanitizePVEName(raw string) string {
 	var b strings.Builder
@@ -233,6 +251,11 @@ func finalizeP2VDiskBoot(
 				log.Warn("warning sgdisk -e in P2V", "dev", dev, "error", err.Error(), "out", out)
 			}
 		}
+	}
+	if _, err := exec.LookPath("partprobe"); err == nil {
+		_, _ = runProbe(15, "partprobe", dev)
+	} else if _, err := exec.LookPath("blockdev"); err == nil {
+		_, _ = runProbe(15, "blockdev", "--rereadpt", dev)
 	}
 
 	// La ESP de la VM no tiene NVRAM propia: OVMF arranca desde EFI/Boot, así
