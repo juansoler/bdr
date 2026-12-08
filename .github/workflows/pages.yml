@@ -20,6 +20,7 @@ on:
       - "site/**"
       - "scripts/build-site.sh"
       - ".github/workflows/pages.yml"
+      - "packages/version/version.go"
   workflow_dispatch:
 
 permissions:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BDR Self-Hosted — Copias de seguridad y recuperación ante desastres</title>
-  <meta name="description" content="Plataforma self-hosted de backup y recuperación ante desastres: archivos, VMs de Proxmox, SQL Server y PostgreSQL. Cifrado en cliente, verificación de recuperabilidad y cero coste por carga de trabajo.">
+  <meta name="description" content="Plataforma self-hosted de backup y recuperación ante desastres: imágenes completas con VSS, ISO de rescate, VMs/LXC de Proxmox y P2V, archivos, SQL Server y PostgreSQL. Cifrado en cliente, S3 Object Lock y cero coste por carga de trabajo.">
   <meta name="theme-color" content="#06090c">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://juansoler.github.io/bdr/">
@@ -14,7 +14,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BDR Self-Hosted">
   <meta property="og:title" content="BDR Self-Hosted — Copias de seguridad que se pueden restaurar">
-  <meta property="og:description" content="Backup self-hosted de archivos, VMs y bases de datos. Cifrado en cliente, verificación de recuperabilidad, sin coste por carga de trabajo.">
+  <meta property="og:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
   <meta property="og:url" content="https://juansoler.github.io/bdr/">
   <meta property="og:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:locale" content="es_ES">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="BDR Self-Hosted — Copias de seguridad que se pueden restaurar">
-  <meta name="twitter:description" content="Backup self-hosted de archivos, VMs y bases de datos. Cifrado en cliente, verificación de recuperabilidad, sin coste por carga de trabajo.">
+  <meta name="twitter:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
   <meta name="twitter:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
 
   <link rel="preload" href="fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -89,19 +89,19 @@
           <p class="eyebrow"><span class="pulse"></span>Apache-2.0 · self-hosted · sin coste por carga de trabajo</p>
           <h1>Copias de seguridad<br><em>que se restauran</em>.</h1>
           <p class="lead">
-            Plataforma de backup y recuperación ante desastres para archivos, VMs de Proxmox,
-            SQL Server y PostgreSQL. Un binario en tu servidor, agentes en cada equipo y
-            verificación de recuperabilidad en cada restore point.
+            Plataforma de backup y recuperación ante desastres para imágenes completas con VSS,
+            VMs/LXC de Proxmox, migración P2V, archivos, SQL Server y PostgreSQL. Un binario en tu
+            servidor, ISO oficial de rescate y verificación bit a bit en cada restore point.
           </p>
           <div class="hero-cta">
             <a class="btn btn-signal" href="#instalacion">Instalar el servidor</a>
             <a class="btn btn-outline" href="https://github.com/juansoler/bdr">Ver el código</a>
           </div>
           <ul class="hero-meta">
-            <li>Binario único</li>
-            <li>mTLS obligatorio</li>
-            <li>Kopia + Proxmox Backup</li>
-            <li>Linux · Windows · macOS</li>
+            <li>Binario único · EN / ES</li>
+            <li>Imagen VSS + ISO rescate</li>
+            <li>Proxmox VMs · LXC · P2V</li>
+            <li>S3 Object Lock + reanudación</li>
           </ul>
         </div>
 
@@ -145,19 +145,19 @@
                 <ul class="console-rows">
                   <li>
                     <span class="dot-ok"></span>
-                    <div><strong>srv-sql-01</strong><em>SQL Server · FULL</em></div>
+                    <div><strong>srv-win-2025</strong><em>Imagen VSS · exclusión NTFS</em></div>
                     <span class="chip">Verificado</span>
                     <time>hace 4 min</time>
                   </li>
                   <li>
                     <span class="dot-ok"></span>
-                    <div><strong>proxmox-ve-02</strong><em>PBS · VM 112</em></div>
+                    <div><strong>proxmox-ve-02</strong><em>P2V / VM 112 · OVMF</em></div>
                     <span class="chip">Verificado</span>
                     <time>hace 18 min</time>
                   </li>
                   <li>
                     <span class="dot-ok"></span>
-                    <div><strong>fs-office-01</strong><em>Archivos · 1,8 TB</em></div>
+                    <div><strong>srv-sql-01</strong><em>SQL Server · FULL + LSN</em></div>
                     <span class="chip">Verificado</span>
                     <time>hace 32 min</time>
                   </li>
@@ -200,7 +200,7 @@
             <span class="card-num">01</span>
             <h3>Plano de control</h3>
             <p>
-              <code>bdr-control</code> es un único binario Go con panel web embebido, API REST,
+              <code>bdr-control</code> es un único binario Go con panel web bilingüe (EN/ES), API REST,
               programador de planes, RBAC con TOTP y auditoría encadenada. Sin Node en runtime.
             </p>
             <ul class="ticks">
@@ -214,26 +214,26 @@
             <span class="card-num">02</span>
             <h3>Repositorio</h3>
             <p>
-              Kopia para archivos: incremental, deduplicación por contenido, compresión zstd y
-              cifrado en cliente. Proxmox Backup Server para VMs. En NAS, disco local o S3.
+              Kopia para archivos; bloques segmentados con SHA-256 para imágenes VSS, VMs y LXC en S3
+              (con Object Lock GOVERNANCE y reanudación entre días), SMB o almacenamiento local.
             </p>
             <ul class="ticks">
               <li>La clave maestra nunca viaja a los agentes</li>
-              <li>Kopia Repository Server opcional</li>
-              <li>Retención GFS y ventanas de horario</li>
+              <li>Reutilización incremental por clave y SHA-256</li>
+              <li>Retención GFS, Object Lock y ventanas de horario</li>
             </ul>
           </article>
 
           <article class="card reveal">
             <span class="card-num">03</span>
-            <h3>Agentes</h3>
+            <h3>Agentes e ISO de rescate</h3>
             <p>
-              <code>bdr-agent</code> en cada equipo: instantáneas consistentes con VSS, LVM, Btrfs
-              o ZFS, inventario de discos y TPM, y auto-actualización verificada por SHA-256.
+              <code>bdr-agent</code> en cada equipo: captura VSS en vivo con exclusión de carpetas NTFS,
+              respaldo directo de Proxmox vía <code>qemu-nbd</code>/<code>vzdump</code> y auto-actualización.
             </p>
             <ul class="ticks">
-              <li>Enrolamiento con token de un solo uso</li>
-              <li>mTLS con identidad propia por equipo</li>
+              <li>ISO híbrida BIOS+UEFI con NetBird y sincronización NTP</li>
+              <li>Restauración P2V directa a nueva VM en Proxmox</li>
               <li>Servicio nativo: systemd, SCM o launchd</li>
             </ul>
           </article>
@@ -276,8 +276,18 @@
         <div class="grid-3">
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">◧</span>
-            <h3>Archivos</h3>
-            <p>Kopia real: incremental, dedup por contenido, compresión zstd y cifrado en cliente.</p>
+            <h3>Imágenes completas y VSS</h3>
+            <p>Captura de disco completo en vivo con VSS en Windows, exclusión de carpetas por bitmap NTFS y poda automática al restaurar.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">▣</span>
+            <h3>Proxmox VMs, LXC y P2V</h3>
+            <p>Backup directo vía <code>qemu-nbd</code>/<code>vzdump</code> y creación automática de VMs P2V desde imágenes físicas con OVMF/SeaBIOS y vTPM.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">◈</span>
+            <h3>ISO oficial de rescate</h3>
+            <p>ISO híbrida BIOS+UEFI con NetBird, NTP para S3, asistente interactivo, verificación SHA-256 y reparación automática de arranque EFI.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">▤</span>
@@ -290,40 +300,30 @@
             <p><code>pg_dump</code> en formato custom, verificado con <code>pg_restore --list</code>, restauración con <code>createdb</code> o <code>--clean</code>.</p>
           </article>
           <article class="feature reveal">
-            <span class="feature-ico" aria-hidden="true">▣</span>
-            <h3>VMs de Proxmox</h3>
-            <p>Proxmox Backup Server orquestado por API: backup, verificación y restauración por VM.</p>
-          </article>
-          <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">◉</span>
-            <h3>Acceso por pantalla</h3>
-            <p>Consola remota en el navegador con tiles JPEG, estilo MeshCentral, y helper nativo en Windows.</p>
+            <h3>Archivos y pantalla remota</h3>
+            <p>Kopia real con dedup y cifrado en cliente, más consola remota en el navegador (tiles JPEG y terminal) y panel en inglés y español.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">⏱</span>
-            <h3>Programación</h3>
-            <p>Planes con cron, ventanas de horario, retención GFS y grupos con jerarquía.</p>
-          </article>
-          <article class="feature reveal">
-            <span class="feature-ico" aria-hidden="true">◈</span>
-            <h3>Verificación</h3>
-            <p>Niveles 1–2 de recuperabilidad, explorador de archivos y restauración desde el panel.</p>
+            <h3>S3 Object Lock y reanudación</h3>
+            <p>Subida multipart compatible con Ceph/Hetzner, retención GOVERNANCE y reanudación exacta entre días reutilizando segmentos ya subidos.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">✦</span>
-            <h3>Alertas</h3>
-            <p>Deduplicación, webhook firmado y email con reintentos. Lo que falla, se sabe.</p>
+            <h3>Alertas y verificación</h3>
+            <p>Verificación física bit a bit, deduplicación de alertas, webhook firmado y email con reintentos. Lo que falla, se sabe.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">↑</span>
             <h3>Actualizaciones firmadas</h3>
-            <p>Canal de releases con Ed25519: el servidor notifica y tú decides. Nada se instala solo.</p>
+            <p>Canal de releases con Ed25519: el servidor notifica y tú decides. Los agentes se actualizan al estar ociosos verificando SHA-256.</p>
           </article>
         </div>
 
         <p class="roadmap-note reveal">
-          En el roadmap: imágenes completas con VSS/LVM/Btrfs/ZFS, restauración P2V a Proxmox,
-          ISO de rescate, réplica 3-2-1 a S3 con Object Lock y alta disponibilidad.
+          En progreso: PITR físico de PostgreSQL (<code>pg_basebackup</code> + WAL), réplica 3-2-1 a S3
+          y verificación automática de arranque.
         </p>
       </div>
     </section>
@@ -513,8 +513,8 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
           </li>
           <li class="reveal">
             <span class="rm-phase">Fase 2</span>
-            <div><h3>Imagen completa y P2V</h3><p>VSS/LVM/Btrfs/ZFS, restauración P2V a Proxmox e ISO de rescate.</p></div>
-            <span class="chip chip-wip">En curso</span>
+            <div><h3>Imagen completa, VSS, P2V e ISO</h3><p>Captura Windows VSS con exclusión de carpetas, P2V a Proxmox e ISO híbrida de rescate.</p></div>
+            <span class="chip chip-ok">Completa</span>
           </li>
           <li class="reveal">
             <span class="rm-phase">Fase 3</span>

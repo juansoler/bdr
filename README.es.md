@@ -61,20 +61,23 @@ diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
 
 | Capacidad | Detalle | Estado |
 |---|---|---|
-| **Servidor** | Binario único con API REST, panel web embebido, mTLS y logs JSON | ✅ |
+| **Servidor** | Binario único con API REST, panel web embebido bilingüe (EN/ES), mTLS y logs JSON | ✅ |
+| **Imagen completa y VSS** | Captura Windows VSS en vivo preservando GPT/MBR/ESP/MSR/WinRE, exclusión de carpetas por bitmap NTFS (ceros en subida + poda al restaurar) y streams dispersos de 4/16 MiB con SHA-256 | ✅ |
+| **ISO oficial de rescate** | ISO híbrida BIOS+UEFI con NetBird VPN, sincronización NTP para S3, asistente interactivo (`bdr-agent rescue`), verificación física SHA-256 (omisible con `ESC`) y reparación automática de arranque UEFI/NVRAM | ✅ |
+| **Proxmox y P2V** | Backup/restauración directa de VMs (`qemu-nbd`) y LXC (`vzdump` + zstd) a S3/SMB/local (`in_place` / `new`), más **creación y restauración P2V** desde imágenes físicas/VSS con OVMF/SeaBIOS y vTPM | ✅ |
+| **S3 Object Lock y reanudación** | Subida multipart compatible con Ceph RGW / Hetzner, retención `GOVERNANCE`, sin límite global de 24 h y reanudación entre días reutilizando segmentos por clave y SHA-256 | ✅ |
 | **Backup de archivos** | Kopia real: incremental, dedup por contenido, compresión zstd, cifrado en cliente | ✅ |
-| **Restore points** | Verificación de recuperabilidad nivel 1–2, explorador de archivos y restauración | ✅ |
+| **Restore points** | Verificación física bit a bit, explorador de archivos y restauración bare-metal/P2V/en sitio | ✅ |
 | **SQL Server** | Backups nativos FULL/DIFF/LOG/COPY_ONLY con COMPRESSION+CHECKSUM, VERIFYONLY, DBCC CHECKDB, planes con `verify_cron`, cadenas por LSN con PITR (`STOPAT`), cifrado nativo con custodia de certificados, runbook de `master`, detección automática de instancias | ✅ |
 | **PostgreSQL** | `pg_dump` custom comprimido con verificación `pg_restore --list`, restauración con `createdb`/`--clean`, inventario y detección automática de instancias | ✅ |
-| **Acceso por pantalla** | Consola remota en el navegador (tiles JPEG estilo MeshCentral, helper nativo en Windows) | ✅ |
-| **Agentes** | Enrolamiento con token de un solo uso, inventario (discos, TPM, BitLocker/LUKS), auto-actualización verificada | ✅ |
+| **Pantalla y terminal** | Consola y terminal remotas en el navegador (tiles JPEG estilo MeshCentral, helper nativo en Windows) | ✅ |
+| **Agentes** | Enrolamiento con token de un solo uso, inventario (discos, firmware/Secure Boot/TPM, BitLocker/LUKS), auto-actualización verificada | ✅ |
 | **Programación** | Planes con cron, ventanas de horario, retención GFS, grupos con jerarquía | ✅ |
 | **Seguridad** | mTLS obligatorio de agentes, RBAC + sesiones + TOTP, auditoría encadenada, secretos cifrados AES-256-GCM | ✅ |
 | **Alertas** | Deduplicación, webhook firmado, email con reintentos | ✅ |
 | **Actualizaciones** | Canal de releases firmado (Ed25519): el servidor **notifica** y tú decides | ✅ |
 | **Persistencia** | PostgreSQL opcional con migraciones y auditoría duradera | ✅ |
-| Backup de imagen / VSS / P2V / ISO | Fase 2 del roadmap | 🚧 |
-| PITR físico de PostgreSQL (`pg_basebackup` + WAL) | Fase 2 del roadmap | 🚧 |
+| PITR físico de PostgreSQL (`pg_basebackup` + WAL) | Extensión de la fase 2b | 🚧 |
 | Réplica 3-2-1 a S3 con Object Lock | Fase 3 | 🚧 |
 
 ## 🚀 Inicio rápido
@@ -305,13 +308,14 @@ incluido.
 | Componente | Elección |
 |---|---|
 | Servidor y agentes | Go (binario único, cross-platform) |
-| Panel | Next.js 15 (export estático embebido con `go:embed`) |
+| Panel | Next.js 15 (export estático embebido con `go:embed`, English / Español) |
 | Base de datos | PostgreSQL (alternativa: `state.json` con cifrado en reposo) |
 | Motor de archivos | Kopia (Apache-2.0), fijado por versión |
+| Imagen y P2V | Windows VSS + exclusión por bitmap NTFS, `qemu-nbd` / `vzdump`, ISO de rescate híbrida (`ntfs-3g`, `efibootmgr`, NetBird) |
 | SQL Server | T-SQL nativo vía `go-mssqldb` (SSPI), msdb para cadenas y LSNs |
 | PostgreSQL | `pg_dump`/`pg_restore`/`createdb` (cliente oficial, formato custom) |
-| VMs de Proxmox | Proxmox Backup Server orquestado por API |
-| Repositorio | Kopia Repository Server: los agentes nunca reciben la clave maestra |
+| VMs / LXC Proxmox | Streaming directo `qemu-nbd` y `vzdump` + orquestación PBS por API |
+| Repositorio | S3 (con Object Lock GOVERNANCE y reanudación entre días), SMB, ruta local o Kopia Repository Server |
 | Seguridad | mTLS, TOTP, PBKDF2, auditoría encadenada, canales firmados |
 
 ## 📚 Documentación
@@ -320,6 +324,7 @@ incluido.
 |---|---|
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | Guía de desarrollo completa, API implementada y límites |
 | [`docs/04-arquitectura.md`](docs/04-arquitectura.md) | Componentes, flujos y modos de fallo |
+| [`docs/12-iso-rescate.md`](docs/12-iso-rescate.md) | ISO oficial de rescate, NetBird, NTP y recuperación bare-metal |
 | [`docs/13-seguridad.md`](docs/13-seguridad.md) | Modelo de amenazas y controles |
 | [`deploy/PRODUCTION.md`](deploy/PRODUCTION.md) | Runbook de producción (PostgreSQL, mTLS, KRS, Caddy) |
 | [`docs/19-roadmap.md`](docs/19-roadmap.md) | Fases y puertas de salida |
@@ -346,7 +351,7 @@ para los smoke tests.
 |---|---|---|
 | 1 | MVP de archivos: agentes, planes, Kopia, panel, alertas | ✅ completa |
 | 0.5 | PostgreSQL, mTLS estricto, Kopia Repository Server | ✅ completa |
-| 2 | Imagen completa, VSS/LVM/Btrfs, restauración P2V a Proxmox, ISO de rescate | 🚧 |
+| 2 | Imagen completa, Windows VSS + exclusión de carpetas, P2V en Proxmox, ISO híbrida de rescate | ✅ completa |
 | 2b | Motores de bases de datos: SQL Server (RF-40–46) y PostgreSQL | ✅ núcleo completo — lab y PITR-PG en curso |
 | 3 | Réplica 3-2-1 a S3 con Object Lock, verificación de arranque, HA | ⏳ |
 | 4 | CBT, instant restore, multitenancia | ⏳ |

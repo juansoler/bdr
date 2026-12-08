@@ -60,20 +60,23 @@ workload cost**.
 
 | Capability | Detail | Status |
 |---|---|---|
-| **Server** | Single binary with REST API, embedded web panel, mTLS and JSON logs | ✅ |
+| **Server** | Single binary with REST API, bilingual embedded web panel (EN/ES), mTLS and JSON logs | ✅ |
+| **Full image & VSS** | Live Windows VSS disk capture preserving GPT/MBR/ESP/MSR/WinRE, NTFS bitmap folder exclusion (zeroed on upload + pruned on restore), sparse 4/16 MiB SHA-256 streams | ✅ |
+| **Official Rescue ISO** | Single-session BIOS+UEFI hybrid ISO with NetBird VPN, NTP clock sync for S3, interactive TUI (`bdr-agent rescue`), physical SHA-256 verification (skippable with `ESC`), and automatic UEFI/NVRAM boot repair | ✅ |
+| **Proxmox & P2V** | Direct VM (`qemu-nbd`) and LXC (`vzdump` + zstd) backup/restore (`in_place` / `new`) to S3/SMB/local, plus one-click **P2V VM creation** from physical/VSS images with OVMF/SeaBIOS & vTPM | ✅ |
+| **S3 Object Lock & Resume** | Ceph RGW / Hetzner-compatible multipart uploads, `GOVERNANCE` Object Lock, per-attempt timeouts (no 24h cap), and cross-day resume reusing existing objects by key & SHA-256 | ✅ |
 | **File backup** | Real Kopia: incremental, content-defined dedup, zstd compression, client-side encryption | ✅ |
-| **Restore points** | Level 1–2 recoverability verification, file browser and restore | ✅ |
+| **Restore points** | Bit-for-bit physical verification, file browser, and bare-metal/P2V/in-place restore | ✅ |
 | **SQL Server** | Native FULL/DIFF/LOG/COPY_ONLY backups with COMPRESSION+CHECKSUM, VERIFYONLY, DBCC CHECKDB, plans with `verify_cron`, LSN-based chains with PITR (`STOPAT`), native encryption with certificate custody, `master` runbook, automatic instance discovery | ✅ |
 | **PostgreSQL** | Compressed custom `pg_dump` with `pg_restore --list` verification, restore with `createdb`/`--clean`, inventory and automatic instance discovery | ✅ |
-| **Screen access** | Remote console in the browser (JPEG tiles à la MeshCentral, native helper on Windows) | ✅ |
-| **Agents** | Single-use token enrollment, inventory (disks, TPM, BitLocker/LUKS), verified self-update | ✅ |
+| **Screen & terminal** | Remote console and interactive terminal in the browser (JPEG tiles à la MeshCentral, native helper on Windows) | ✅ |
+| **Agents** | Single-use token enrollment, inventory (disks, firmware/Secure Boot/TPM, BitLocker/LUKS), verified self-update | ✅ |
 | **Scheduling** | Cron plans, schedule windows, GFS retention, groups with hierarchy | ✅ |
 | **Security** | Mandatory agent mTLS, RBAC + sessions + TOTP, hash-chained audit log, AES-256-GCM encrypted secrets | ✅ |
 | **Alerts** | Deduplication, signed webhook, email with retries | ✅ |
 | **Updates** | Signed release channel (Ed25519): the server **notifies** and you decide | ✅ |
 | **Persistence** | Optional PostgreSQL with migrations and durable audit | ✅ |
-| Image backup / VSS / P2V / ISO | Phase 2 of the roadmap | 🚧 |
-| PostgreSQL physical PITR (`pg_basebackup` + WAL) | Phase 2 of the roadmap | 🚧 |
+| PostgreSQL physical PITR (`pg_basebackup` + WAL) | Phase 2b extension | 🚧 |
 | 3-2-1 replication to S3 with Object Lock | Phase 3 | 🚧 |
 
 ## 🚀 Quick start
@@ -306,13 +309,14 @@ another machine.
 | Component | Choice |
 |---|---|
 | Server and agents | Go (single binary, cross-platform) |
-| Panel | Next.js 15 (static export embedded with `go:embed`) |
+| Panel | Next.js 15 (static export embedded with `go:embed`, English / Español) |
 | Database | PostgreSQL (alternative: `state.json` with encryption at rest) |
 | File engine | Kopia (Apache-2.0), version-pinned |
+| Image & P2V | Windows VSS + NTFS bitmap exclusion, `qemu-nbd` / `vzdump`, hybrid Rescue ISO (`ntfs-3g`, `efibootmgr`, NetBird) |
 | SQL Server | Native T-SQL via `go-mssqldb` (SSPI), msdb for chains and LSNs |
 | PostgreSQL | `pg_dump`/`pg_restore`/`createdb` (official client, custom format) |
-| Proxmox VMs | Proxmox Backup Server orchestrated via API |
-| Repository | Kopia Repository Server: agents never receive the master key |
+| Proxmox VMs / LXC | Direct `qemu-nbd` & `vzdump` streaming + PBS API orchestration |
+| Repository | S3 (with Object Lock GOVERNANCE & cross-day resume), SMB, local path, or Kopia Repository Server |
 | Security | mTLS, TOTP, PBKDF2, hash-chained audit, signed channels |
 
 ## 📚 Documentation
@@ -321,6 +325,7 @@ another machine.
 |---|---|
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | Full development guide, implemented API and limits |
 | [`docs/04-arquitectura.md`](docs/04-arquitectura.md) | Components, flows and failure modes |
+| [`docs/12-iso-rescate.md`](docs/12-iso-rescate.md) | Official Rescue ISO, NetBird, NTP and bare-metal recovery |
 | [`docs/13-seguridad.md`](docs/13-seguridad.md) | Threat model and controls |
 | [`deploy/PRODUCTION.md`](deploy/PRODUCTION.md) | Production runbook (PostgreSQL, mTLS, KRS, Caddy) |
 | [`docs/19-roadmap.md`](docs/19-roadmap.md) | Phases and exit gates |
@@ -347,7 +352,7 @@ for the smoke tests.
 |---|---|---|
 | 1 | Files MVP: agents, plans, Kopia, panel, alerts | ✅ complete |
 | 0.5 | PostgreSQL, strict mTLS, Kopia Repository Server | ✅ complete |
-| 2 | Full image, VSS/LVM/Btrfs, P2V restore to Proxmox, rescue ISO | 🚧 |
+| 2 | Full image, Windows VSS + folder exclusion, Proxmox P2V, hybrid Rescue ISO | ✅ complete |
 | 2b | Database engines: SQL Server (RF-40–46) and PostgreSQL | ✅ core complete — lab and PG-PITR in progress |
 | 3 | 3-2-1 replication to S3 with Object Lock, boot verification, HA | ⏳ |
 | 4 | CBT, instant restore, multi-tenancy | ⏳ |
