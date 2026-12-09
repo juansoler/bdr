@@ -181,7 +181,7 @@ func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (
 			continue
 		}
 		// ¿Ocupado? qemu-nbd -d falla si está libre; eso está bien.
-		args := []string{"qemu-nbd", "--connect=" + dev}
+		args := []string{"qemu-nbd", "--cache=none", "--connect=" + dev}
 		if format != "" {
 			args = append(args, "--format="+format)
 		}
@@ -276,6 +276,74 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		return nil, &CodeError{Code: "E_VM_DISKS", Message: "the VM has no capturable disks"}
 	}
 
+	consistency := "cold_stopped"
+	captureDisks := disks
+	if statusOut, serr := runProbe(30, "qm", "status", strconv.Itoa(payload.VMID)); serr == nil && parseQMStatus(statusOut) == "running" {
+		if payload.ConsistencyMode == "shutdown" {
+			progress(0, fmt.Sprintf("shutting down VM %d for cold backup", payload.VMID), 0)
+			r.Log.Info("shutting down VM for cold backup", "vmid", payload.VMID)
+			if _, sdErr := runProbe(210, "qm", "shutdown", strconv.Itoa(payload.VMID), "--timeout", "180"); sdErr != nil {
+				return nil, &CodeError{Code: "E_VM_SHUTDOWN", Message: fmt.Sprintf("could not shut down VM %d cleanly: %v", payload.VMID, sdErr)}
+			}
+			// Garantiza que la VM vuelva a arrancar al terminar el backup (éxito o error).
+			defer func() {
+				if ctx.Err() != nil {
+					return
+				}
+				r.Log.Info("restarting VM after cold backup", "vmid", payload.VMID)
+				if _, stErr := runProbe(120, "qm", "start", strconv.Itoa(payload.VMID)); stErr != nil {
+					r.Log.Warn("could not restart VM after cold backup", "vmid", payload.VMID, "err", stErr)
+				}
+			}()
+			consistency = "cold_shutdown"
+		} else {
+			cleanupOrphanBDRSnapshots(payload.VMID, r.Log)
+			okHeadroom, reason := snapshotStorageHasHeadroom(disks)
+			if !okHeadroom {
+				warnMsg := fmt.Sprintf("skipping snapshot (%s); continuing live backup (live_unquiesced)", reason)
+				progress(0, warnMsg, 0)
+				r.Log.Warn(warnMsg, "vmid", payload.VMID)
+				consistency = "live_unquiesced"
+			} else {
+				snapName := fmt.Sprintf("bdr-snap-%d", time.Now().UTC().Unix())
+				_, freezeErr := runProbe(30, "qm", "guest", "cmd", strconv.Itoa(payload.VMID), "fsfreeze-freeze")
+				froze := freezeErr == nil
+				_, snapErr := runProbe(120, "qm", "snapshot", strconv.Itoa(payload.VMID), snapName, "--vmstate", "0")
+				if froze {
+					_, _ = runProbe(30, "qm", "guest", "cmd", strconv.Itoa(payload.VMID), "fsfreeze-thaw")
+				}
+				if snapErr != nil {
+					warnMsg := fmt.Sprintf("storage does not support snapshots (%v); continuing live backup (live_unquiesced)", snapErr)
+					progress(0, warnMsg, 0)
+					r.Log.Warn(warnMsg, "vmid", payload.VMID)
+					consistency = "live_unquiesced"
+				} else {
+					defer func() {
+						if _, derr := runProbe(120, "qm", "delsnapshot", strconv.Itoa(payload.VMID), snapName, "--force"); derr != nil {
+							r.Log.Warn("could not remove temporary snapshot", "vmid", payload.VMID, "snapshot", snapName, "err", derr)
+						}
+					}()
+					snapDisks, diskCleanup, rerr := resolveSnapshotDisks(payload.VMID, snapName, disks, r.Log)
+					if rerr != nil {
+						warnMsg := fmt.Sprintf("snapshot created but could not expose snapshot volumes (%v); continuing live backup (live_unquiesced)", rerr)
+						progress(0, warnMsg, 0)
+						r.Log.Warn(warnMsg, "vmid", payload.VMID)
+						consistency = "live_unquiesced"
+					} else {
+						defer diskCleanup()
+						captureDisks = snapDisks
+						if froze {
+							consistency = "quiesced"
+						} else {
+							consistency = "crash_consistent"
+						}
+						r.Log.Info("capturing from Proxmox snapshot", "vmid", payload.VMID, "snapshot", snapName, "consistency", consistency)
+					}
+				}
+			}
+		}
+	}
+
 	manifest := &pkgimg.Manifest{
 		SchemaVersion:            1,
 		ManifestID:               fmt.Sprintf("vm-%d-%d", payload.VMID, start.UnixMilli()),
@@ -284,7 +352,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		Host:                     pkgimg.Host{Hostname: name, OSFamily: guestOSFamily(cfg["ostype"]), OSVersion: cfg["ostype"], Arch: runtime.GOARCH},
 		Kind:                     "vm",
 		ImageMode:                pkgimg.ModeRawDisk,
-		Consistency:              "crash_consistent",
+		Consistency:              consistency,
 		CapturedAt:               start.UTC().Format(time.RFC3339),
 		UnallocatedBytesCaptured: true,
 		Tooling:                  pkgimg.Tooling{AgentVersion: version.Version},
@@ -294,7 +362,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 	result := contracts.ImageJobResult{Disks: []contracts.ImageDiskResult{}}
 	bytesDone := int64(0)
 	var totalAll int64
-	for _, d := range disks {
+	for _, d := range captureDisks {
 		if fi, err := os.Stat(d.Path); err == nil {
 			d.Total = fi.Size()
 			totalAll += fi.Size()
@@ -308,7 +376,7 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		progress(pct, msg, done)
 	}
 
-	for i, d := range disks {
+	for i, d := range captureDisks {
 		if err := ctx.Err(); err != nil {
 			return nil, &CodeError{Code: "E_CANCELED", Message: "job cancelado"}
 		}
@@ -451,14 +519,28 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 	// Si la restauración como instancia nueva falla a mitad, la VM creada
 	// es basura: se destruye automáticamente (con --purge).
 	createdVM := false
+	lockedVM := false
+	lockVM := func() {
+		if _, lerr := runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--lock", "restore"); lerr == nil {
+			lockedVM = true
+		}
+	}
+	unlockVM := func() {
+		if !lockedVM {
+			return
+		}
+		_, _ = runProbe(30, "qm", "unlock", strconv.Itoa(targetVMID))
+		lockedVM = false
+	}
 	destroyIfNew := func(reason string) {
 		if !createdVM {
 			return
 		}
+		unlockVM()
 		if _, derr := runProbe(60, "qm", "destroy", strconv.Itoa(targetVMID), "--purge"); derr == nil {
 			r.Log.Info("created VM destroyed after restore failure", "vmid", targetVMID, "motivo", reason)
 		} else {
-			r.Log.Warn("could not destroy the VM after the failure; delete it manually", "vmid", targetVMID)
+			r.Log.Warn("could not destroy the VM after the failure (it may have been started manually); delete it manually", "vmid", targetVMID)
 		}
 	}
 
@@ -517,10 +599,12 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			return nil, &CodeError{Code: "E_VM_CONFIG", Message: cerr.Error()}
 		}
 		targetCfg = parseQMConfig(cfgOut)
+		lockVM()
 	} else {
 		// in_place: detener la VM para escribir los volúmenes con seguridad.
 		_, _ = runProbe(300, "qm", "stop", strconv.Itoa(targetVMID))
 		time.Sleep(2 * time.Second)
+		lockVM()
 	}
 
 	// Fase común de restauración: reescribir cada disco y arrancar. En
@@ -624,7 +708,20 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			if verify {
 				progress(90, fmt.Sprintf("verifying bit-for-bit %s (%s) before booting", volid, origKey), bytesWritten)
 				_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
-				if verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, nil); verr != nil {
+				lastVerifyReport := time.Now()
+				verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, func(doneBytes, totalBytes int64) {
+					if totalBytes <= 0 {
+						return
+					}
+					if time.Since(lastVerifyReport) < 5*time.Second && doneBytes < totalBytes {
+						return
+					}
+					lastVerifyReport = time.Now()
+					pct := verifyProgressPercent(doneBytes, totalBytes)
+					progress(pct, fmt.Sprintf("verifying bit-for-bit %s (%s): %s / %s",
+						volid, origKey, humanBytes(doneBytes), humanBytes(totalBytes)), bytesWritten)
+				})
+				if verr != nil {
 					cleanup()
 					return nil, &CodeError{Code: "E_RESTORE_VERIFY",
 						Message: fmt.Sprintf("physical verification failed at %s: %v", volid, verr)}
@@ -646,6 +743,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		if payload.Mode == "new" && (payload.TargetName != "" || manifest.VM.Config["onboot"] == "1") {
 			_, _ = runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--onboot=1")
 		}
+		unlockVM()
 		// Arranca la VM restaurada (en new porque es una máquina nueva; en
 		// in_place porque la detuvimos para escribir), salvo que el operador
 		// pidiera explícitamente dejarla apagada.
@@ -960,33 +1058,207 @@ func manifestKeyForDisk(manifest pkgimg.Manifest, diskIdx int) string {
 // storageFreeBytes devuelve los bytes libres en un storage PVE vía
 // `pvesm status <storage>`. Error si no se pudo determinar.
 func storageFreeBytes(storage string) (int64, error) {
+	avail, _, err := storageAvailAndTotal(storage)
+	return avail, err
+}
+
+// storageAvailAndTotal devuelve (availBytes, totalBytes) de un storage PVE vía
+// `pvesm status <storage>`.
+func storageAvailAndTotal(storage string) (int64, int64, error) {
 	// Preferimos JSON; si el flag no está soportado, caemos al texto.
 	if out, err := runProbe(30, "pvesm", "status", "--output-format", "json", storage); err == nil {
 		var rows []struct {
 			Storage string `json:"storage"`
 			Avail   int64  `json:"avail"`
+			Total   int64  `json:"total"`
 		}
 		if json.Unmarshal([]byte(out), &rows) == nil {
 			for _, r := range rows {
 				if r.Storage == storage {
-					return r.Avail, nil
+					return r.Avail, r.Total, nil
 				}
 			}
 		}
 	}
 	out, err := runProbe(30, "pvesm", "status", storage)
 	if err != nil {
-		return -1, err
+		return -1, 0, err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(strings.TrimSpace(line))
 		if len(f) >= 6 && strings.EqualFold(f[0], storage) {
-			if v, perr := parseSizeBytes(f[5]); perr == nil {
-				return v, nil
+			avail, aerr := parseSizeBytes(f[5])
+			total, _ := parseSizeBytes(f[3])
+			if aerr == nil {
+				return avail, total, nil
 			}
 		}
 	}
-	return -1, fmt.Errorf("storage no encontrado en pvesm status")
+	return -1, 0, fmt.Errorf("storage no encontrado en pvesm status")
+}
+
+// parseQMStatus extrae el estado ("running", "stopped", etc.) de `qm status`.
+func parseQMStatus(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if after, ok := strings.CutPrefix(line, "status:"); ok {
+			return strings.ToLower(strings.TrimSpace(after))
+		}
+	}
+	return ""
+}
+
+// verifyProgressPercent mapea el progreso de verificación (done/total) al rango 90..99.
+func verifyProgressPercent(done, total int64) int {
+	if total <= 0 || done <= 0 {
+		return 90
+	}
+	if done >= total {
+		return 99
+	}
+	pct := 90 + int((done*9)/total)
+	if pct > 99 {
+		return 99
+	}
+	return pct
+}
+
+// cleanupOrphanBDRSnapshots elimina snapshots temporales bdr-snap-* que hayan
+// quedado de ejecuciones interrumpidas por reinicio o fallo del nodo.
+func cleanupOrphanBDRSnapshots(vmid int, log *logging.Logger) {
+	out, err := runProbe(30, "qm", "listsnapshot", strconv.Itoa(vmid))
+	if err != nil {
+		return
+	}
+	for _, name := range parseBDRSnapshotNames(out) {
+		if _, derr := runProbe(60, "qm", "delsnapshot", strconv.Itoa(vmid), name, "--force"); derr != nil {
+			log.Warn("could not clean up orphan bdr snapshot", "vmid", vmid, "snapshot", name, "err", derr)
+		} else {
+			log.Info("cleaned up orphan bdr snapshot", "vmid", vmid, "snapshot", name)
+		}
+	}
+}
+
+func parseBDRSnapshotNames(out string) []string {
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		// `qm listsnapshot` antepone `->` o `|` según árbol; buscamos tokens `bdr-snap-*`.
+		for _, f := range fields {
+			if strings.HasPrefix(f, "bdr-snap-") {
+				names = append(names, f)
+				break
+			}
+		}
+	}
+	return names
+}
+
+const minSnapshotFreeBytes = int64(10) << 30 // 10 GiB
+
+// snapshotStorageHasHeadroom verifica que ningún storage de los discos esté por
+// debajo del margen seguro (< 10 GiB o < 10% libre) antes de crear un snapshot.
+func snapshotStorageHasHeadroom(disks []vmDisk) (bool, string) {
+	seen := map[string]bool{}
+	for _, d := range disks {
+		storage, _, ok := strings.Cut(d.Volid, ":")
+		if !ok || storage == "" || seen[storage] {
+			continue
+		}
+		seen[storage] = true
+		avail, total, err := storageAvailAndTotal(storage)
+		if err != nil || avail < 0 {
+			continue // si no se puede consultar, dejamos que qm snapshot decida
+		}
+		if avail < minSnapshotFreeBytes {
+			return false, fmt.Sprintf("storage %s has only %s free (< 10 GiB)", storage, humanBytes(avail))
+		}
+		if total > 0 && avail*10 < total {
+			return false, fmt.Sprintf("storage %s has less than 10%% free (%s / %s)", storage, humanBytes(avail), humanBytes(total))
+		}
+	}
+	return true, ""
+}
+
+// resolveSnapshotDisks resuelve las rutas de bloque de los discos del snapshot
+// recién creado (LVM-thin `snap_<lv>_<snap>` o ZFS `@<snap>`), devolviendo una
+// función de limpieza para desactivar LVs temporales si fueron activados.
+func resolveSnapshotDisks(vmid int, snapName string, base []vmDisk, log *logging.Logger) ([]vmDisk, func(), error) {
+	cfgOut, err := runProbe(30, "qm", "config", strconv.Itoa(vmid), "--snapshot", snapName)
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("qm config --snapshot: %w", err)
+	}
+	snapCfg := parseQMConfig(cfgOut)
+	var deactivated []string
+	cleanup := func() {
+		for _, lv := range deactivated {
+			_, _ = runProbe(30, "lvchange", "-an", lv)
+		}
+	}
+	out := make([]vmDisk, len(base))
+	for i, d := range base {
+		out[i] = d
+		val, ok := snapCfg[d.Key]
+		if !ok {
+			cleanup()
+			return nil, func() {}, fmt.Errorf("disk %s missing in snapshot config", d.Key)
+		}
+		volid := strings.TrimSpace(strings.Split(val, ",")[0])
+		if volid == "" {
+			cleanup()
+			return nil, func() {}, fmt.Errorf("empty volid for %s in snapshot", d.Key)
+		}
+		// 1. ZFS zvol snapshot: /dev/zvol/<pool>/<dataset>@<snapName>
+		if strings.HasPrefix(d.Path, "/dev/zvol/") {
+			zpath := d.Path + "@" + snapName
+			if _, serr := os.Stat(zpath); serr == nil {
+				out[i].Path = zpath
+				continue
+			}
+		}
+		// 2. LVM-thin: /dev/<vg>/<lv> -> /dev/<vg>/snap_<lv>_<snapName>
+		//    Proxmox crea el LV con activation-skip (-k); lo activamos temporalmente.
+		if vg, lv, isLVM := parseLVMDevPath(d.Path); isLVM {
+			snapLV := fmt.Sprintf("snap_%s_%s", lv, snapName)
+			lvSpec := vg + "/" + snapLV
+			snapPath := "/dev/" + lvSpec
+			if _, serr := os.Stat(snapPath); serr != nil {
+				if _, lerr := runProbe(30, "lvchange", "-ay", "-Ky", lvSpec); lerr == nil {
+					deactivated = append(deactivated, lvSpec)
+				}
+			}
+			if _, serr := os.Stat(snapPath); serr == nil {
+				out[i].Path = snapPath
+				continue
+			}
+		}
+		// 3. Fallback: pvesm path sobre el volid del snapshot (si difiere del vivo).
+		if ppath, perr := runProbe(30, "pvesm", "path", volid); perr == nil {
+			ppath = strings.TrimSpace(ppath)
+			if ppath != "" && ppath != d.Path {
+				if _, serr := os.Stat(ppath); serr == nil {
+					out[i].Path = ppath
+					continue
+				}
+			}
+		}
+		cleanup()
+		log.Debug("could not resolve block path for snapshot disk", "disk", d.Key, "path", d.Path, "volid", volid)
+		return nil, func() {}, fmt.Errorf("snapshot volume for %s (%s) is not directly readable", d.Key, d.Fmt)
+	}
+	return out, cleanup, nil
+}
+
+func parseLVMDevPath(path string) (vg, lv string, ok bool) {
+	if !strings.HasPrefix(path, "/dev/") || strings.HasPrefix(path, "/dev/zvol/") || strings.HasPrefix(path, "/dev/mapper/") {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(path, "/dev/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
 }
 
 // parseSizeBytes interpreta tamaños con sufijo (32G, 1.2T, 528K) en bytes.

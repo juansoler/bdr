@@ -388,6 +388,10 @@ func (s *Server) pveVMBackup(w http.ResponseWriter, r *http.Request, instanceID 
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "El backup de VM requiere un destino de almacenamiento")
 		return
 	}
+	if req.ConsistencyMode != "" && req.ConsistencyMode != "snapshot" && req.ConsistencyMode != "shutdown" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "consistency_mode inválido: usa snapshot o shutdown")
+		return
+	}
 	r, a, ok := s.authorize(w, r, "operate")
 	if !ok {
 		return
@@ -412,6 +416,7 @@ func (s *Server) pveVMBackup(w http.ResponseWriter, r *http.Request, instanceID 
 		payload, _ := json.Marshal(contracts.BackupVMJobPayload{
 			InstanceID: p.ID, VMID: vmid, Name: vmName, Node: node,
 			StorageTargetID: tg.ID, RetentionDays: tg.RetentionDays,
+			ConsistencyMode: req.ConsistencyMode,
 		})
 		id, _ := newID()
 		j := &store.Job{

@@ -681,6 +681,10 @@ type UpdateInstallResponse struct {
 // BackupVMRequest dispara un backup de VM de Proxmox.
 type BackupVMRequest struct {
 	StorageTargetID string `json:"storage_target_id"`
+	// ConsistencyMode controla cómo se captura una VM encendida:
+	// "" | "snapshot" (fsfreeze + qm snapshot, con fallback live_unquiesced)
+	// o "shutdown" (apagar limpiamente antes de capturar y arrancar al terminar).
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
 }
 
 // VMRestorePointList lista los puntos de restauración de una VM.

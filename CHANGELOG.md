@@ -2,6 +2,31 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.5] — 2026-12-09
+
+### Añadido
+
+- **Selector de consistencia en backups de VMs Proxmox encendidas (`proxmox/page.tsx`, `admin_proxmox.go`, `pve.go`)**:
+  - Al lanzar un backup de una VM en ejecución desde el panel, el operador puede
+    elegir entre **Snapshot en caliente (`fsfreeze` + `qm snapshot`)** o
+    **Apagar VM para backup en frío (`qm shutdown` → captura → `qm start`)**.
+  - En modo snapshot, `BackupVM` limpia snapshots huérfanos `bdr-snap-*`,
+    comprueba que el storage disponga de al menos `10 GiB` y `10%` libres antes
+    de crear el snapshot, congela/descongela con QEMU Guest Agent (`fsfreeze`),
+    lee desde el volumen del snapshot (LVM-thin / ZFS) y borra el snapshot al
+    terminar; si el storage no soporta snapshots o no tiene margen suficiente,
+    continúa con advertencia explícita (`live_unquiesced`).
+
+### Corregido
+
+- **Progreso en vivo y bloqueo de VM durante la verificación bit-a-bit en `RestoreVM` (`pve.go`)**:
+  - `VerifyTargetDisk` ahora reporta avance continuo (`90%..99%` con `GiB / GiB`
+    verificados cada 5 s) para evitar que la restauración parezca colgada.
+  - La VM destino queda bloqueada en Proxmox (`qm set ... --lock restore`)
+    durante la escritura y verificación de discos, impidiendo arranques manuales
+    prematuros que corrompan los segmentos antes de terminar la comprobación.
+  - `nbdConnect` usa `--cache=none` para evitar doble caché en el host PVE.
+
 ## [0.20.4] — 2026-12-05
 
 ### Corregido

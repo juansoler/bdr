@@ -628,6 +628,8 @@ type BackupVMJobPayload struct {
 	StorageTargetID string `json:"storage_target_id"`
 	RetentionDays   int    `json:"retention_days,omitempty"`
 	ResumePrefix    string `json:"resume_prefix,omitempty"`
+	// ConsistencyMode: "" | "snapshot" | "shutdown".
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
 }
 
 // RestoreVMJobPayload es el payload de un job RESTORE_VM: repone los discos

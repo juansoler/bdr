@@ -56,6 +56,8 @@ export default function ProxmoxPage() {
   const [restoreVerify, setRestoreVerify] = useState(true);
   const [restoreName, setRestoreName] = useState("");
   const [restoreVMID, setRestoreVMID] = useState("");
+  const [backupPrompt, setBackupPrompt] = useState<{ instanceId: string; vmid: number; name: string } | null>(null);
+  const [backupConsistency, setBackupConsistency] = useState<"snapshot" | "shutdown">("snapshot");
 
   // Asistente P2V: crear VM nueva desde un punto de recuperación de imagen completa / VSS.
   const [p2vInstanceId, setP2vInstanceId] = useState<string | null>(null);
@@ -314,10 +316,22 @@ export default function ProxmoxPage() {
     setAgentId((inst as unknown as { agent_id?: string }).agent_id ?? "");
   }
 
-  async function backupGuest(instanceId: string, vmid: number, name: string, type: string) {
+  async function backupGuest(
+    instanceId: string,
+    vmid: number,
+    name: string,
+    type: string,
+    status?: string,
+    consistencyMode?: "snapshot" | "shutdown",
+  ) {
     const storage = targetSel[instanceId];
     if (!storage) {
       setError("Choose a storage target for VM and LXC backups.");
+      return;
+    }
+    if (type !== "lxc" && status === "running" && !consistencyMode) {
+      setBackupConsistency("snapshot");
+      setBackupPrompt({ instanceId, vmid, name });
       return;
     }
     setBusy(`bk-${instanceId}-${vmid}`);
@@ -326,10 +340,14 @@ export default function ProxmoxPage() {
       ? `/api/v1/admin/proxmox/instances/${instanceId}/lxc/${vmid}/backup`
       : `/api/v1/admin/proxmox/instances/${instanceId}/vms/${vmid}/backup`;
     try {
+      const bodyPayload = type === "lxc"
+        ? { storage_target_id: storage }
+        : { storage_target_id: storage, consistency_mode: consistencyMode ?? "snapshot" };
       const out = await api<{ job_id: string }>(base, token,
-        { method: "POST", body: JSON.stringify({ storage_target_id: storage }) });
+        { method: "POST", body: JSON.stringify(bodyPayload) });
       const what = type === "lxc" ? `of LXC ${name || vmid}` : `of VM ${name || vmid}`;
       setNotice(`Backup ${what} in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`);
+      setBackupPrompt(null);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not start the backup.");
@@ -587,7 +605,7 @@ export default function ProxmoxPage() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Button size="sm" variant="secondary"
                                 loading={busy === `bk-${inst.instance_id}-${v.vmid}`}
-                                onClick={() => backupGuest(inst.instance_id, v.vmid, v.name, v.type)}>
+                                onClick={() => backupGuest(inst.instance_id, v.vmid, v.name, v.type, v.status)}>
                                 Backup
                               </Button>
                               <Button size="sm" variant="ghost"
@@ -753,6 +771,58 @@ export default function ProxmoxPage() {
                     </>
                   )}
                 </form>
+              ) : null}
+
+              {backupPrompt && backupPrompt.instanceId === inst.instance_id ? (
+                <div className="mt-4 border border-signal/50 bg-ink-900/70 p-4">
+                  <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
+                    Running VM backup · VM {backupPrompt.vmid} ({backupPrompt.name || "unnamed"})
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    The VM is currently running. Choose how to capture a consistent disk image:
+                  </p>
+                  <div className="mt-3 space-y-2 text-xs text-slate-200">
+                    <label className="flex cursor-pointer items-start gap-2 border border-ink-700 bg-ink-950/60 p-2.5">
+                      <input
+                        type="radio"
+                        name={`consistency-${inst.instance_id}`}
+                        checked={backupConsistency === "snapshot"}
+                        onChange={() => setBackupConsistency("snapshot")}
+                        className="mt-0.5 accent-signal"
+                      />
+                      <span>
+                        <strong className="text-slate-100">Hot snapshot (fsfreeze + qm snapshot)</strong>
+                        <span className="mt-0.5 block text-slate-400">
+                          Keeps the VM running. Checks storage free space first; if the storage does not support snapshots (no thin-provisioning) or lacks headroom, continues with an explicit <code className="text-signal">live_unquiesced</code> warning.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-2 border border-ink-700 bg-ink-950/60 p-2.5">
+                      <input
+                        type="radio"
+                        name={`consistency-${inst.instance_id}`}
+                        checked={backupConsistency === "shutdown"}
+                        onChange={() => setBackupConsistency("shutdown")}
+                        className="mt-0.5 accent-signal"
+                      />
+                      <span>
+                        <strong className="text-slate-100">Shut down VM for cold backup</strong>
+                        <span className="mt-0.5 block text-slate-400">
+                          Cleanly shuts down the VM (<code className="text-signal">qm shutdown</code>), captures the disks completely at rest (0 extra snapshot space), and starts the VM again when finished.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <Button variant="ghost" onClick={() => setBackupPrompt(null)}>Cancel</Button>
+                    <Button
+                      loading={busy === `bk-${backupPrompt.instanceId}-${backupPrompt.vmid}`}
+                      onClick={() => backupGuest(backupPrompt.instanceId, backupPrompt.vmid, backupPrompt.name, "qemu", "running", backupConsistency)}
+                    >
+                      Start backup
+                    </Button>
+                  </div>
+                </div>
               ) : null}
 
               {restoreFor ? (

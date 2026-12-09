@@ -268,3 +268,32 @@ func TestWriteStreamsNoReintentaErroresDefinitivos(t *testing.T) {
 		t.Fatalf("un job cancelado no debe reintentarse: aperturas=%d", dest.aperturas)
 	}
 }
+
+func TestPVEHelpersSnapshotAndVerify(t *testing.T) {
+	if got := parseQMStatus("status: running\n"); got != "running" {
+		t.Fatalf("parseQMStatus running = %q", got)
+	}
+	if got := parseQMStatus("status: stopped\n"); got != "stopped" {
+		t.Fatalf("parseQMStatus stopped = %q", got)
+	}
+	if got := verifyProgressPercent(0, 100); got != 90 {
+		t.Fatalf("verifyProgressPercent(0, 100) = %d, want 90", got)
+	}
+	if got := verifyProgressPercent(50, 100); got != 94 {
+		t.Fatalf("verifyProgressPercent(50, 100) = %d, want 94", got)
+	}
+	if got := verifyProgressPercent(100, 100); got != 99 {
+		t.Fatalf("verifyProgressPercent(100, 100) = %d, want 99", got)
+	}
+	snaps := parseBDRSnapshotNames(" `-> bdr-snap-1700000000    2026-12-09 19:00:00    no-description\n `-> manual-snap    2026-12-08\n `-> current\n")
+	if len(snaps) != 1 || snaps[0] != "bdr-snap-1700000000" {
+		t.Fatalf("parseBDRSnapshotNames = %#v", snaps)
+	}
+	vg, lv, ok := parseLVMDevPath("/dev/pve/vm-107-disk-1")
+	if !ok || vg != "pve" || lv != "vm-107-disk-1" {
+		t.Fatalf("parseLVMDevPath = (%q, %q, %v)", vg, lv, ok)
+	}
+	if _, _, ok := parseLVMDevPath("/dev/zvol/rpool/data/vm-107-disk-1"); ok {
+		t.Fatal("parseLVMDevPath should reject /dev/zvol/")
+	}
+}
