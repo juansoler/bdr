@@ -169,7 +169,11 @@ type Manifest struct {
 	Host                     Host         `json:"host"`
 	Kind                     string       `json:"kind"` // "image" | "vm" | "lxc"
 	ImageMode                ImageMode    `json:"image_mode"`
-	Consistency              string       `json:"consistency"` // crash_consistent | app_consistent | filesystem_consistent
+	// Consistency es un conjunto cerrado: crash_consistent | app_consistent |
+	// filesystem_consistent | cold_stopped | cold_shutdown | quiesced |
+	// live_unquiesced. Los tres primeros son históricos; los cuatro últimos
+	// los estampa BackupVM (Proxmox) desde 0.20.5.
+	Consistency              string       `json:"consistency"`
 	CapturedAt               string       `json:"captured_at"`
 	Repository               Repository   `json:"repository"`
 	Security                 Security     `json:"security"`
@@ -230,7 +234,8 @@ func (m *Manifest) validate(requireAgentID bool) error {
 		return fmt.Errorf("captured_at no es RFC3339: %w", err)
 	}
 	switch m.Consistency {
-	case "crash_consistent", "app_consistent", "filesystem_consistent":
+	case "crash_consistent", "app_consistent", "filesystem_consistent",
+		"cold_stopped", "cold_shutdown", "quiesced", "live_unquiesced":
 	default:
 		return fmt.Errorf("consistency inválido: %q", m.Consistency)
 	}

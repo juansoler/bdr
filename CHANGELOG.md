@@ -2,6 +2,21 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.6] — 2026-12-12
+
+### Corregido
+
+- **Todo backup de VM Proxmox fallaba al sellar el manifiesto (0.20.5)**: el
+  selector de consistencia introdujo los valores `cold_stopped`,
+  `cold_shutdown`, `quiesced` y `live_unquiesced` en el manifiesto de imagen,
+  pero `Manifest.Validate` seguía aceptando solo `crash_consistent`,
+  `app_consistent` y `filesystem_consistent`. El rechazo llegaba en
+  `E_IMAGE_MANIFEST` al final de la captura —después de subir todos los
+  discos—, dejando el job fallido tras horas de subida (p. ej. `consistency
+  inválido: "cold_shutdown"` tras 610 GiB). Ahora el conjunto cerrado admite
+  los siete valores, también en la ruta de restauración y verificación, y el
+  esquema JSON y la documentación reflejan el enumerado real.
+
 ## [0.20.5] — 2026-12-09
 
 ### Añadido

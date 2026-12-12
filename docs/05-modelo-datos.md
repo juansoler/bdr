@@ -360,7 +360,7 @@ Opcional si la retención vive en `backup_plans`; se separa si se reutiliza entr
 | kind | text | `file`, `image`, `pbs` |
 | repository_id | uuid FK | |
 | captured_at | timestamptz | |
-| consistency | text | `crash`, `application` |
+| consistency | text | `crash_consistent`, `app_consistent`, `filesystem_consistent`, `cold_stopped`, `cold_shutdown`, `quiesced`, `live_unquiesced` |
 | size_logical_bytes | bigint | |
 | size_stored_bytes | bigint | |
 | manifest_id | uuid FK manifests | |
@@ -481,7 +481,7 @@ Opcional si la retención vive en `backup_plans`; se separa si se reutiliza entr
 | `agent_status` | `pending`, `active`, `offline`, `revoked` |
 | `job_state` | `pending`, `queued`, `leased`, `running`, `succeeded`, `failed`, `canceled`, `expired` |
 | `restore_state` | `preflight`, `staging`, `creating_vm`, `booting`, `verifying`, `succeeded`, `failed_boot`, `failed`, `canceled` |
-| `consistency` | `crash`, `application` |
+| `consistency` | `crash_consistent`, `app_consistent`, `filesystem_consistent`, `cold_stopped`, `cold_shutdown`, `quiesced`, `live_unquiesced` |
 | `verification_state` | `pending`, `passed`, `failed` |
 | `backup_kind` | `file`, `image`, `pbs` |
 | `image_mode` | `vss_volumes`, `raw_disk`, `lvm_volumes`, `btrfs_volumes`, `zfs_volumes`, `crash_direct` |

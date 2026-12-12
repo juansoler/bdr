@@ -345,7 +345,7 @@ export interface RestorePoint {
   files: number;
   dirs: number;
   error_count: number;
-  consistency: string; // crash | application
+  consistency: string; // crash_consistent | app_consistent | filesystem_consistent | cold_stopped | cold_shutdown | quiesced | live_unquiesced
   encrypted: boolean;
   destination: string;
   verify_state: VerifyState;

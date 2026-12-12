@@ -54,7 +54,7 @@ El plan elige el modo; el agente puede degradar si no es posible y el plan lo pe
 | `host` | object | Sí | hostname, OS, versión, arch |
 | `kind` | string | Sí | `image` |
 | `image_mode` | string | Sí | Modo de captura |
-| `consistency` | string | Sí | `application` o `crash` |
+| `consistency` | string | Sí | `crash_consistent`, `app_consistent`, `filesystem_consistent`, `cold_stopped`, `cold_shutdown`, `quiesced` o `live_unquiesced` |
 | `captured_at` | RFC3339 | Sí | Inicio |
 | `repository` | object | Sí | ID, URL, usuario Kopia |
 | `security` | object | Sí | boot_mode, secure_boot, tpm, bitlocker, luks |

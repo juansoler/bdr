@@ -147,3 +147,37 @@ func TestUnManifestForRestoreToleratesLegacyAgentID(t *testing.T) {
 		t.Fatal("ValidateForRestore debe seguir exigiendo run_id")
 	}
 }
+
+// TestValidateConsistencyValues cubre el conjunto cerrado de consistency:
+// los tres valores históricos y los que estampa BackupVM de Proxmox desde
+// 0.20.5 (cold_stopped, cold_shutdown, quiesced, live_unquiesced). Un valor
+// nuevo del agente que Validate rechace tumba el backup al sellar el
+// manifiesto, DESPUÉS de subir todos los discos (regresión 0.20.5).
+func TestValidateConsistencyValues(t *testing.T) {
+	valid := []string{
+		"crash_consistent", "app_consistent", "filesystem_consistent",
+		"cold_stopped", "cold_shutdown", "quiesced", "live_unquiesced",
+	}
+	base := Manifest{
+		SchemaVersion: 1, ManifestID: "img-cons", RunID: "run-cons", AgentID: "ag-1",
+		Kind: "image", ImageMode: ModeRawDisk, CapturedAt: "2026-12-12T15:16:00Z",
+		Disks: []Disk{{Index: 0, Table: "gpt", TotalBytes: 1024}},
+	}
+	for _, c := range valid {
+		m := base
+		m.Consistency = c
+		if err := m.Validate(); err != nil {
+			t.Fatalf("Validate con consistency %q: %v", c, err)
+		}
+		if err := m.ValidateForRestore(); err != nil {
+			t.Fatalf("ValidateForRestore con consistency %q: %v", c, err)
+		}
+	}
+	for _, c := range []string{"", "application", "crash", "shutdown", "snapshot"} {
+		m := base
+		m.Consistency = c
+		if err := m.Validate(); err == nil {
+			t.Fatalf("Validate debe rechazar consistency %q", c)
+		}
+	}
+}

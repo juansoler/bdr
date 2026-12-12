@@ -54,8 +54,13 @@
     },
     "consistency": {
       "enum": [
-        "application",
-        "crash"
+        "crash_consistent",
+        "app_consistent",
+        "filesystem_consistent",
+        "cold_stopped",
+        "cold_shutdown",
+        "quiesced",
+        "live_unquiesced"
       ]
     },
     "captured_at": {
