@@ -1,6 +1,12 @@
 # Desarrollo
 
-**Estado:** vertical slice funcional `0.5.0-dev` (Fase 1 + consolidación). Servidor, agente, enrolamiento con **mTLS obligatorio y revocación inmediata**, planes con programación, jobs con idempotencia y cancelación, persistencia en **fichero o PostgreSQL**, Kopia real con credenciales del repositorio (filesystem o **Kopia Repository Server con aislamiento por agente**), restore points con verificación, navegación, búsqueda y descarga de directorios, restauración de archivos, alertas con webhook/email con reintentos, auditoría encadenada, RBAC con sesiones y TOTP, y panel Next.js.
+> **Nota:** esta guía es la de la primera vertical slice (v0.5). El producto
+> actual (v0.21) cubre además imagen completa/VSS, Proxmox P2V, ISO de
+> rescate, motores SQL Server/PostgreSQL y escritorio remoto — el estado
+> completo está en el `README.md` y `CHANGELOG.md`. Los requisitos y el
+> flujo de compilación/pruebas siguen vigentes.
+
+**Estado original:** vertical slice funcional `0.5.0-dev` (Fase 1 + consolidación). Servidor, agente, enrolamiento con **mTLS obligatorio y revocación inmediata**, planes con programación, jobs con idempotencia y cancelación, persistencia en **fichero o PostgreSQL**, Kopia real con credenciales del repositorio (filesystem o **Kopia Repository Server con aislamiento por agente**), restore points con verificación, navegación, búsqueda y descarga de directorios, restauración de archivos, alertas con webhook/email con reintentos, auditoría encadenada, RBAC con sesiones y TOTP, y panel Next.js.
 
 ---
 
@@ -8,11 +14,11 @@
 
 | Herramienta | Versión | Uso |
 |---|---|---|
-| Go | ≥ 1.25 | Servidor y agente |
-| Kopia | ≥ 0.20 | Motor de backup (smoke real; opcional, hay fake) |
+| Go | ≥ 1.26 | Servidor y agente (`go.mod` fija la mínima) |
+| Kopia | 0.23.1 | Motor de backup (version fijada; smoke real; opcional, hay fake) |
 | curl | cualquiera | Smoke test y API |
 | Python 3 | ≥ 3.8 | Parseo JSON del smoke test |
-| Node.js | ≥ 20 | Panel Next.js |
+| Node.js | ≥ 22 | Panel Next.js |
 | Docker | cualquiera | Opcional: smoke y tests de contrato con PostgreSQL |
 
 En Windows, usa Git Bash o WSL para los scripts. `make` es opcional.

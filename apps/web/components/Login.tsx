@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type AgentList, publicHealth } from "@/lib/api";
+import { api, API_BASE, type AgentList, publicHealth } from "@/lib/api";
 import { useT } from "@/lib/language-context";
 import { Button, ErrorBox, inputClass } from "./ui";
 
@@ -12,9 +12,27 @@ type HealthState =
 
 type LoginError = { en: string; es: string } | { raw: string };
 
-export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
+// MeResponse alineada con contracts.MeResponse (server).
+interface MeResponse {
+  user: { email: string; totp_enabled: boolean };
+  session: { mfa_passed: boolean };
+  csrf_token?: string;
+}
+
+export function Login({
+  onSignIn,
+  onCookieSignIn,
+}: {
+  onSignIn: (token: string) => void;
+  onCookieSignIn: (csrf: string) => void;
+}) {
   const t = useT();
+  const [mode, setMode] = useState<"token" | "account">("token");
   const [token, setToken] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
   const [health, setHealth] = useState<HealthState>({ state: "checking" });
@@ -47,6 +65,79 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
         err instanceof Error
           ? { raw: err.message }
           : { en: "Could not validate the token.", es: "No se pudo validar el token." },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Login por cuenta: POST /auth/login crea la sesión (cookie HttpOnly) y
+  // devuelve el CSRF. Si el usuario tiene TOTP, la sesión arranca sin MFA
+  // pasado (permisos vacíos) y hay que completar POST /auth/mfa.
+  async function submitAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(txt.slice(0, 300) || `HTTP ${res.status}`);
+      }
+      const me = (await res.json()) as MeResponse;
+      if (!me.session?.mfa_passed) {
+        setMfaRequired(true);
+        return;
+      }
+      onCookieSignIn(me.csrf_token ?? "");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? { raw: err.message }
+          : { en: "Could not sign in.", es: "No se pudo iniciar sesión." },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Segundo factor: código TOTP de la app o código de recuperación
+  // (formato BDR-XXXX-XXXX-XXXX) en el mismo campo.
+  async function submitMFA(e: React.FormEvent) {
+    e.preventDefault();
+    const value = code.trim();
+    if (!value) {
+      setError({ en: "Enter the verification code.", es: "Introduce el código de verificación." });
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const body = value.toUpperCase().startsWith("BDR-")
+        ? { recovery_code: value }
+        : { code: value };
+      const res = await fetch(`${API_BASE}/api/v1/auth/mfa`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(txt.slice(0, 300) || `HTTP ${res.status}`);
+      }
+      const me = (await res.json()) as MeResponse;
+      onCookieSignIn(me.csrf_token ?? "");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? { raw: err.message }
+          : { en: "Could not verify the code.", es: "No se pudo verificar el código." },
       );
     } finally {
       setBusy(false);
@@ -112,42 +203,152 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
               {t("01 / Authentication", "01 / Autenticación")}
             </p>
             <h2 className="mt-2 font-display text-3xl uppercase tracking-wide text-slate-100">
-              {t("Administrative access", "Acceso administrativo")}
+              {mfaRequired
+                ? t("Two-factor verification", "Verificación en dos pasos")
+                : mode === "account"
+                  ? t("Sign in", "Iniciar sesión")
+                  : t("Administrative access", "Acceso administrativo")}
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-400">
-              {t("Enter the value of", "Introduce el valor de")}{" "}
-              <code className="font-mono text-xs text-ice">BDR_ADMIN_TOKEN</code>{" "}
-              {t(
-                "from the server. It is saved only in this tab.",
-                "del servidor. Solo se guarda en esta pestaña.",
-              )}
-            </p>
 
-            <form onSubmit={submit} className="mt-7 space-y-4">
-              <label className="block">
-                <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                  {t("Admin token", "Token de administración")}
-                </span>
-                <input
-                  type="password"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder="••••••••••••••••"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={inputClass}
-                />
-              </label>
-              {error ? (
-                <ErrorBox message={"raw" in error ? error.raw : t(error.en, error.es)} />
-              ) : null}
-              <Button type="submit" loading={busy} className="w-full">
-                {t("Enter console", "Entrar en la consola")}
-              </Button>
-            </form>
+            {mfaRequired ? (
+              <>
+                <p className="mt-3 text-sm leading-relaxed text-slate-400">
+                  {t(
+                    "Enter the 6-digit code from your authenticator app. A recovery code (BDR-…) also works.",
+                    "Introduce el código de 6 dígitos de tu app de autenticación. También vale un código de recuperación (BDR-…).",
+                  )}
+                </p>
+                <form onSubmit={submitMFA} className="mt-7 space-y-4">
+                  <label className="block">
+                    <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
+                      {t("Verification code", "Código de verificación")}
+                    </span>
+                    <input
+                      type="text"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="123456"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      spellCheck={false}
+                      className={`${inputClass} font-mono tracking-[0.3em]`}
+                    />
+                  </label>
+                  {error ? (
+                    <ErrorBox message={"raw" in error ? error.raw : t(error.en, error.es)} />
+                  ) : null}
+                  <Button type="submit" loading={busy} className="w-full">
+                    {t("Verify", "Verificar")}
+                  </Button>
+                </form>
+              </>
+            ) : (
+              <>
+                {/* Selector de método: cuenta de usuario (cookie + TOTP
+                    opcional) o bearer de administración. */}
+                <div className="mt-5 grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant={mode === "account" ? "primary" : "ghost"}
+                    onClick={() => { setMode("account"); setError(null); }}
+                  >
+                    {t("User account", "Cuenta de usuario")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={mode === "token" ? "primary" : "ghost"}
+                    onClick={() => { setMode("token"); setError(null); }}
+                  >
+                    {t("Admin token", "Token de administración")}
+                  </Button>
+                </div>
+
+                {mode === "account" ? (
+                  <form onSubmit={submitAccount} className="mt-6 space-y-4">
+                    <label className="block">
+                      <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
+                        Email
+                      </span>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="admin@empresa.test"
+                        autoComplete="username"
+                        autoFocus
+                        spellCheck={false}
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
+                        {t("Password", "Contraseña")}
+                      </span>
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••••••"
+                        autoComplete="current-password"
+                        className={inputClass}
+                      />
+                    </label>
+                    {error ? (
+                      <ErrorBox message={"raw" in error ? error.raw : t(error.en, error.es)} />
+                    ) : null}
+                    <Button type="submit" loading={busy} className="w-full">
+                      {t("Sign in", "Iniciar sesión")}
+                    </Button>
+                    <p className="font-mono text-[10px] leading-relaxed text-slate-500">
+                      {t(
+                        "Session cookie (HttpOnly) + CSRF. Create accounts in Settings → Users.",
+                        "Cookie de sesión (HttpOnly) + CSRF. Crea cuentas en Ajustes → Usuarios.",
+                      )}
+                    </p>
+                  </form>
+                ) : (
+                  <>
+                    <p className="mt-3 text-sm leading-relaxed text-slate-400">
+                      {t("Enter the value of", "Introduce el valor de")}{" "}
+                      <code className="font-mono text-xs text-ice">BDR_ADMIN_TOKEN</code>{" "}
+                      {t(
+                        "from the server. It is saved only in this tab.",
+                        "del servidor. Solo se guarda en esta pestaña.",
+                      )}
+                    </p>
+                    <form onSubmit={submit} className="mt-7 space-y-4">
+                      <label className="block">
+                        <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
+                          {t("Admin token", "Token de administración")}
+                        </span>
+                        <input
+                          type="password"
+                          value={token}
+                          onChange={(e) => setToken(e.target.value)}
+                          placeholder="••••••••••••••••"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className={inputClass}
+                        />
+                      </label>
+                      {error ? (
+                        <ErrorBox message={"raw" in error ? error.raw : t(error.en, error.es)} />
+                      ) : null}
+                      <Button type="submit" loading={busy} className="w-full">
+                        {t("Enter console", "Entrar en la consola")}
+                      </Button>
+                    </form>
+                  </>
+                )}
+              </>
+            )}
 
             <div className="mt-7 border-t border-ink-700 pt-5 font-mono text-[10px] leading-relaxed tracking-wide text-slate-500">
-              <p className="text-slate-400">{t("Local session, no cookies.", "Sesión local, sin cookies.")}</p>
+              <p className="text-slate-400">
+                {mode === "account" && !mfaRequired
+                  ? t("HttpOnly cookie session · audited.", "Sesión con cookie HttpOnly · auditada.")
+                  : t("Local session, no cookies.", "Sesión local, sin cookies.")}
+              </p>
             </div>
           </div>
 

@@ -109,7 +109,7 @@
           <div class="console" aria-hidden="true">
             <div class="console-bar">
               <span class="dots"><i></i><i></i><i></i></span>
-              <span class="console-title">bdr-console — 10.0.20.4:8080</span>
+              <span class="console-title">bdr-console — 198.51.100.10:8080</span>
               <span class="console-live">EN LÍNEA</span>
             </div>
             <div class="console-body">
@@ -432,9 +432,9 @@ POST /api/v1/admin/pg/discover</code></pre>
                 <span>bash</span>
                 <button class="copy" type="button" data-copy="cmd-linux">Copiar</button>
               </div>
-              <pre><code id="cmd-linux">curl -fsSL https://github.com/juansoler/bdr/releases/latest/download/install-linux.sh -o install.sh
-less install.sh
-sudo bash install.sh</code></pre>
+              <pre><code id="cmd-linux">curl -fsSL https://github.com/juansoler/bdr/releases/latest/download/install-linux.sh -o install-linux.sh
+less install-linux.sh
+sudo bash install-linux.sh</code></pre>
             </div>
             <p class="install-note">Sin sudo (Debian minimal, Proxmox): ejecuta el script directamente como root.</p>
           </article>
@@ -466,14 +466,14 @@ docker compose -f docker-compose.prod.yml config -q
 docker compose -f docker-compose.prod.yml run --rm kopia-init
 docker compose -f docker-compose.prod.yml up -d</code></pre>
             </div>
-            <p class="install-note">Incluye Caddy con Let's Encrypt. Los secretos y el dominio van en <code>.env</code>, creado desde la plantilla <code>.env.example</code>.</p>
+            <p class="install-note">Incluye Caddy listo para Let's Encrypt (por defecto emite certificado interno <code>tls internal</code>; borra esa línea del <code>Caddyfile</code> para certificado público). Los secretos y el dominio van en <code>.env</code>, creado desde la plantilla <code>.env.example</code>.</p>
           </article>
         </div>
 
         <ol class="steps reveal">
           <li>
             <span class="step-num">1</span>
-            <div><h3>Entra en el panel</h3><p>Abre <code>http://&lt;servidor&gt;:8080</code> e introduce el token de <code>/etc/bdr/bdr.env</code>.</p></div>
+            <div><h3>Entra en el panel</h3><p>Abre <code>http://&lt;servidor&gt;:8080</code> y entra con el token de <code>/etc/bdr/bdr.env</code> o crea una cuenta de usuario con TOTP opcional.</p></div>
           </li>
           <li>
             <span class="step-num">2</span>
@@ -502,14 +502,9 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
             <span class="chip chip-ok">Completa</span>
           </li>
           <li class="reveal">
-            <span class="rm-phase">Fase 0.5</span>
+            <span class="rm-phase">Fase 1.5</span>
             <div><h3>PostgreSQL, mTLS y KRS</h3><p>mTLS estricto, estado en PostgreSQL y Kopia Repository Server.</p></div>
             <span class="chip chip-ok">Completa</span>
-          </li>
-          <li class="reveal">
-            <span class="rm-phase">Fase 2b</span>
-            <div><h3>Motores de bases de datos</h3><p>SQL Server (RF-40–46) y PostgreSQL: núcleo completo.</p></div>
-            <span class="chip chip-ok">Núcleo listo</span>
           </li>
           <li class="reveal">
             <span class="rm-phase">Fase 2</span>
@@ -517,9 +512,19 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
             <span class="chip chip-ok">Completa</span>
           </li>
           <li class="reveal">
+            <span class="rm-phase">Fase 2b</span>
+            <div><h3>Motores de bases de datos</h3><p>SQL Server y PostgreSQL: backups nativos, cadenas LSN/PITR, cifrado con custodia de certificado. Núcleo completo.</p></div>
+            <span class="chip chip-ok">Núcleo listo</span>
+          </li>
+          <li class="reveal">
             <span class="rm-phase">Fase 3</span>
-            <div><h3>3-2-1 y alta disponibilidad</h3><p>Réplica a S3 con Object Lock, verificación de arranque y HA.</p></div>
+            <div><h3>3-2-1 y alta disponibilidad</h3><p>Replicación automatizada a S3 con Object Lock, verificación de arranque y HA.</p></div>
             <span class="chip chip-next">Próxima</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Fase 4</span>
+            <div><h3>CBT e instant restore</h3><p>Changed Block Tracking, restauración instantánea y multitenancia.</p></div>
+            <span class="chip">Planificado</span>
           </li>
         </ul>
       </div>

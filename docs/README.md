@@ -2,7 +2,7 @@
 
 **Versión del paquete:** 1.3  
 **Fecha:** 19 de noviembre de 2026  
-**Estado:** diseño aprobado; implementación no iniciada.
+**Estado:** los documentos 00–24 son la **especificación de diseño** original (contrato vigente durante la implementación); la implementación real ya cubre las Fases 1, 1.5, 2 y el núcleo de 2b — el estado de cada capacidad está en el README y en `CHANGELOG.md`.
 
 Este índice resume qué contiene cada documento, su estado y de qué depende. El paquete completo está en español; el código y los comentarios técnicos podrán estar en inglés.
 

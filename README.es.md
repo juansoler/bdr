@@ -127,13 +127,14 @@ Si el repositorio es **privado**, los assets de releases no se pueden descargar
 sin autenticación. Opciones:
 
 ```bash
-# Con gh CLI (más cómodo):
-gh release download v0.8.1 -R juansoler/bdr -p install-linux.sh
-sudo bash install.sh
+# Con gh CLI (más cómodo): última release, sin tag
+gh release download -R juansoler/bdr -p install-linux.sh
+sudo bash install-linux.sh
 
 # O con un token en el header:
 curl -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -fsSL https://github.com/juansoler/bdr/releases/latest/download/install-linux.sh -o install.sh
+  -fsSL https://github.com/juansoler/bdr/releases/latest/download/install-linux.sh -o install-linux.sh
+sudo bash install-linux.sh
 ```
 
 </details>
@@ -141,16 +142,41 @@ curl -H "Authorization: Bearer $GITHUB_TOKEN" \
 ### 2 · Entra en el panel
 
 El instalador genera los secretos y arranca el servicio. Conéctate a
-`http://<servidor>:8080` e introduce el token de
-`/etc/bdr/bdr.env` (`BDR_ADMIN_TOKEN`):
+`http://<servidor>:8080` y entra o bien con el token de administración de
+`/etc/bdr/bdr.env`:
 
 ```bash
 sudo grep BDR_ADMIN_TOKEN /etc/bdr/bdr.env
 ```
 
-> **Producción:** pon TLS delante (el stack de Compose incluye Caddy con
-> Let's Encrypt) y sigue el checklist de
+…o crea una cuenta personal (con TOTP opcional) tras entrar:
+**Ajustes → Usuarios**.
+
+> **Puertos por defecto:** TCP `8080` panel + REST API · TCP `8443`
+> listener de agentes (mTLS) · TCP `51515` Kopia Repository Server
+> (opcional) · TCP `80`/`443` Caddy (stack de Compose). Requisitos:
+> servidor Linux (amd64/arm64/arm), macOS o Windows; Kopia `0.23.1`
+> va incluido.
+>
+> **Producción:** pon TLS delante (el stack de Compose incluye Caddy;
+> viene con `tls internal` — borra esa línea para Let's Encrypt) y sigue
+> el checklist de
 > [`deploy/PRODUCTION.md`](deploy/PRODUCTION.md#8-checklist-de-seguridad-antes-de-producción).
+
+#### Verifica una release (recomendado)
+
+```bash
+# 1 · Sumas (descarga los assets con su nombre real antes)
+curl -fsSLO https://github.com/juansoler/bdr/releases/latest/download/SHA256SUMS
+shasum -a 256 -c SHA256SUMS          # o: sha256sum -c SHA256SUMS
+
+# 2 · El canal de actualizaciones está firmado con Ed25519; la clave
+#     pública va embebida en bdr-control (packages/updatekey).
+curl -fsSL -O https://github.com/juansoler/bdr/releases/latest/download/latest.json{,.sig}
+
+# 3 · Procedencia de compilación (attestations de GitHub)
+gh attestation verify bdr-control-linux-amd64.tar.gz -R juansoler/bdr
+```
 
 ### 3 · Instala tu primer agente
 
@@ -336,7 +362,8 @@ incluido.
 
 ```bash
 git clone https://github.com/juansoler/bdr.git && cd bdr
-make build       # exporta el panel y compila bin/bdr-control + bin/bdr-agent
+make web-build   # exporta el panel a apps/server/internal/webui/out (una vez)
+make build       # compila bin/bdr-control + bin/bdr-agent con el panel embebido
 make test        # tests unitarios y de contrato
 make smoke       # servidor + agente reales en localhost
 make smoke-web   # panel embebido: /healthz, SPA, assets y API en el mismo origen

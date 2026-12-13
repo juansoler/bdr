@@ -1,6 +1,6 @@
 module github.com/juansoler/bdr
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/cloudsoda/go-smb2 v0.0.0-20261105190815-95be04a983b8

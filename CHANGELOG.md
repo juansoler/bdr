@@ -2,6 +2,56 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.21.0] — 2026-12-13
+
+### Añadido
+
+- **Login por cuenta en el panel (cookie HttpOnly + CSRF + TOTP)**: junto
+  al token de administración hay un modo *Cuenta de usuario* contra la
+  API de sesiones ya existente (`/auth/login`, `/auth/mfa`,
+  `/auth/logout`). La credencial ya no vive en `sessionStorage` — viaja
+  en una cookie HttpOnly que el JS no puede leer, las mutaciones llevan
+  `X-CSRF-Token` y el segundo factor TOTP (o código de recuperación) se
+  pide en el propio panel. El bearer de administración sigue disponible
+  para quien prefiera ese flujo.
+- **Plantillas de comunidad**: plantillas de issue (bug con versión/
+  componente/área y checklist de secretos, feature request), `config.yml`
+  que deriva vulnerabilidades a Security Advisories y preguntas a
+  Discussions, y plantilla de PR con checklist de pruebas + recordatorio
+  DCO.
+
+### Corregido
+
+- **govulncheck en rojo por la stdlib de Go 1.26.11** (3 vulnerabilidades
+  de `net/http`, GO-2026-xxxx con arreglo en 1.26.12): `go.mod` pasa a
+  `go 1.26.12`; CI compila con la versión fijada.
+- **El job Docker de CI agotaba el disco del runner**: la exportación de
+  la etapa `agents` copiaba también la caché de compilación de Go
+  (1.66 GB). La etapa ahora es un `scratch` solo con los 5 binarios
+  (77 MB), con el compilado en un builder previo.
+- **README**: el snippet de recuperación con `gh` descargaba `v0.8.1` y
+  ejecutaba un fichero con otro nombre (`install.sh` vs
+  `install-linux.sh`); `make build` no exportaba el panel sin
+  `make web-build` previo (documentado en ambos idiomas, con pasos
+  ordenados); añadidas secciones de **puertos por defecto** y de
+  **verificación de releases** (SHA256SUMS, firma Ed25519 del canal y
+  `gh attestation verify`).
+- **Website público**: el `404.html` usaba rutas relativas (en cualquier
+  URL anidada de Pages servía sin CSS y el enlace al inicio daba 404 —
+  ahora rutas absolutas `/bdr/…`); el mockup mostraba una IP privada
+  (ahora RFC 5737); el instalador de ejemplo de macOS apuntaba a
+  `install-linux.sh`; la nota de Caddy aclara que por defecto emite
+  certificado interno (`tls internal`); roadmap reordenado (1 → 1.5 →
+  2 → 2b → 3 → 4) sin jerga interna de requisitos y con la fase 4
+  presente; el paso de acceso al panel menciona las cuentas de usuario
+  con TOTP.
+- **Documentación**: `docs/README.md` ya no dice «implementación no
+  iniciada» (marca la especificación como diseño vigente y remite al
+  README para el estado real); `DEVELOPMENT.md` indica que su estado
+  original es el de la primera vertical slice y actualiza requisitos
+  (Go ≥ 1.26, Kopia 0.23.1, Node ≥ 22); `AGENTS.md` aclara que la ruta
+  del archivo histórico está fuera del repo.
+
 ## [0.20.8] — 2026-12-13
 
 ### Seguridad

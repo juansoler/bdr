@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@/lib/auth";
+import { useAuth, csrfHeader } from "@/lib/auth";
 import { API_BASE } from "@/lib/api";
 import { Button } from "./ui";
 import { keysymFromEvent, modifierKeysyms } from "@/lib/keysym";
@@ -222,7 +222,7 @@ export function ScreenViewer({
 
         const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/screen/sessions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...csrfHeader() },
           credentials: "include",
           body: "{}",
         });

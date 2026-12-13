@@ -1,0 +1,80 @@
+---
+name: Bug report
+description: Report a problem with bdr-control or bdr-agent
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please fill in the details below.
+        For security vulnerabilities, do **not** open a public issue — see [SECURITY.md](../blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `bdr-control --version` / `bdr-agent version`
+      placeholder: v0.21.0
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (bdr-control)
+        - Agent Linux
+        - Agent Windows
+        - Agent macOS
+        - Web panel
+        - Rescue ISO
+        - Docker / Compose
+        - Docs / website
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - File backup (Kopia)
+        - Full image / VSS
+        - Proxmox VM / LXC / P2V
+        - SQL Server engine
+        - PostgreSQL engine
+        - Remote screen / terminal
+        - Scheduling / alerts
+        - Storage (S3 / SMB / local)
+        - Updates
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Expected vs actual behavior, including exact error codes (E_*) and the relevant log lines.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: "control.log / agent.log excerpts (redact secrets, hostnames and IPs if needed)."
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I redacted secrets and personal data from the logs
+          required: true
+        - label: I checked existing issues for duplicates
+          required: true

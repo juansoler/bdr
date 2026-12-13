@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/juansoler/bdr/security/advisories/new
+    about: Report privately via GitHub Security Advisory — never in a public issue (see SECURITY.md).
+  - name: Questions & usage help
+    url: https://github.com/juansoler/bdr/discussions
+    about: Ask how to deploy, configure or operate BDR.

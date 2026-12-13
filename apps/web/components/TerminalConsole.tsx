@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAuth } from "@/lib/auth";
+import { useAuth, csrfHeader } from "@/lib/auth";
 import { API_BASE } from "@/lib/api";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -74,7 +74,7 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         // :8080 — un fetch relativo /api/... nunca llegaría al servidor.
         const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/terminal/sessions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...csrfHeader() },
           credentials: "include",
           body: "{}",
         });

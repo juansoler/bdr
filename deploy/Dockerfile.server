@@ -24,7 +24,7 @@ FROM kopia/kopia:0.23.1 AS kopia-bin
 # internal/ contiene el motor SQL Server (RF-40) que el runner SQL del
 # agente importa: sin ese COPY el build del agente falla o —peor— un agente
 # publicado sin motor responde E_JOB_TYPE a los jobs SQL.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS agents
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS agents-build
 ARG BDR_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -37,12 +37,18 @@ ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 # ($BUILDPLATFORM) y la imagen embarcaría ELF linux con nombre .exe de
 # windows. -X inyecta la versión para que el agente se identifique igual
 # que en los bundles nativos.
-RUN mkdir -p /agents \
+RUN mkdir -p /out \
     && for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
          os=${t%/*}; arch=${t#*/}; \
-         GOOS=$os GOARCH=$arch go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /agents/bdr-agent-$os-$arch ./apps/agent/cmd/bdr-agent || exit 1; \
+         GOOS=$os GOARCH=$arch go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /out/bdr-agent-$os-$arch ./apps/agent/cmd/bdr-agent || exit 1; \
        done \
-    && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /agents/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
+    && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /out/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
+
+# Stage mínimo SOLO con los binarios: la exportación de CI (--output
+# type=local) copia el filesystem entero del stage — con la caché de
+# compilación de Go eran 1.66 GB y el runner se quedaba sin disco.
+FROM scratch AS agents
+COPY --from=agents-build /out/ /agents/
 
 # 4) Servidor: cross-compile del control para la plataforma destino
 # (buildx inyecta TARGETOS/TARGETARCH).

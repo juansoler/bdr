@@ -4,6 +4,8 @@
 // El panel se sirve embebido en el binario del servidor (mismo origen), de
 // modo que BASE es cadena vacía en producción. En desarrollo, con el panel
 // en :3000 y el control en :8080, se fija NEXT_PUBLIC_API_BASE=http://127.0.0.1:8080.
+import { CSRF_STORAGE_KEY } from "@/lib/auth";
+
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || "").replace(/\/+$/, "");
 
 export type AgentStatus = "online" | "offline" | "pending" | "revoked";
@@ -809,15 +811,26 @@ export async function api<T>(
   token: string,
   init: RequestInit = {},
 ): Promise<T> {
+  // Sesión de cookie (login por cuenta): la credencial viaja en la cookie
+  // HttpOnly (credentials: include) y las mutaciones llevan X-CSRF-Token.
+  // Con bearer de administración, la cabecera Authorization manda.
+  const csrf = typeof window !== "undefined" ? window.sessionStorage.getItem(CSRF_STORAGE_KEY) : null;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     cache: "no-store",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init.headers ?? {}),
-    },
+    credentials: "include",
+    headers,
   });
 
   if (!res.ok) {
@@ -837,11 +850,17 @@ export async function api<T>(
   }
 }
 
-// Descarga binaria con autenticación (p. ej. ficheros de un snapshot).
+// Descarga binaria autenticada (p. ej. ficheros de un snapshot): bearer si
+// hay token, cookie de sesión si no (GET: no necesita CSRF).
 export async function apiDownload(path: string, token: string): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const res = await fetch(`${API_BASE}${path}`, {
     cache: "no-store",
-    headers: { Authorization: `Bearer ${token}` },
+    credentials: "include",
+    headers,
   });
   if (!res.ok) {
     throw await parseProblem(res);

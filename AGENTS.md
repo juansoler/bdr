@@ -8,7 +8,8 @@ para que cualquier corrección o feature llegue publicada.
 
 - **Repo canónico:** `github.com/juansoler/bdr` (rama `main`), trabajo local en
   `~/Documents/bdr`.
-- El directorio `~/Documents/backupTool` es un **ARCHIVO histórico**: no
+- El directorio `~/Documents/backupTool` (fuera de este repo) es un
+  **ARCHIVO histórico**: no
   trabajes ahí, no hagas commits ahí.
 - Producto: `bdr-control` (binario único Go con panel Next.js embebido en
   `apps/server/internal/webui/out`) + `bdr-agent` multi-plataforma.
