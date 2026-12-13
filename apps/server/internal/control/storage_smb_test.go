@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -89,8 +90,14 @@ func TestStorageSMBTargetCRUD(t *testing.T) {
 	}
 
 	// Cambio a ruta local: limpia los campos SMB.
+	localPath := "/mnt/backups"
+	if runtime.GOOS == "windows" {
+		// La validación exige ruta absoluta (filepath.IsAbs): una POSIX
+		// no lo es en Windows y el update devolvería 400.
+		localPath = `C:\backups`
+	}
 	status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/storage/targets/"+id, adminToken,
-		contracts.StorageTargetRequest{Name: "nas-local", Kind: "filesystem", Path: "/mnt/backups", Enabled: true})
+		contracts.StorageTargetRequest{Name: "nas-local", Kind: "filesystem", Path: localPath, Enabled: true})
 	if status != http.StatusNoContent {
 		t.Fatalf("update a local: %d", status)
 	}

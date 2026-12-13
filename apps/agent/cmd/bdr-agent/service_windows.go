@@ -86,6 +86,7 @@ func (h *bdrHandler) Execute(args []string, r <-chan svc.ChangeRequest, changes 
 	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	changes <- svc.Status{State: svc.StartPending}
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- h.run(ctx) }()
 	changes <- svc.Status{State: svc.Running, Accepts: accepts}

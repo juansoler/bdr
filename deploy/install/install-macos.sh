@@ -274,7 +274,9 @@ for line in open("/etc/bdr/bdr.env"):
 path = "/Library/LaunchDaemons/local.bdr.control.plist"
 with open(path, "wb") as f:
     plistlib.dump(pl, f)
-os.chmod(path, 0o644)
+# El plist embebe los secretos del bdr.env: solo root (el 0644 por
+# defecto los dejaba legibles para cualquier usuario local).
+os.chmod(path, 0o600)
 os.chown(path, 0, 0)
 PY
     launchctl bootout system/local.bdr.control 2>/dev/null || true

@@ -42,12 +42,27 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	s.lastTick = now
 	s.mu.Unlock()
 
+	// Recalcula las entradas de programación (altas, bajas y cambios de
+	// cron por planes/asignaciones/agentes) antes de evaluar los vencidos.
+	// Sin esto st.Schedule queda vacío y ningún plan de archivo/imagen
+	// programado se ejecuta jamás.
+	s.recomputeSchedule(ctx, now)
+
 	type launch struct{ planID, agentID string }
 	var due []launch
 	var sqlDue []string
 	var sqlVerifyDue []string
 	var offlineAlerts []notifPayload
 	var expiredJobs []string
+
+	// Ventanas fuera de horario: su NextRunAt se avanza en un Update
+	// posterior (mutar bajo el RLock del View sería una carrera con los
+	// writers del store).
+	type windowSkip struct {
+		key  string
+		next time.Time
+	}
+	var windowSkips []windowSkip
 
 	err := s.Store.View(ctx, func(st *store.State) error {
 		offline := s.offlineThreshold(st)
@@ -86,12 +101,17 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		}
 
 		// 3. Jobs programados vencidos.
-		entries := make([]*store.ScheduleEntry, 0, len(st.Schedule))
-		for _, se := range st.Schedule {
-			entries = append(entries, se)
+		type schedRef struct {
+			key string
+			se  *store.ScheduleEntry
 		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].NextRunAt.Before(entries[j].NextRunAt) })
-		for _, se := range entries {
+		entries := make([]schedRef, 0, len(st.Schedule))
+		for k, se := range st.Schedule {
+			entries = append(entries, schedRef{k, se})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].se.NextRunAt.Before(entries[j].se.NextRunAt) })
+		for _, e := range entries {
+			se := e.se
 			if !planEnabled(st, se.PlanID) || !agentActive(st, se.AgentID) {
 				continue
 			}
@@ -114,7 +134,7 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 					if sch, err2 := cron.Parse(p.Schedule); err2 == nil {
 						next = sch.Next(now.In(loc))
 					}
-					se.NextRunAt = next
+					windowSkips = append(windowSkips, windowSkip{key: e.key, next: next})
 					continue
 				}
 			}
@@ -170,6 +190,18 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	if err != nil {
 		s.Logger.Error("tick del programador falló", "error", err.Error())
 		return
+	}
+
+	// Avanza las entradas que cayeron fuera de su ventana horaria.
+	if len(windowSkips) > 0 {
+		_ = s.Store.Update(ctx, func(st *store.State) error {
+			for _, ws := range windowSkips {
+				if se := st.Schedule[ws.key]; se != nil {
+					se.NextRunAt = ws.next
+				}
+			}
+			return nil
+		})
 	}
 
 	// Fuera del View: marcar expirados.

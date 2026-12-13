@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -377,6 +378,11 @@ func TestFixUEFIBootSkipsBIOSImage(t *testing.T) {
 // exec.LookPath lo encuentre (la ejecución real está sustituida por stubExec).
 func installFakeEfibootmgr(t *testing.T) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		// exec.LookPath en Windows no resuelve un script POSIX sin
+		// extensión (#!/bin/sh): el fake depende del PATH de Unix.
+		t.Skip("fake de efibootmgr requiere resolución de PATH POSIX")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "efibootmgr")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {

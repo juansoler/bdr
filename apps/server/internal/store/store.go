@@ -721,6 +721,13 @@ func (s *State) ensureMaps() {
 	}
 }
 
+// Normalize expone normalize para los paquetes que sustituyen el estado
+// completo en caliente (p. ej. la restauración DR): garantiza que los mapas
+// existan y que Meta/Settings queden completos.
+func (s *State) Normalize() {
+	s.normalize()
+}
+
 // normalize completa campos tras cargar estados antiguos.
 func (s *State) normalize() {
 	s.ensureMaps()

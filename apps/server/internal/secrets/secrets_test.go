@@ -3,6 +3,7 @@ package secrets
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -56,7 +57,12 @@ func TestLoadFromFile(t *testing.T) {
 		t.Fatalf("generated=%v err=%v", generated, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("permisos: %v", info.Mode())
+		if runtime.GOOS == "windows" {
+			// Los bits de permisos POSIX no son observables en Windows.
+			t.Logf("permisos no verificables en Windows: %v", info.Mode())
+		} else {
+			t.Fatalf("permisos: %v", info.Mode())
+		}
 	}
 	b2, generated2, err := Load("", path)
 	if err != nil || generated2 {

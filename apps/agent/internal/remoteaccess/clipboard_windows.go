@@ -106,6 +106,10 @@ func (c *clipboardTracker) read() (string, bool) {
 		return "", false
 	}
 	defer procGlobalUnlock.Call(h)
+	// Puntero devuelto por GlobalLock (válido hasta GlobalUnlock del
+	// defer): conversión sancionada por la regla 6 de unsafe, el mismo
+	// patrón que usa golang.org/x/sys/windows en todo su zsyscall. go vet
+	// (-unsafeptr) no puede verificar la procedencia y avisa en falso.
 	u16 := unsafe.Slice((*uint16)(unsafe.Pointer(p)), size/2)
 	for i, c := range u16 {
 		if c == 0 {
@@ -133,6 +137,8 @@ func (c *clipboardTracker) setImpl(text string) error {
 		procGlobalFree.Call(h)
 		return fmt.Errorf("GlobalLock failed")
 	}
+	// Puntero devuelto por GlobalLock (válido hasta GlobalUnlock):
+	// conversión sancionada por la regla 6 de unsafe — ver read().
 	slice := unsafe.Slice((*uint16)(unsafe.Pointer(p)), len(u16))
 	copy(slice, u16)
 	procGlobalUnlock.Call(h)

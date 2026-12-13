@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: gofmt (sin diff)
-        run: test -z "$(gofmt -l apps packages tools)" || { gofmt -l apps packages tools; exit 1; }
+        run: test -z "$(gofmt -l apps packages internal cmd tools)" || { gofmt -l apps packages internal cmd tools; exit 1; }
       - name: go vet
         run: go vet ./...
       - name: go build
@@ -28,6 +28,27 @@ jobs:
         run: ./scripts/check-third-party-notices.sh
       - name: go test
         run: go test -race -count=1 ./...
+
+  go-windows:
+    name: Go (Windows) — build, vet y tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # -unsafeptr=false: el analizador no puede verificar la procedencia
+      # de los punteros que devuelven las APIs de Windows (GlobalLock,
+      # CreateDIBSection…) y marca en falso el patrón sancionado de la
+      # regla 6 de unsafe — el mismo que usa golang.org/x/sys/windows en
+      # todo su zsyscall. En Linux (job «go») el vet corre completo.
+      - name: go vet
+        run: go vet -unsafeptr=false ./...
+      - name: go build
+        run: go build ./...
+      - name: go test
+        run: go test -count=1 ./...
 
   panel:
     name: Panel — typecheck y export estático
@@ -60,16 +81,26 @@ jobs:
           ! grep -R -q '__BDR_' _site
 
   docker-agents:
-    name: Docker — etapa agents (regresión de COPY)
+    name: Docker — etapa agents (regresión de COPY y GOOS/GOARCH)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       # La etapa agents del Dockerfile copia rutas selectivas (packages,
       # internal, apps/agent): si el agente pasa a importar un árbol nuevo
       # del módulo y el COPY no se actualiza, el fallo solo aparecía en el
-      # release. Este job lo detecta en cada push a main.
-      - name: Compilar la etapa agents
-        run: docker build --target agents -f deploy/Dockerfile.server .
+      # release. Este job lo detecta en cada push a main. Además verifica
+      # que cada binario sea de SU arquitectura (el GOOS/GOARCH ausente
+      # compilaba todo para el host y empaquetaba ELF como .exe).
+      - name: Compilar la etapa agents y exportar los binarios
+        run: docker build --target agents -f deploy/Dockerfile.server --output type=local,dest=_agents-out .
+      - name: Verificar arquitecturas de los binarios
+        run: |
+          file _agents-out/agents/bdr-agent-linux-amd64   | grep -q 'ELF 64-bit.*x86-64'
+          file _agents-out/agents/bdr-agent-linux-arm64   | grep -q 'ELF 64-bit.*ARM aarch64'
+          file _agents-out/agents/bdr-agent-darwin-amd64  | grep -q 'Mach-O 64-bit.*x86_64'
+          file _agents-out/agents/bdr-agent-darwin-arm64  | grep -q 'Mach-O 64-bit.*arm64'
+          file _agents-out/agents/bdr-agent-windows-amd64.exe | grep -q 'PE32+'
+          echo "arquitecturas OK"
 
   secrets:
     name: Secretos — gitleaks

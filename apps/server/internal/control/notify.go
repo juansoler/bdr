@@ -5,14 +5,17 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -343,7 +346,7 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 	if err != nil {
 		password = ""
 	}
-	addr := fmt.Sprintf("%s:%d", settings.SMTPHost, settings.SMTPPort)
+	addr := net.JoinHostPort(settings.SMTPHost, strconv.Itoa(settings.SMTPPort))
 	from := settings.SMTPFrom
 	if from == "" {
 		from = "bdr@localhost"
@@ -355,9 +358,9 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 		a.FirstAt.Format(time.RFC3339), a.LastAt.Format(time.RFC3339), a.Count, a.ID,
 	)
 	msg := bytes.Join([][]byte{
-		[]byte("From: " + from),
-		[]byte("To: " + strings.Join(settings.SMTPTo, ", ")),
-		[]byte("Subject: " + subject),
+		[]byte("From: " + headerSafe(from)),
+		[]byte("To: " + headerSafe(strings.Join(settings.SMTPTo, ", "))),
+		[]byte("Subject: " + headerSafe(subject)),
 		[]byte("MIME-Version: 1.0"),
 		[]byte("Content-Type: text/plain; charset=UTF-8"),
 		[]byte(""),
@@ -370,18 +373,33 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 	}
 	_ = ctx // net/smtp no soporta contexto; el timeout del cliente SMTP es fijo
 	if settings.SMTPStartTLS {
-		c, err := smtp.Dial(addr)
-		if err != nil {
-			return "error: " + err.Error()
+		// Dial con timeout + deadline fija: un servidor SMTP colgado no
+		// debe bloquear indefinidamente el worker de notificaciones.
+		conn, derr := net.DialTimeout("tcp", addr, 15*time.Second)
+		if derr != nil {
+			return "error: " + derr.Error()
+		}
+		_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+		c, cerr := smtp.NewClient(conn, settings.SMTPHost)
+		if cerr != nil {
+			_ = conn.Close()
+			return "error: " + cerr.Error()
 		}
 		defer c.Close()
-		if err := c.Hello("github.com/juansoler/bdr"); err != nil {
+		// Dominio EHLO: RFC 5321 exige un hostname (sin "/" ni CR/LF).
+		helloDomain := headerSafe(hostnameFromAddr(from))
+		if helloDomain == "" {
+			helloDomain = "localhost"
+		}
+		if err := c.Hello(helloDomain); err != nil {
 			return "error: " + err.Error()
 		}
-		if ok, _ := c.Extension("STARTTLS"); ok {
-			if err := c.StartTLS(nil); err != nil {
-				return "error: " + err.Error()
-			}
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			// SMTPStartTLS exige cifrado: nunca degradar a texto plano.
+			return "error: el servidor SMTP no soporta STARTTLS"
+		}
+		if err := c.StartTLS(&tls.Config{ServerName: settings.SMTPHost}); err != nil {
+			return "error: " + err.Error()
 		}
 		if auth != nil {
 			if err := c.Auth(auth); err != nil {
@@ -417,4 +435,23 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 		return "error: " + err.Error()
 	}
 	return "ok"
+}
+
+// headerSafe elimina CR/LF de un valor de cabecera SMTP (inyección de
+// cabeceras: el título lleva el hostname/título de la alerta).
+func headerSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// hostnameFromAddr extrae el dominio de una dirección email para el EHLO.
+func hostnameFromAddr(addr string) string {
+	if i := strings.LastIndex(addr, "@"); i >= 0 && i+1 < len(addr) {
+		return addr[i+1:]
+	}
+	return ""
 }

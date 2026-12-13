@@ -2,6 +2,134 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.7] — 2026-12-13
+
+### Corregido
+
+- **Los planes de archivo/imagen programados nunca se ejecutaban**: `recomputeSchedule`
+  —la única función que rellena `st.Schedule`— era código muerto: ningún
+  tick del programador la llamaba, así que ningún plan con cron lanzaba
+  jobs por sí solo. Ahora el tick recalcula las entradas de programación
+  en cada ciclo (como decía su comentario), y el avance de `NextRunAt`
+  para planes fuera de ventana horaria se mueve a un `Update` posterior
+  (mutarlo bajo el `RLock` del `View` era una carrera con los writers).
+
+- **Deadlock permanente del servidor al cambiar el destino de un plan**:
+  `PATCH /api/v1/admin/backup-plans/{id}` con `storage_target_id` llamaba a
+  `Store.View` (RLock) dentro de `Store.Update` (Lock) a través de
+  `validatePlanRequest` — el `sync.RWMutex` global quedaba bloqueado para
+  siempre y el proceso dejaba de responder a todo. La validación ahora
+  consulta el estado de la transacción en curso.
+
+- **El login con TOTP rechazaba todo código (y el step-up también)**:
+  `handleAuthMFA` y `handleAuthStepUp` verificaban el TOTP contra el
+  secreto CIFRADO (`v1:…`) en vez del secreto descifrado con la caja de
+  secretos — cualquier usuario con 2FA quedaba bloqueado salvo códigos de
+  recuperación, y el step-up nunca completaba.
+
+- **Crash irrecuperable («concurrent map iteration and map write») en la
+  exportación DR**: el bundle copiaba el estado con `cp := *st` (copia
+  superficial que comparte los 24 mapas con el store vivo) y serializaba
+  fuera del lock. Ahora se serializa DENTRO del `View` y se deserializa
+  fuera; además el restore DR normaliza mapas ausentes, el decrypt
+  valida la longitud del nonce (panic en `gcm.Open` con bundles
+  corruptos) y `handleProxmoxStorage` ya no dereferencia un error nil con
+  la API de Proxmox en error HTTP.
+
+- **Truncado silencioso de backups de imagen ante errores de I/O o VSS**:
+  cualquier error de lectura a mitad de disco (sombra VSS invalidada por
+  falta de espacio, dispositivo caído) recortaba la imagen al offset del
+  fallo, la sellaba como completa y el job terminaba en verde con un
+  punto de restauración incompleto. La cola ilegible solo se tolera
+  ahora en los últimos 16 MiB del disco (redondeo del tamaño reportado
+  por Windows); cualquier otro error aborta con `E_IMAGE_CAPTURE`.
+
+- **Corrupción de capturas VSS/NTFS con exclusiones y clúster ≠ 4 KiB**:
+  si la consulta de geometría NTFS fallaba, se aplicaban las exclusiones
+  por LCN asumiendo clústeres de 4 KiB — en volúmenes con clústeres
+  mayores (64 KiB en discos de datos/SQL) el put a cero caía en archivos
+  arbitrarios o en la MFT. Sin geometría fiable se captura el volumen
+  completo sin exclusiones (máscara conservadora), como ya documentaba
+  el llamador.
+
+- **La enumeración de discos Linux no pedía metadatos de partición**:
+  `lsblk -o` sin `PARTTYPE/FSTYPE/LABEL/UUID/MOUNTPOINT` hacía que
+  `roleFromGUID` nunca viera el GUID ESP — ningún bare-metal restore ni
+  P2V de Linux reparaba el arranque UEFI. Se piden las columnas (con
+  degradación al conjunto básico en util-linux < 2.23).
+
+- **El pegado remoto tumbaba el helper de pantalla en Windows**:
+  `inputDrainSource` se construía sin asignar `clip`, de modo que el
+  primer `msgClipboardSet` dereferenciaba nil y mataba `screenhelper`.
+
+- **El bridge RFB pedía updates con la geometría desplazada 2 bytes**:
+  `FramebufferUpdateRequest` escribía el ancho en `y` y el alto en
+  `width`, dejando `height = 0` — Screen Sharing de macOS y el fallback
+  `x11vnc` no recibían actualizaciones coherentes.
+
+- **La comparación de versiones trataba las pre-releases como 0.0.0**:
+  `selfupdate.splitVer` retornaba `[0,0,0]` para cualquier versión con
+  sufijo (`-rc1`, `+build`) — el `return` saltaba antes de parsear el
+  triple. Rompía los checks de actualización y provocaba `E_AGENT_OLD`
+  contra agentes pre-release.
+
+- **Las alertas por email con STARTTLS fallaban siempre y las cabeceras
+  no se sanitizaban**: `c.StartTLS(nil)` falla siempre en Go (sin
+  `ServerName`) y el `EHLO` enviaba `github.com/juansoler/bdr` (inválido
+  por RFC 5321). Ahora: TLS con `ServerName` del host, `EHLO` derivado
+  del dominio del remitente, `STARTTLS` obligatorio cuando se pide (sin
+  downgrade a texto plano), dial con timeout y cabeceras `From`/`To`/
+  `Subject` sanitizadas contra inyección de `\r\n`.
+
+- **Las contraseñas de custodia de certificados SQL se exponían por la
+  API de jobs**: los payloads y resultados de jobs se redactan
+  (`[REDACTED]`) en las claves `*password*`/`*secret*`/`*token*` antes
+  de servirlos — el listado y el detalle son legibles por el rol viewer
+  y el job de custodia llevaba la contraseña de la clave privada en
+  claro.
+
+### Seguridad
+
+- **Inyección de comandos en los instaladores generados vía cabecera
+  `Host`**: sin `--public-url`, la URL del servidor se interpolaba desde
+  `r.Host` tal cual dentro de comillas dobles de scripts bash/PowerShell
+  que el cliente ejecuta como root/Administrator; Go acepta `$()` y
+  amigos en esa cabecera. Ahora el host se valida contra un conjunto
+  seguro (hostname/IP:puerto) y los valores se interpolan entre comillas
+  simples con escape específico de sh/PowerShell.
+
+- **Los secretos del servidor en Windows ya no viven en variables de
+  entorno de máquina** (legibles por cualquier usuario local): el
+  servicio carga `bdr.env` —con ACL restringida a SYSTEM y
+  administradores mediante SID conocido (`*S-1-5-32-544`, válido en
+  Windows no inglés)— con el nuevo flag `--env-file`; la instalación
+  limpia las variables de máquina que dejaran instalaciones previas.
+
+- **El plist de launchd con los secretos ya no es world-readable**:
+  0600 + root:wheel en las tres variantes del instalador (el heredoc
+  POSIX además XML-escapa los valores y pasa `--kopia-binary`).
+
+### Añadido
+
+- **`bdr-control --env-file <ruta>`**: carga KEY=VALUE en el entorno del
+  proceso antes de leer ninguna variable (equivalente a
+  `EnvironmentFile` de systemd); lo usa el instalador de Windows.
+
+### CI
+
+- **Nueva fase Windows** en CI: `go vet -unsafeptr=false` (el analizador
+  marca en falso el patrón sancionado de syscalls de Windows que usa
+  también `golang.org/x/sys/windows`), `go build` y `go test` completos.
+- **gofmt cubre `internal/` y `cmd/`** (antes solo apps/packages/tools) y
+  el job Docker verifica con `file` que cada binario de agente de la
+  imagen sea de su arquitectura (el `GOOS`/`GOARCH` ausente compilaba
+  todo para el host: ELF linux empaquetados como `bdr-agent-*.exe`).
+- **La imagen Docker inyecta la versión** (`-X …version.Version`) en
+  bdr-control y los agentes (`BDR_VERSION` desde el tag).
+- Fake de Kopia de los tests compilado con Go (multiplataforma) en vez
+  de scripts `#!/bin/sh` que no ejecutaban en Windows; tests de permisos
+  POSIX y rutas absolutas POSIX adaptados a Windows.
+
 ## [0.20.6] — 2026-12-12
 
 ### Corregido

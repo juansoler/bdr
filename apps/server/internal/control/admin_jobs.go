@@ -34,12 +34,39 @@ func jobView(j *store.Job) contracts.JobView {
 		LeaseUntil: j.LeaseUntil, CancelRequestedAt: j.CancelRequestedAt,
 	}
 	if len(j.Payload) > 0 {
-		v.Payload = json.RawMessage(j.Payload)
+		v.Payload = json.RawMessage(redactSensitiveJSON(j.Payload))
 	}
 	if len(j.Result) > 0 {
-		v.Result = json.RawMessage(j.Result)
+		v.Result = json.RawMessage(redactSensitiveJSON(j.Result))
 	}
 	return v
+}
+
+// redactSensitiveJSON sustituye los valores de claves sensibles (contraseñas,
+// secretos, tokens) antes de exponer el payload/result de un job por la API:
+// el listado y el detalle son legibles por el rol viewer y, p. ej., el job de
+// custodia de certificados SQL lleva la contraseña de la clave privada.
+func redactSensitiveJSON(raw []byte) []byte {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw
+	}
+	redacted := false
+	for k := range m {
+		lk := strings.ToLower(k)
+		if strings.Contains(lk, "password") || strings.Contains(lk, "secret") || strings.Contains(lk, "token") {
+			m[k] = "[REDACTED]"
+			redacted = true
+		}
+	}
+	if !redacted {
+		return raw
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // --- Lista y detalle ---

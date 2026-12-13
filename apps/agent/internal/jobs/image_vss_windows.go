@@ -565,8 +565,13 @@ func buildNTFSShadowMask(
 ) (*clusterMask, error) {
 	bytesPerCluster, totalClusters, err := queryNTFSVolumeGeometry(shadowHandle)
 	if err != nil {
+		// Sin geometría fiable NO se pueden aplicar exclusiones basadas en
+		// LCN: con un tamaño de clúster supuesto distinto del real, el
+		// put a cero caería en archivos arbitrarios del volumen (o en la
+		// MFT). Se captura todo (máscara todo-asignado) y se propaga el
+		// error al llamante para que decida.
 		mask := newAllAllocatedMask(partSize, 4096)
-		applyAllExclusionsToShadow(ctx, shadowDevice, mountPoints, excludes, part, matchedExcludes, mask, log, progress)
+		progress("warning: NTFS volume geometry unavailable; capturing the volume complete, without folder exclusions")
 		return mask, err
 	}
 

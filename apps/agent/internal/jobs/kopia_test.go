@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -196,7 +197,12 @@ func TestValidateRestoreItem(t *testing.T) {
 }
 
 func TestValidateRestoreDestination(t *testing.T) {
-	if err := ValidateRestoreDestination("/tmp/restore", false); err != nil {
+	abs := "/tmp/restore"
+	if runtime.GOOS == "windows" {
+		// Una ruta POSIX no es absoluta para filepath.IsAbs en Windows.
+		abs = `C:\restore`
+	}
+	if err := ValidateRestoreDestination(abs, false); err != nil {
 		t.Fatalf("destino absoluto rechazado: %v", err)
 	}
 	for _, dest := range []string{"", "relativo/destino"} {

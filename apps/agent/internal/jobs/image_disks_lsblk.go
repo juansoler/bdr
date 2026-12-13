@@ -38,8 +38,17 @@ type lsblkPart struct {
 // enumerateDisksLinux lista discos fijos (no extraíbles, no bucle) con sus
 // particiones vía `lsblk -b -J`. Índice = orden de enumeración.
 func enumerateDisksLinux() ([]pkgimg.Disk, error) {
+	// PARTTYPE/FSTYPE/LABEL/UUID/MOUNTPOINT alimentan roleFromGUID (detección
+	// de ESP/recovery/swap) y los metadatos del manifiesto: sin PARTTYPE,
+	// ninguna partición queda marcada como ESP y la reparación de arranque
+	// UEFI se salta siempre. PARTTYPE requiere util-linux ≥ 2.23; ante un
+	// lsblk antiguo se degrada al conjunto básico (captura sin roles).
 	out, err := runProbe(30, "lsblk", "-b", "-J", "-o",
-		"NAME,SIZE,TYPE,RM,RO,PTTYPE,MODEL,SERIAL,LOG-SEC")
+		"NAME,SIZE,TYPE,RM,RO,PTTYPE,MODEL,SERIAL,LOG-SEC,PARTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINT")
+	if err != nil {
+		out, err = runProbe(30, "lsblk", "-b", "-J", "-o",
+			"NAME,SIZE,TYPE,RM,RO,PTTYPE,MODEL,SERIAL,LOG-SEC")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("lsblk: %s", err.Error())
 	}

@@ -104,6 +104,10 @@ func decryptDRBundle(passphrase string, b DRBundle) (*drPlainPayload, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Un nonce de longitud incorrecta provoca un panic en gcm.Open.
+	if len(nonce) != gcm.NonceSize() {
+		return nil, errors.New("bundle DR corrupto: nonce inválido")
+	}
 	raw, err := gcm.Open(nil, nonce, ct, nil)
 	if err != nil {
 		return nil, errors.New("passphrase incorrecta o bundle DR corrupto")
@@ -131,16 +135,30 @@ func (s *Server) handleDRExport(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, maxBodyAdmin) {
 		return
 	}
-	var payload drPlainPayload
-	payload.Version = drBundleVersion
+	var stateRaw []byte
 	if err := s.Store.View(r.Context(), func(st *store.State) error {
-		cp := *st
-		payload.State = &cp
+		// Copia profunda serializando DENTRO del View: una copia
+		// superficial (`cp := *st`) comparte los mapas con el store vivo
+		// y serializar fuera del lock provoca «concurrent map iteration
+		// and map write» — un fatal irrecuperable del proceso.
+		b, merr := json.Marshal(st)
+		if merr != nil {
+			return merr
+		}
+		stateRaw = b
 		return nil
 	}); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
+	var snap store.State
+	if err := json.Unmarshal(stateRaw, &snap); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	var payload drPlainPayload
+	payload.Version = drBundleVersion
+	payload.State = &snap
 	if s.CA != nil {
 		certPEM, keyPEM, err := s.CA.ExportPEM()
 		if err != nil {
@@ -187,6 +205,9 @@ func (s *Server) handleDRRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Store.Update(r.Context(), func(st *store.State) error {
 		*st = *payload.State
+		// El bundle puede haberse generado con mapas ausentes (JSON
+		// omite los nil); sin esto, el primer write posterior panica.
+		st.Normalize()
 		return nil
 	}); err != nil {
 		s.internalError(w, r, err)

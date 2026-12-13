@@ -25,6 +25,7 @@ FROM kopia/kopia:0.23.1 AS kopia-bin
 # agente importa: sin ese COPY el build del agente falla o —peor— un agente
 # publicado sin motor responde E_JOB_TYPE a los jobs SQL.
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS agents
+ARG BDR_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -32,18 +33,23 @@ COPY packages ./packages
 COPY internal ./internal
 COPY apps/agent ./apps/agent
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+# GOOS/GOARCH explícitos por binario: sin ellos todo compila para el host
+# ($BUILDPLATFORM) y la imagen embarcaría ELF linux con nombre .exe de
+# windows. -X inyecta la versión para que el agente se identifique igual
+# que en los bundles nativos.
 RUN mkdir -p /agents \
     && for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
          os=${t%/*}; arch=${t#*/}; \
-         go build -ldflags "-s -w" -o /agents/bdr-agent-$os-$arch ./apps/agent/cmd/bdr-agent || exit 1; \
+         GOOS=$os GOARCH=$arch go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /agents/bdr-agent-$os-$arch ./apps/agent/cmd/bdr-agent || exit 1; \
        done \
-    && go build -ldflags "-s -w" -o /agents/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
+    && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" -o /agents/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
 
 # 4) Servidor: cross-compile del control para la plataforma destino
 # (buildx inyecta TARGETOS/TARGETARCH).
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
+ARG BDR_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -51,7 +57,7 @@ COPY . .
 # El panel se trae desde la fase "panel" con COPY --from: cada fase tiene su
 # propio sistema de ficheros, un `cp` de RUN no puede ver /app/out.
 COPY --from=panel /app/out/ ./apps/server/internal/webui/out/
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$BDR_VERSION" \
     -o /out/bdr-control ./apps/server/cmd/bdr-control
 
 FROM alpine:3.20

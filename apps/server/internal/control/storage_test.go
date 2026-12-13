@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -71,13 +72,7 @@ func fakeS3(t *testing.T) *httptest.Server {
 // fakeKopia escribe un binario kopia que registra invocaciones.
 func fakeKopia(t *testing.T) (string, string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls.log")
-	bin := filepath.Join(dir, "fake-kopia")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\nexit 0\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	bin, log, _ := buildFakeKopia(t, false, false)
 	return bin, log
 }
 
@@ -229,13 +224,7 @@ func TestStorageVerifyAndSync(t *testing.T) {
 // mensaje de contraseña inválida (repo ajeno) y acepta todo lo demás.
 func fakeKopiaConnectFails(t *testing.T) (string, string) {
 	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls.log")
-	bin := filepath.Join(dir, "fake-kopia")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\ncase \"$*\" in *connect*) echo 'ERROR: invalid repository password' >&2; exit 1;; esac\nexit 0\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	bin, log, _ := buildFakeKopia(t, true, false)
 	return bin, log
 }
 
@@ -326,7 +315,12 @@ func TestStorageAdoptRepoPassword(t *testing.T) {
 
 	// Contraseña correcta: el fake acepta todo → connect OK y contraseña
 	// adoptada entregada al agente y revelable por break-glass.
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if runtime.GOOS == "windows" {
+		// El binario es un PE: sobrescribirlo con un script POSIX lo
+		// corrompe. Se recompila el fake «acepta todo» sobre la MISMA
+		// ruta para conservar el calls.log del caso.
+		buildFakeKopiaAt(t, bin, callsLog, "", false, false)
+	} else if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/storage/targets/"+target["id"], adminToken,

@@ -24,53 +24,7 @@ import (
 // sobre un fichero de usuarios). Devuelve la ruta del binario y rutas de apoyo.
 func newFakeKopia(t *testing.T) (bin, callsLog, usersFile string) {
 	t.Helper()
-	dir := t.TempDir()
-	callsLog = filepath.Join(dir, "calls.log")
-	usersFile = filepath.Join(dir, "users.txt")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + callsLog + "\n"
-	script += `
-cmd=""
-for a in "$@"; do
-  case "$a" in
-    server|users|list|add|set|delete|info) cmd="$cmd $a" ;;
-  esac
-done
-case "$cmd" in
-  *"users list"*)
-    if [ -f ` + usersFile + ` ]; then
-      printf '['
-      first=yes
-      while IFS= read -r u; do
-        [ $first = yes ] || printf ','
-        printf '{"username":"%s"}' "$u"
-        first=no
-      done < ` + usersFile + `
-      printf ']'
-    else
-      printf '[]'
-    fi
-    exit 0
-    ;;
-  *"users add"*|*"users set"*)
-    u=""
-    for a in "$@"; do case "$a" in *@*) u="$a" ;; esac; done
-    echo "$u" >> ` + usersFile + `
-    exit 0
-    ;;
-  *"users delete"*)
-    u=""; for a in "$@"; do case "$a" in *@*) u="$a" ;; esac; done
-    grep -v "^$u$" ` + usersFile + ` > ` + usersFile + `.tmp 2>/dev/null
-    mv ` + usersFile + `.tmp ` + usersFile + `
-    exit 0
-    ;;
-esac
-exit 0
-`
-	bin = filepath.Join(dir, "fake-kopia")
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return bin, callsLog, usersFile
+	return buildFakeKopia(t, false, true)
 }
 
 // krsEnv agrupa el servidor de pruebas y su estado.

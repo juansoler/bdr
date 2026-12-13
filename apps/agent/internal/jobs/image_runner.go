@@ -40,6 +40,14 @@ var imageSegmentSize = int64(16 << 20)
 // fragmentado cuesta 4 MiB subidos en vez de 64 MiB.
 var captureRunSize = int64(4 << 20) // 64 MiB
 
+// maxUnreadableTail es la tolerancia de cola ilegible en capturas de
+// disco: solo se recorta la imagen si el primer offset ilegible está
+// dentro de los últimos 16 MiB del disco (redondeo del tamaño reportado
+// por Windows). Cualquier fallo antes (sombras VSS invalidadas, discos
+// que desaparecen) aborta la captura en vez de sellar una imagen
+// truncada como completa.
+const maxUnreadableTail = 16 << 20
+
 // ImageRunner captura imágenes completas de disco (equipos físicos).
 type ImageRunner struct {
 	DataDir     string
@@ -263,10 +271,15 @@ func captureSource(ctx context.Context, dest uploadDest, src io.ReaderAt, disk p
 			}
 		}
 		if n == 0 && rerr != nil && rerr != io.EOF {
-			// Cola ilegible (discos con tamaño redondeado en Windows):
-			// recorta al último offset legible y termina el disco. Un fallo
-			// en el primer segmento es un disco realmente ilegible.
-			if seg > 0 {
+			// Cola ilegible (discos con tamaño redondeado en Windows): solo
+			// se tolera cuando el fallo está en el TRAMO FINAL del disco —
+			// el tamaño reportado puede exceder el final real legible por
+			// encima. Un error lejos del final (sombra VSS invalidada,
+			// dispositivo caído) es un fallo real: abortar en vez de sellar
+			// una imagen truncada como si fuera completa. Un fallo en el
+			// primer segmento es un disco realmente ilegible.
+			remaining := total - offset
+			if seg > 0 && remaining <= maxUnreadableTail {
 				disk.TotalBytes = offset
 				progress(*bytesDone, 0, fmt.Sprintf(
 					"warning: disk %d: unreadable tail from offset %d; trimmed to the readable end", idx, offset))

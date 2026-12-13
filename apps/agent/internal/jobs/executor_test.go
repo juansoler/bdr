@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -170,7 +171,7 @@ func TestExecuteRestoreItems(t *testing.T) {
 	if fr.restores[0].Source != "snap1/a.txt" || fr.restores[1].Source != "snap1/sub/b.txt" {
 		t.Fatalf("orígenes inesperados: %+v", fr.restores)
 	}
-	if fr.restores[0].Destination != dest+"/a.txt" {
+	if fr.restores[0].Destination != filepath.Join(dest, "a.txt") {
 		t.Fatalf("destino inesperado: %s", fr.restores[0].Destination)
 	}
 	var result contracts.RestoreJobResult
@@ -210,7 +211,7 @@ func TestExecuteRestoreEnSitio(t *testing.T) {
 	if _, err := ex.Execute(context.Background(), job, RunOptions{}); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if fr.restores[0].Destination != base+"/a.txt" {
+	if fr.restores[0].Destination != filepath.Join(base, "a.txt") {
 		t.Fatalf("destino en sitio = %s", fr.restores[0].Destination)
 	}
 }

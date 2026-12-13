@@ -162,13 +162,13 @@ type LXC struct {
 
 // Manifest es el documento completo de imagen.
 type Manifest struct {
-	SchemaVersion            int          `json:"schema_version"`
-	ManifestID               string       `json:"manifest_id"`
-	RunID                    string       `json:"run_id"`
-	AgentID                  string       `json:"agent_id"`
-	Host                     Host         `json:"host"`
-	Kind                     string       `json:"kind"` // "image" | "vm" | "lxc"
-	ImageMode                ImageMode    `json:"image_mode"`
+	SchemaVersion int       `json:"schema_version"`
+	ManifestID    string    `json:"manifest_id"`
+	RunID         string    `json:"run_id"`
+	AgentID       string    `json:"agent_id"`
+	Host          Host      `json:"host"`
+	Kind          string    `json:"kind"` // "image" | "vm" | "lxc"
+	ImageMode     ImageMode `json:"image_mode"`
 	// Consistency es un conjunto cerrado: crash_consistent | app_consistent |
 	// filesystem_consistent | cold_stopped | cold_shutdown | quiesced |
 	// live_unquiesced. Los tres primeros son históricos; los cuatro últimos

@@ -726,8 +726,12 @@ func (s *Server) handleProxmoxStorage(w http.ResponseWriter, r *http.Request, id
 	body, status, cerr := s.pveClient(r.Context(), p,
 		"/api2/json/nodes/"+url.PathEscape(node)+"/storage")
 	if cerr != nil || status != 200 {
+		detail := ""
+		if cerr != nil {
+			detail = firstLines(cerr.Error(), 1)
+		}
 		s.problem(w, r, http.StatusBadGateway, "E_PVE_UNREACHABLE",
-			fmt.Sprintf("No se pudo consultar el storage del nodo (HTTP %d): %s", status, firstLines(cerr.Error(), 1)))
+			fmt.Sprintf("No se pudo consultar el storage del nodo (HTTP %d): %s", status, detail))
 		return
 	}
 	var parsed struct {

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -70,6 +71,12 @@ func TestSaveLoadPermissions(t *testing.T) {
 		t.Fatalf("contenido inesperado")
 	}
 	keyPath, certPath, caPath := Paths(dir)
+	if runtime.GOOS == "windows" {
+		// Los bits de permisos POSIX no son observables en Windows
+		// (os.Stat reporta 0666 para todo): la verificación 0600 es
+		// específica de Unix.
+		t.Skip("permisos POSIX no observables en Windows")
+	}
 	for _, p := range []string{keyPath, certPath, caPath} {
 		info, err := os.Stat(p)
 		if err != nil {

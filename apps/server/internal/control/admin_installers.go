@@ -189,7 +189,44 @@ func (s *Server) publicURLFor(r *http.Request) string {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	host := safeScriptHost(r.Host)
+	if host == "" {
+		host = "localhost"
+	}
+	return scheme + "://" + host
+}
+
+// safeScriptHost valida que el Host pueda interpolarse en los instaladores
+// generados (bash/PowerShell que el cliente ejecuta como root/Administrator):
+// solo hostname/IP:puerto. Go acepta sub-delimitadores como $( ) ; & en la
+// cabecera Host; sin --public-url configurado acabarían dentro de comillas
+// dobles de un script — ejecución remota de comandos. Ante cualquier otro
+// carácter se devuelve vacío (el llamante usa un fallback inofensivo).
+func safeScriptHost(host string) string {
+	if host == "" {
+		return ""
+	}
+	for _, r := range host {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '.' || r == '-' || r == ':' || r == '[' || r == ']':
+		default:
+			return ""
+		}
+	}
+	return host
+}
+
+// shSingleQuote prepara un valor para interpolarse entre comillas simples
+// de POSIX sh (el contenido de '…' es literal; se cierra y se reabre ante ').
+func shSingleQuote(v string) string {
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
+// psSingleQuote prepara un valor para interpolarse entre comillas simples
+// de PowerShell (se escapa duplicando la comilla simple).
+func psSingleQuote(v string) string {
+	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
 }
 
 // linuxInstallerScript genera el instalador bash: descarga el binario, lo
@@ -235,8 +272,8 @@ fi
 	}
 	return strings.ReplaceAll("#!/bin/sh\n"+header+
 		"set -e\n"+
-		`SERVER="`+serverURL+`"`+"\n"+
-		`TOKEN="`+token+`"`+"\n"+
+		"SERVER="+shSingleQuote(serverURL)+"\n"+
+		"TOKEN="+shSingleQuote(token)+"\n"+
 		`OSARCH="`+osarch+`"`+"\n"+
 		`BIN_DIR="${BDR_INSTALL_DIR:-/usr/local/bin}"`+"\n"+
 		`DATA_DIR="${BDR_DATA_DIR:-/var/lib/bdr-agent}"`+"\n"+
@@ -325,8 +362,8 @@ if ((Test-Path "$DataDir\agent.json") -and ($env:BDR_FORCE_REENROLL -ne "1")) {
 	}
 	return header +
 		"$ErrorActionPreference = \"Stop\"\r\n" +
-		`$Server = "` + serverURL + `"` + "\r\n" +
-		`$Token = "` + token + `"` + "\r\n" +
+		"$Server = " + psSingleQuote(serverURL) + "\r\n" +
+		"$Token = " + psSingleQuote(token) + "\r\n" +
 		`$OsArch = "` + osarch + `"` + "\r\n" +
 		`$Dir = "$env:ProgramFiles\BDR"` + "\r\n" +
 		`$DataDir = "$env:ProgramData\BDR"` + "\r\n" +
@@ -398,8 +435,8 @@ fi
 	}
 	return strings.ReplaceAll("#!/bin/sh\n"+header+
 		"set -e\n"+
-		`SERVER="`+serverURL+`"`+"\n"+
-		`TOKEN="`+token+`"`+"\n"+
+		"SERVER="+shSingleQuote(serverURL)+"\n"+
+		"TOKEN="+shSingleQuote(token)+"\n"+
 		`OSARCH="`+osarch+`"`+"\n"+
 		`BIN_DIR="${BDR_INSTALL_DIR:-/usr/local/bin}"`+"\n"+
 		`DATA_DIR="${BDR_DATA_DIR:-/Library/Application Support/BDR}"`+"\n"+

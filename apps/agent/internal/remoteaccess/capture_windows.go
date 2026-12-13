@@ -147,7 +147,7 @@ func (g *gdiCapture) resize(sdc uintptr, w, h int) error {
 	}
 	g.memDC = syscall.Handle(hmem)
 
-	var bits uintptr
+	var bits unsafe.Pointer
 	hbmp, _, err := procCreateDIBSection.Call(
 		sdc, uintptr(unsafe.Pointer(&g.bmi[0])), dibRGBColors,
 		uintptr(unsafe.Pointer(&bits)), 0, 0)
@@ -155,7 +155,7 @@ func (g *gdiCapture) resize(sdc uintptr, w, h int) error {
 		return fmt.Errorf("GDI: CreateDIBSection failed: %v", err)
 	}
 	g.bmp = syscall.Handle(hbmp)
-	g.bits = unsafe.Pointer(bits)
+	g.bits = bits
 	g.pix = unsafe.Slice((*byte)(g.bits), w*h*4)
 
 	old, _, _ := procSelectObject.Call(uintptr(g.memDC), uintptr(hbmp))

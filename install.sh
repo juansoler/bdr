@@ -258,9 +258,11 @@ start_service() {
     <string>--agent-tls-names</string><string>$PUBLIC_HOST,localhost</string>
     <string>--data-dir</string><string>$DATA_DIR/control</string>
     <string>--downloads-dir</string><string>/opt/bdr/agents</string>
+    <string>--kopia-binary</string><string>$BIN_DIR/kopia</string>
   </array>
   <key>EnvironmentVariables</key><dict>
-$(sed -n 's/^\([^#][^=]*\)=\(.*\)$/    <key>\1<\/key><string>\2<\/string>/p' "$ETC/bdr.env")
+$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "$ETC/bdr.env" > "$TMP/bdr.env.escaped"; \
+  sed -n 's/^\([^#][^=]*\)=\(.*\)$/    <key>\1<\/key><string>\2<\/string>/p' "$TMP/bdr.env.escaped")
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -268,6 +270,11 @@ $(sed -n 's/^\([^#][^=]*\)=\(.*\)$/    <key>\1<\/key><string>\2<\/string>/p' "$E
   <key>StandardErrorPath</key><string>$DATA_DIR/control.log</string>
 </dict></plist>
 PLIST
+    # El plist embebe los secretos del bdr.env: XML-escapado arriba y
+    # permisos de solo root (el umask por defecto lo deja 0644, legible
+    # por cualquier usuario local).
+    chown root:wheel /Library/LaunchDaemons/local.bdr.control.plist
+    chmod 600 /Library/LaunchDaemons/local.bdr.control.plist
     launchctl bootout system/local.bdr.control 2>/dev/null || true
     launchctl bootstrap system /Library/LaunchDaemons/local.bdr.control.plist \
       || launchctl load -w /Library/LaunchDaemons/local.bdr.control.plist

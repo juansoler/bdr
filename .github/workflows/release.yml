@@ -157,6 +157,8 @@ jobs:
           file: deploy/Dockerfile.server
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            BDR_VERSION=${{ github.ref_name }}
           tags: |
             ghcr.io/juansoler/bdr-control:${{ github.ref_name }}
             ghcr.io/juansoler/bdr-control:latest

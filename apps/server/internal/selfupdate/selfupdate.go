@@ -159,19 +159,19 @@ func CompareVersion(a, b string) int {
 func splitVer(v string) ([3]int, string) {
 	var n [3]int
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	suffix := ""
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		suffix := v[i:]
+		suffix = v[i:]
 		if strings.HasPrefix(suffix, "+") {
 			suffix = ""
 		}
 		v = v[:i]
-		return n, suffix
 	}
 	parts := strings.Split(v, ".")
 	for i := 0; i < 3 && i < len(parts); i++ {
 		n[i], _ = strconv.Atoi(parts[i])
 	}
-	return n, ""
+	return n, suffix
 }
 
 // Newer devuelve el asset de servidor para esta plataforma si el manifiesto

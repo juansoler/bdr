@@ -7,8 +7,24 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
+
+// TestPlaceholderNotCompiledExport: en el repo se versiona un placeholder
+// mínimo, nunca un export compilado de Next (sus chunks /_next/ no existen
+// en un checkout limpio y el binario quedaría con una portada rota). El
+// export real lo copia make web-build y nunca se commitea.
+func TestPlaceholderNotCompiledExport(t *testing.T) {
+	sub := FS()
+	b, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		t.Fatalf("leer index.html: %v", err)
+	}
+	if strings.Contains(string(b), "/_next/") {
+		t.Fatal("out/index.html es un export compilado de Next que referencia assets inexistentes; restablece el placeholder (git checkout -- apps/server/internal/webui/out/index.html)")
+	}
+}
 
 func TestAgentsRouteServesAgentsHTML(t *testing.T) {
 	sub := FS()

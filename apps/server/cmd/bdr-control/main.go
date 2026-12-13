@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -29,6 +30,39 @@ import (
 	"github.com/juansoler/bdr/packages/version"
 )
 
+// loadEnvFile carga un fichero KEY=VALUE (comentarios con #, comillas
+// envolventes opcionales) en el entorno del proceso. No sobrescribe con
+// líneas vacías ni exporta variables con clave vacía.
+func loadEnvFile(path string) error {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" {
+			continue
+		}
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		_ = os.Setenv(k, v)
+	}
+	return sc.Err()
+}
+
 // controlOpts agrupa la configuración: se parsea en main y la consumen
 // tanto la ejecución en consola como el modo servicio de Windows.
 type controlOpts struct {
@@ -54,6 +88,7 @@ type controlOpts struct {
 	corsOrigins    string
 	updateURL      string
 	updateKey      string
+	envFile        string
 }
 
 func parseOpts() controlOpts {
@@ -80,6 +115,7 @@ func parseOpts() controlOpts {
 	flag.StringVar(&o.corsOrigins, "cors-origins", "", "orígenes con permiso CORS para la API (solo desarrollo: http://localhost:3000)")
 	flag.StringVar(&o.updateURL, "update-url", "", "manifiesto del canal de actualizaciones (latest.json); por defecto la release estable del proyecto; vacío deshabilita")
 	flag.StringVar(&o.updateKey, "update-key", "", "clave pública Ed25519 (base64) alternativa del canal; por defecto la embebida en el binario")
+	flag.StringVar(&o.envFile, "env-file", "", "fichero KEY=VALUE cargado en el entorno del proceso antes de leer ninguna variable (equivalente a EnvironmentFile de systemd)")
 	showVersion := flag.Bool("version", false, "muestra la versión y sale")
 	flag.Parse()
 
@@ -127,6 +163,17 @@ func runControl(ctx context.Context, o controlOpts) error {
 	// <data-dir>\control.log.
 	if isWindowsService() {
 		logger = serviceLogger(o.dataDir, o.logLevel, logger)
+	}
+
+	// --env-file: carga KEY=VALUE en el entorno del proceso antes de leer
+	// ninguna variable. El instalador de Windows la usa para que los
+	// secretos vivan en un fichero con ACL restringida en lugar de en
+	// variables de entorno de máquina (legibles por cualquier usuario
+	// local).
+	if o.envFile != "" {
+		if err := loadEnvFile(o.envFile); err != nil {
+			return fmt.Errorf("--env-file: %w", err)
+		}
 	}
 
 	token := os.Getenv("BDR_ADMIN_TOKEN")

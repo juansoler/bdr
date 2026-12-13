@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -192,7 +193,17 @@ func (s *Server) handleAuthMFA(w http.ResponseWriter, r *http.Request) {
 				sess.MFAFailures = 0
 			} else {
 				code := strings.TrimSpace(req.Code)
-				step, ok := auth.VerifyTOTP(u.TOTPSecret, code, s.Now(), u.TOTPLastStep)
+				// El secreto se guarda cifrado con la caja de secretos:
+				// hay que abrirlo antes de verificar el TOTP (con el
+				// ciphertext directamente ningún código es válido jamás).
+				if s.Box == nil {
+					return errMFAFailed
+				}
+				secret, derr := s.Box.Open(u.TOTPSecret)
+				if derr != nil || secret == "" {
+					return errMFAFailed
+				}
+				step, ok := auth.VerifyTOTP(secret, code, s.Now(), u.TOTPLastStep)
 				if !ok {
 					sess.MFAFailures++
 					if sess.MFAFailures >= maxMFAFailures {
@@ -309,7 +320,14 @@ func (s *Server) handleAuthStepUp(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "No hay un segundo factor configurado")
 		return
 	}
-	step, ok := auth.VerifyTOTP(user.TOTPSecret, strings.TrimSpace(req.Code), s.Now(), user.TOTPLastStep)
+	// El secreto se guarda cifrado: descífralo antes de verificar (ver
+	// handleAuthMFA).
+	secret, derr := s.Box.Open(user.TOTPSecret)
+	if derr != nil || secret == "" {
+		s.internalError(w, r, fmt.Errorf("no se pudo descifrar el secreto TOTP: %v", derr))
+		return
+	}
+	step, ok := auth.VerifyTOTP(secret, strings.TrimSpace(req.Code), s.Now(), user.TOTPLastStep)
 	if !ok {
 		s.audit(r, a, "auth.step_up", "user", user.ID, "denied", nil)
 		s.problem(w, r, http.StatusUnauthorized, "E_MFA", "Código TOTP incorrecto")

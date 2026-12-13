@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/juansoler/bdr/internal/backup"
@@ -65,6 +66,8 @@ type Catalog interface {
 // InMemoryCatalog es un catálogo para pruebas (no persiste). Se reemplaza por
 // una implementación real de PostgreSQL en producción.
 type InMemoryCatalog struct {
+	mu      sync.Mutex
+	seq     uint64
 	backups map[string]*BackupInfo
 	chains  map[string]*ChainInfo
 }
@@ -77,15 +80,22 @@ func NewInMemoryCatalog() *InMemoryCatalog {
 	}
 }
 
-// StoreBackup implementa Catalog.
+// StoreBackup implementa Catalog. El ID combina UnixNano con un contador
+// monótono: en Windows la resolución del reloj (~1 ms) hacía colisionar
+// dos backups consecutivos y el segundo sobrescribía al primero.
 func (c *InMemoryCatalog) StoreBackup(ctx context.Context, info *BackupInfo) error {
-	info.ID = fmt.Sprintf("backup_%d", time.Now().UnixNano())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.seq++
+	info.ID = fmt.Sprintf("backup_%d_%d", time.Now().UnixNano(), c.seq)
 	c.backups[info.ID] = info
 	return nil
 }
 
 // GetBackup implementa Catalog.
 func (c *InMemoryCatalog) GetBackup(ctx context.Context, id string) (*BackupInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if info, ok := c.backups[id]; ok {
 		return info, nil
 	}
@@ -94,6 +104,8 @@ func (c *InMemoryCatalog) GetBackup(ctx context.Context, id string) (*BackupInfo
 
 // ListBackups implementa Catalog.
 func (c *InMemoryCatalog) ListBackups(ctx context.Context, database string) ([]*BackupInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	var result []*BackupInfo
 	for _, info := range c.backups {
 		if info.Database == database {
@@ -105,6 +117,8 @@ func (c *InMemoryCatalog) ListBackups(ctx context.Context, database string) ([]*
 
 // StoreChain implementa Catalog.
 func (c *InMemoryCatalog) StoreChain(ctx context.Context, info *ChainInfo) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := "chain_" + info.Database
 	c.chains[key] = info
 	return nil
@@ -112,6 +126,8 @@ func (c *InMemoryCatalog) StoreChain(ctx context.Context, info *ChainInfo) error
 
 // GetChain implementa Catalog.
 func (c *InMemoryCatalog) GetChain(ctx context.Context, database string) (*ChainInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := "chain_" + database
 	if info, ok := c.chains[key]; ok {
 		return info, nil

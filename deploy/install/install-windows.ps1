@@ -68,8 +68,9 @@ try {
   if (Test-Path "$tmp\agents.json") {
     Copy-Item "$tmp\agents.json" (Join-Path $installDir "agents.json") -Force
   }
-  # Directorio de datos: solo SYSTEM y administradores.
-  icacls $dataDir /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "Administrators:(OI)(CI)F" | Out-Null
+  # Directorio de datos: solo SYSTEM y administradores (SID conocido:
+  # «Administrators» falla en Windows no inglés, p. ej. «Administradores»).
+  icacls $dataDir /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
   # Agentes para los instaladores del panel.
   $agentsDir = Join-Path $installDir "agents"
@@ -90,7 +91,7 @@ try {
     Set-Content -Path $envFile -Value "BDR_ADMIN_TOKEN=$adminToken`nBDR_SECRET_KEY=$secretKey`nBDR_KOPIA_PASSWORD=$kopiaPassword" -Encoding ascii
   }
   $env = Get-Content $envFile | ConvertFrom-StringData
-  icacls $envFile /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "Administrators:(OI)(CI)F" | Out-Null
+  icacls $envFile /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
   if (-not $NoService) {
     if (Get-Service bdr-control -ErrorAction SilentlyContinue) {
@@ -106,17 +107,18 @@ try {
   } else {
     $hostForAgents = "$env:COMPUTERNAME.$($env:USERDNSDOMAIN)"
   }
-  $binPath = "`"$exe`" --addr 0.0.0.0:$Port --agent-addr 0.0.0.0:$AgentPort --public-url `"http://$hostForAgents`:$Port`" --agent-url `"https://$hostForAgents`:$AgentPort`" --agent-tls-names `"$hostForAgents,localhost`" --data-dir `"$dataDir\control`" --downloads-dir `"$agentsDir`" --kopia-binary `"$installDir\kopia.exe`""
+  $binPath = "`"$exe`" --addr 0.0.0.0:$Port --agent-addr 0.0.0.0:$AgentPort --public-url `"http://$hostForAgents`:$Port`" --agent-url `"https://$hostForAgents`:$AgentPort`" --agent-tls-names `"$hostForAgents,localhost`" --data-dir `"$dataDir\control`" --downloads-dir `"$agentsDir`" --kopia-binary `"$installDir\kopia.exe`" --env-file `"$envFile`""
     New-Service -Name bdr-control -DisplayName "BDR Control" -BinaryPathName $binPath -StartupType Automatic | Out-Null
     sc.exe failure bdr-control reset= 86400 actions= restart/5000/restart/10000/restart/300000 | Out-Null
     sc.exe description bdr-control "Plano de control y panel de BDR Self-Hosted" | Out-Null
 
-    # Secretos del servicio: variables de entorno de máquina (lícito en un
-    # host dedicado; alternativa: montar un proxy con secretos propios).
-    foreach ($line in Get-Content $envFile) {
-      if ($line -match "^([^=]+)=(.*)$") {
-        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Machine")
-      }
+    # Secretos del servicio: se cargan desde el fichero protegido con ACL
+    # (SYSTEM + administradores) mediante --env-file — equivalente al
+    # EnvironmentFile de systemd. Antes se publicaban como variables de
+    # entorno de MÁQUINA, legibles por cualquier usuario local; se limpian
+    # las que dejara una instalación previa.
+    foreach ($name in "BDR_ADMIN_TOKEN", "BDR_SECRET_KEY", "BDR_KOPIA_PASSWORD") {
+      [Environment]::SetEnvironmentVariable($name, $null, "Machine") | Out-Null
     }
 
     # Firewall: panel+API y listener de agentes.

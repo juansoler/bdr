@@ -176,10 +176,12 @@ func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 		}
 	}()
 
-	src := &inputDrainSource{inner: source, ch: inputCh, inj: inj}
 	clip := &clipboardTracker{logf: func(format string, args ...any) {
 		logLine(logFile, format, args...)
 	}}
+	// clip debe quedar asignado en src: sin él, el primer pegado remoto
+	// (msgClipboardSet) dereferencia nil y tumba el helper.
+	src := &inputDrainSource{inner: source, ch: inputCh, inj: inj, clip: clip}
 
 	// Posición del cursor remoto: BitBlt no captura el cursor (lo dibuja la
 	// pipeline de vídeo) — sin esto, el operador no ve dónde apunta. Se

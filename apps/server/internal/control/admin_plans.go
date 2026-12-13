@@ -43,7 +43,7 @@ func (s *Server) handlePlans(w http.ResponseWriter, r *http.Request) {
 			if !decodeJSON(w, r, &req, maxBodyAdmin) {
 				return 0, nil
 			}
-			p, verr := s.validatePlanRequest(nil, &req)
+			p, verr := s.validatePlanRequest(nil, &req, nil)
 			if verr != "" {
 				return 0, errProblem{Status: http.StatusBadRequest, Code: "E_VALIDATION", Detail: verr}
 			}
@@ -82,7 +82,11 @@ type errProblem struct {
 func (e errProblem) Error() string { return e.Detail }
 
 // validatePlanRequest aplica las reglas de un plan (crear o actualizar).
-func (s *Server) validatePlanRequest(cur *store.Plan, req *contracts.PlanRequest) (*store.Plan, string) {
+// st es el estado de la transacción en curso: si la llamada ocurre dentro
+// de un Store.Update (PATCH) debe pasarse para validar contra él — llamar
+// a Store.View desde dentro de Store.Update bloquea el RWMutex para
+// siempre. Fuera de transacción (POST) se pasa nil y se consulta el store.
+func (s *Server) validatePlanRequest(cur *store.Plan, req *contracts.PlanRequest, st *store.State) (*store.Plan, string) {
 	p := store.Plan{}
 	if cur != nil {
 		p = *cur
@@ -212,14 +216,21 @@ func (s *Server) validatePlanRequest(cur *store.Plan, req *contracts.PlanRequest
 		if id != "" {
 			var found bool
 			var isSMBFilePlan bool
-			_ = s.Store.View(context.Background(), func(st *store.State) error {
-				t := st.Storage[id]
+			checkTarget := func(state *store.State) {
+				t := state.Storage[id]
 				if t != nil && t.Enabled {
 					found = true
 					isSMBFilePlan = t.IsSMB() && p.Kind != "image"
 				}
-				return nil
-			})
+			}
+			if st != nil {
+				checkTarget(st)
+			} else {
+				_ = s.Store.View(context.Background(), func(vst *store.State) error {
+					checkTarget(vst)
+					return nil
+				})
+			}
 			if !found {
 				return nil, "el destino de almacenamiento no existe o está deshabilitado"
 			}
@@ -515,7 +526,7 @@ func (s *Server) planItem(w http.ResponseWriter, r *http.Request, id string) {
 			if p == nil {
 				return store.ErrNotFound
 			}
-			updated, verr := s.validatePlanRequest(p, &req)
+			updated, verr := s.validatePlanRequest(p, &req, st)
 			if verr != "" {
 				return errValidation(verr)
 			}

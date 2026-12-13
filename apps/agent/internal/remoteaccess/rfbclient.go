@@ -179,6 +179,7 @@ func (c *rfbClient) sendMessage(msgType byte, payload []byte) error {
 }
 
 // RequestUpdate pide un update (full=true la primera vez, luego incremental).
+// Formato RFB 6.1: [tipo u8][increment u8][x u16][y u16][width u16][height u16].
 func (c *rfbClient) RequestUpdate(full bool) error {
 	req := make([]byte, 10)
 	req[0] = 3 // FramebufferUpdateRequest
@@ -187,9 +188,10 @@ func (c *rfbClient) RequestUpdate(full bool) error {
 	} else {
 		req[1] = 1
 	}
-	binary.BigEndian.PutUint16(req[2:4], 0)
-	binary.BigEndian.PutUint16(req[4:6], uint16(c.w))
-	binary.BigEndian.PutUint16(req[6:8], uint16(c.h))
+	binary.BigEndian.PutUint16(req[2:4], 0)            // x
+	binary.BigEndian.PutUint16(req[4:6], 0)            // y
+	binary.BigEndian.PutUint16(req[6:8], uint16(c.w))  // width
+	binary.BigEndian.PutUint16(req[8:10], uint16(c.h)) // height
 	_, err := c.conn.Write(req)
 	return err
 }
