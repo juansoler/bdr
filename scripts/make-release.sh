@@ -72,6 +72,23 @@ for binpath in "$@"; do
     *) echo "plataforma no soportada: $plat" >&2; exit 1 ;;
   esac
   curl -fsSL "https://github.com/kopia/kopia/releases/download/v$KOPIA_VER/$kasset" -o "$TMP/kopia-asset"
+  # Verificación SHA-256 contra los digests oficiales de la release de
+  # Kopia (asset digests de GitHub). Sin esto, un compromiso del CDN o
+  # del bucket acabaría empaquetado DENTRO del bundle firmado de BDR.
+  case "$kasset" in
+    kopia-$KOPIA_VER-linux-x64.tar.gz)    ksha="416d0f84a3dbb321a8b2d8f0997b1a0a6e915babe79ee76fa6e4d2bd1e1c5178" ;;
+    kopia-$KOPIA_VER-linux-arm64.tar.gz)  ksha="a4ffbc019e0b0f932e2632054e73ec521dc1e80172a00095369c53ecf4e5a6cb" ;;
+    kopia-$KOPIA_VER-linux-arm.tar.gz)    ksha="3e0d7fa496941204ae3ff4da52eb2688aff05b43549297109b914b072394ec91" ;;
+    kopia-$KOPIA_VER-macOS-x64.tar.gz)    ksha="89dd7160a1266413c73bd0aa92459c5e739fcaed2ba30a4cca30aef179f11042" ;;
+    kopia-$KOPIA_VER-macOS-arm64.tar.gz)  ksha="19e6ed637221f4dfd46a46e978ec4c509c386b522d746db2cd6762b217478111" ;;
+    kopia-$KOPIA_VER-windows-x64.zip)     ksha="f0369d9657dbe47a1b8b6ff4e308c5958a4813b405d4e32ae9d81b3f2b3d8251" ;;
+    *) echo "sin checksum fijado para $kasset — actualiza KOPIA_VER y los hashes" >&2; exit 1 ;;
+  esac
+  if command -v sha256sum >/dev/null 2>&1; then
+    echo "$ksha  $TMP/kopia-asset" | sha256sum -c - >/dev/null
+  else
+    echo "$ksha  $TMP/kopia-asset" | shasum -a 256 -c - >/dev/null
+  fi || { echo "el asset de Kopia no coincide con el SHA-256 fijado — NO continuar" >&2; exit 1; }
   case "$kasset" in
     *.zip)
       unzip -o -q "$TMP/kopia-asset" -d "$TMP/kx"

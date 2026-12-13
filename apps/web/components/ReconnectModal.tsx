@@ -72,10 +72,12 @@ export function ReconnectModal({
   }
 
   // Comando manual de respaldo si el SO/arquitectura no tienen instalador.
+  // Mismo origen (window.location.origin): el :8080 fijo rompía detrás de
+  // Caddy/HTTPS y en puertos no estándar.
   const manualCommand = created
     ? agent.os_family === "windows"
-      ? `bdr-agent.exe enroll --server ${window.location.protocol}//${window.location.hostname}:8080 --token ${created.token} --data-dir C:\\ProgramData\\BDR`
-      : `sudo bdr-agent enroll --server ${window.location.protocol}//${window.location.hostname}:8080 --token ${created.token} --data-dir /var/lib/bdr-agent`
+      ? `bdr-agent.exe enroll --server ${window.location.origin} --token ${created.token} --data-dir C:\\ProgramData\\BDR`
+      : `sudo bdr-agent enroll --server ${window.location.origin} --token ${created.token} --data-dir /var/lib/bdr-agent`
     : "";
 
   return (

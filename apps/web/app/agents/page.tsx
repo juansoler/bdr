@@ -182,8 +182,8 @@ function AgentsList() {
                   <th className="px-4 py-3 font-normal">{t("Status", "Estado")}</th>
                   <th className="px-4 py-3 font-normal">{t("System", "Sistema")}</th>
                   <th className="px-4 py-3 font-normal">{t("Hardware", "Hardware")}</th>
-                  <th className="px-4 py-3 font-normal">{t("Red", "Red")}</th>
-                  <th className="px-4 py-3 font-normal">{t("Grupos", "Grupos")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Network", "Red")}</th>
+                  <th className="px-4 py-3 font-normal">{t("Groups", "Grupos")}</th>
                   <th className="px-4 py-3 font-normal">{t("Backups", "Copias")}</th>
                   <th className="px-4 py-3 font-normal">{t("Last job", "Último trabajo")}</th>
                   <th className="px-4 py-3 text-right font-normal">{t("Actions", "Acciones")}</th>

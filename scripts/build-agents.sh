@@ -14,11 +14,19 @@ build() {
   local goos=$1 goarch=$2
   echo "== agente $goos/$goarch =="
   # Raspberry Pi 32-bit (armv7): GOARM=7, igual que la matriz del release CI.
-  local goarm=""
-  [ "$goarch" = arm ] && goarm=7
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" go build -trimpath -ldflags "$LDFLAGS" \
-    -o "$OUT/bdr-agent-$goos-$goarch$( [ "$goos" = windows ] && echo .exe )" \
-    ./apps/agent/cmd/bdr-agent
+  # if/fi y no $( [ x ] && echo y ) — ni «[ x ] && y»: con set -e, el estado
+  # 1 del test aborta el script (este patrón mordió ya dos veces).
+  if [ "$goarch" = arm ]; then
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM=7 go build -trimpath -ldflags "$LDFLAGS" \
+      -o "$OUT/bdr-agent-$goos-$goarch" \
+      ./apps/agent/cmd/bdr-agent
+  else
+    local ext=""
+    if [ "$goos" = windows ]; then ext=".exe"; fi
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "$LDFLAGS" \
+      -o "$OUT/bdr-agent-$goos-$goarch$ext" \
+      ./apps/agent/cmd/bdr-agent
+  fi
 }
 
 build linux amd64

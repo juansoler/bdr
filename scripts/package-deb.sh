@@ -19,7 +19,7 @@ BIN="dist/bdr-agent-linux-$ARCH"
 mkdir -p "$STAGING/DEBIAN" \
   "$STAGING/usr/bin" \
   "$STAGING/lib/systemd/system" \
-  "$STAGING/share/doc/bdr-agent"
+  "$STAGING/usr/share/doc/bdr-agent"
 
 install -m 0755 "$BIN" "$STAGING/usr/bin/bdr-agent"
 cp deploy/agent/linux/bdr-agent.service "$STAGING/lib/systemd/system/"
@@ -65,9 +65,9 @@ EOF
 
 # Licencia y avisos completos: el .deb es una redistribución, así que la
 # Apache-2.0 exige acompañar la copia de la licencia y el NOTICE.
-install -m 0644 LICENSE NOTICE THIRD_PARTY_NOTICES.md "$STAGING/share/doc/bdr-agent/"
+install -m 0644 LICENSE NOTICE THIRD_PARTY_NOTICES.md "$STAGING/usr/share/doc/bdr-agent/"
 
-cat > "$STAGING/share/doc/bdr-agent/copyright" <<EOF
+cat > "$STAGING/usr/share/doc/bdr-agent/copyright" <<EOF
 BDR Self-Hosted — agente $VERSION_DEB
 
 Copyright 2026 BDR Self-Hosted contributors.
@@ -79,8 +79,10 @@ EOF
 
 chmod 755 "$STAGING/DEBIAN/postinst" "$STAGING/DEBIAN/prerm"
 
-( cd "$STAGING" && tar --owner=0 --group=0 -czf debian.tar.gz DEBIAN )
-( cd "$STAGING" && tar --owner=0 --group=0 -czf data.tar.gz usr lib share )
+# dpkg exige el miembro control con ./control EN LA RAÍZ del tar: empaquetar
+# el directorio DEBIAN entero produce «archive has no control file».
+( cd "$STAGING/DEBIAN" && COPYFILE_DISABLE=1 tar --owner=0 --group=0 -czf ../debian.tar.gz . )
+( cd "$STAGING" && COPYFILE_DISABLE=1 tar --owner=0 --group=0 -czf data.tar.gz usr lib )
 DEB_ABS="$PWD/$DEB"
 mkdir -p "$(dirname "$DEB_ABS")"
 
@@ -95,7 +97,9 @@ def write_ar(out_path, members):
         f.write(b"!<arch>\n")
         for name, path in members:
             data = open(path, "rb").read()
-            hdr = f"{name:<16}{0:<12}{0:<6}{0:<6}{420:<8}{len(data):<10}`\n"
+            # El campo mode del formato ar es OCTAL ASCII: 100644 = fichero
+            # regular rw-r--r--. Escribir el decimal 420 daba modo 0420.
+            hdr = f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n"
             assert len(hdr) == 60, len(hdr)
             f.write(hdr.encode("ascii"))
             f.write(data)

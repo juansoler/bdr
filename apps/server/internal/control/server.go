@@ -79,6 +79,11 @@ type Server struct {
 	DownloadsDir string
 	// PublicURL es la URL con la que los agentes alcanzan la API HTTP.
 	PublicURL string
+	// TrustProxy indica que la petición llega detrás de un proxy de
+	// confianza y se puede usar X-Forwarded-For como IP del cliente. Sin
+	// este flag la cabecera se ignora: un cliente podría falsearla para
+	// saltarse el rate-limit y contaminar la auditoría.
+	TrustProxy bool
 	// AllowedOrigins lista de orígenes con permiso CORS para la API de
 	// administración (solo desarrollo: el panel embebido es mismo origen).
 	AllowedOrigins []string
@@ -587,7 +592,7 @@ func (s *Server) audit(r *http.Request, a *actor, action, targetType, targetID, 
 		TargetType: targetType,
 		TargetID:   targetID,
 		Result:     result,
-		IP:         clientIP(r),
+		IP:         s.clientIP(r),
 		RequestID:  requestIDFrom(r.Context()),
 		Details:    details,
 	}
@@ -601,18 +606,37 @@ func (s *Server) audit(r *http.Request, a *actor, action, targetType, targetID, 
 	}
 }
 
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i > 0 {
-			return strings.TrimSpace(xff[:i])
+func (s *Server) clientIP(r *http.Request) string {
+	// X-Forwarded-For solo se respeta detrás de un proxy de confianza
+	// (--trust-proxy): si no, cualquier cliente podría falsearla para
+	// saltarse el rate-limit del login y contaminar la auditoría.
+	if s.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if i := strings.IndexByte(xff, ','); i > 0 {
+				return strings.TrimSpace(xff[:i])
+			}
+			return strings.TrimSpace(xff)
 		}
-		return strings.TrimSpace(xff)
 	}
 	host := r.RemoteAddr
 	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host, "]") {
 		host = host[:i]
 	}
 	return strings.Trim(host, "[]")
+}
+
+// csrfOK comprueba la cabecera X-CSRF-Token para sesiones de panel en
+// métodos mutantes. Lo usan los handlers que autentican con resolveActor
+// sin pasar por authorize (MFA, logout): el resto ya lo heredan.
+func (s *Server) csrfOK(w http.ResponseWriter, r *http.Request, a *actor) bool {
+	if a.kind != "user" || !isMutable(r.Method) {
+		return true
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get(csrfHeader)), []byte(a.session.CSRF)) != 1 {
+		s.problem(w, r, http.StatusForbidden, "E_CSRF", "Falta la cabecera "+csrfHeader+" de la sesión")
+		return false
+	}
+	return true
 }
 
 func actorFrom(r *http.Request) *actor {

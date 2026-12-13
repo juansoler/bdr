@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { API_BASE } from "@/lib/api";
 import { Button } from "./ui";
 import { keysymFromEvent, modifierKeysyms } from "@/lib/keysym";
 
@@ -201,7 +202,7 @@ export function ScreenViewer({
         // Pre-flight: el agente debe soportar el protocolo de tiles (≥ 0.16.0).
         // Los agentes 0.15.x respondían con provider vnc-* (RFB/noVNC).
         const capResp = await fetch(
-          `/api/v1/admin/agents/${agentId}/screen${osFamily ? `?os_family=${encodeURIComponent(osFamily)}` : ""}`,
+          `${API_BASE}/api/v1/admin/agents/${agentId}/screen${osFamily ? `?os_family=${encodeURIComponent(osFamily)}` : ""}`,
           { headers: { Authorization: `Bearer ${token}` }, credentials: "include" },
         );
         if (capResp.ok) {
@@ -219,7 +220,7 @@ export function ScreenViewer({
         }
         if (disposed) return;
 
-        const resp = await fetch(`/api/v1/admin/agents/${agentId}/screen/sessions`, {
+        const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/screen/sessions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           credentials: "include",
@@ -239,9 +240,10 @@ export function ScreenViewer({
         const raw =
           data.stream_url ||
           `/api/v1/admin/screen/sessions/${data.session_id}/stream`;
+        const httpBase = API_BASE || window.location.origin;
         const wsURL = (raw.startsWith("ws")
           ? raw
-          : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${raw}`) +
+          : `${httpBase.replace(/^http/, "ws")}${raw}`) +
           (data.stream_ticket ? `?ticket=${encodeURIComponent(data.stream_ticket)}` : "");
 
         ws = new WebSocket(wsURL);

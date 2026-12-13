@@ -43,7 +43,9 @@ export function EnrollmentModal({
   const [arch, setArch] = useState<Arch>("amd64");
   const [serverURL, setServerURL] = useState(() => {
     if (typeof window === "undefined") return "http://127.0.0.1:8080";
-    return `${window.location.protocol}//${window.location.hostname}:8080`;
+    // Mismo origen: detrás de Caddy (443) o en cualquier puerto no estándar
+    // el hardcode :8080 generaba URLs imposibles (https://host:8080).
+    return window.location.origin;
   });
   const [created, setCreated] = useState<EnrollmentToken | null>(null);
   const [installer, setInstaller] = useState<InstallerOut | null>(null);

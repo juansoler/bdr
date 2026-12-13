@@ -665,7 +665,7 @@ function BareMetalRestoreModal({
             </p>
           </div>
           <Link
-            href="/proxmox"
+            href={`/proxmox?restore_image=${encodeURIComponent(rp.id)}`}
             className="text-[10px] uppercase tracking-widest2 text-ice hover:text-signal"
           >
             Restore as a VM in Proxmox (P2V)? →

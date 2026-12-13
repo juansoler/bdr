@@ -78,7 +78,7 @@ services:
   # Termina cediendo la propiedad al usuario del control (UID 10001), que
   # sobre el volumen debe poder escribir (CA, kopia.config, auditoría).
   kopia-init:
-    image: kopia/kopia:latest
+    image: kopia/kopia:0.23.1
     entrypoint: >
       sh -c 'mkdir -p /data/repo &&
       kopia --config-file=/data/kopia.config repository create filesystem
@@ -94,7 +94,7 @@ services:
   # Kopia Repository Server (aislamiento por agente). Genera el certificado
   # una vez (deploy/PRODUCTION.md) y exporta BDR_KOPIA_SERVER_FP.
   kopia-server:
-    image: kopia/kopia:latest
+    image: kopia/kopia:0.23.1
     # Mismo UID que bdr-control: un único escritor-propietario del
     # repositorio evita peleas de permisos en el modo filesystem compartido.
     user: "10001:10001"
@@ -154,7 +154,8 @@ services:
     command: >
       sh -c 'while true; do
         ts=$$(date +%Y%m%d-%H%M);
-        pg_dump -Fc > /backups/bdr-$$ts.dump || echo "pg_dump falló" >&2;
+        f=/backups/bdr-$$ts.dump;
+        pg_dump -Fc > $$f || { rm -f $$f; echo "pg_dump falló — se descarta el dump vacío" >&2; };
         ls -1t /backups/*.dump 2>/dev/null | tail -n +15 | xargs -r rm -f;
         sleep 86400;
       done'

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { API_BASE } from "@/lib/api";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -69,7 +70,9 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
 
     async function openSession() {
       try {
-        const resp = await fetch(`/api/v1/admin/agents/${agentId}/terminal/sessions`, {
+        // API_BASE: en desarrollo el panel corre en :3000 contra la API en
+        // :8080 — un fetch relativo /api/... nunca llegaría al servidor.
+        const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/terminal/sessions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           credentials: "include",
@@ -89,12 +92,13 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         // El servidor puede devolver la URL absoluta (ws://…) o relativa.
         // Los WebSockets no pueden enviar la cabecera Authorization: la
         // credencial viaja como ?ticket=… (secreto entregado al crear la sesión).
+        const httpBase = API_BASE || window.location.origin;
         const raw =
           data.stream_url ||
           `/api/v1/admin/terminal/sessions/${data.session_id}/stream`;
         const wsURL = (raw.startsWith("ws")
           ? raw
-          : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${raw}`) +
+          : `${httpBase.replace(/^http/, "ws")}${raw}`) +
           (data.stream_ticket ? `?ticket=${encodeURIComponent(data.stream_ticket)}` : "");
 
         ws = new WebSocket(wsURL);

@@ -2,6 +2,81 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.20.8] — 2026-12-13
+
+### Seguridad
+
+- **X-Forwarded-For ya no se respeta por defecto** (nuevo flag
+  `--trust-proxy`): cualquier cliente podía falsear la cabecera para
+  saltarse el rate-limit del login y del modo rescate, y contaminar el
+  registro de auditoría con IPs inventadas. La IP real (RemoteAddr) es la
+  fuente por defecto; tras Caddy/nginx se activa el flag.
+- **El bootstrap del primer admin exige el token de administración**
+  (`Authorization: Bearer`, el mismo `BDR_ADMIN_TOKEN` de `bdr.env`):
+  antes, cualquier cliente no autenticado podía reclamar la cuenta admin
+  inicial en la ventana entre el primer arranque y el bootstrap legítimo.
+  Sin token configurado (solo `--dev` local) queda abierto.
+- **CSRF en MFA y logout**: los handlers que autenticaban con la cookie
+  sin pasar por `authorize` no comprobaban `X-CSRF-Token` — un POST
+  cruzado podía completar el MFA de una sesión o cerrarla.
+- **Desactivar TOTP exige la contraseña actual**: una sesión activa (o un
+  XSS momentáneo) ya no puede dejar la cuenta sin segundo factor con una
+  sola petición.
+- **`POST /api/v1/admin/config/restore` pasa de `operate` a `admin`**:
+  sobrescribe ajustes globales (webhook/SMTP/sesiones), destinos de
+  almacenamiento y agentes — no era operación de operador.
+- **Cabeceras de seguridad en el panel embebido** también sin Caddy
+  delante: CSP sin inline-JS, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options`, `Referrer-Policy` (webui.Handler) y CSP
+  equivalente en el Caddyfile de producción.
+- **WebSockets de terminal y pantalla verifican la propiedad de la
+  sesión**: un agente comprometido ya no puede inyectar frames de salida,
+  error o cierre en sesiones de otros agentes (Manager y ScreenManager).
+- **La URL de una instancia Proxmox en PATCH se valida igual que en
+  create** (solo `https://`, `http` únicamente para bucle local): el
+  update permitía degradarla a `http://` arbitrario manteniendo el token
+  de API adjunto.
+
+### Corregido
+
+- **Instalador del servidor (`install.sh` / `install-linux.sh`)**:
+  - `--public-host` ya no lo pisaba la variable `BDR_PUBLIC_HOST`
+    (el argumento CLI se ignoraba);
+  - `mkdir -p /etc/bdr` ahora precede a la copia de LICENCIAS (la
+    instalación fresca abortaba con `set -e`);
+  - los agentes se descargan de la MISMA versión que el control
+    (`$DL`/tag fijado), no de la última del canal;
+  - verificación SHA-256 con `sha256sum` de respaldo cuando no hay
+    `shasum` (Debian minimal, PVE).
+- **`scripts/build-agents.sh` abortaba siempre** con `set -e` (`[ x ] && y`
+  y `$( [ x ] && echo z )`): reescrito con if/fi.
+- **`scripts/package-deb.sh` producía .deb inválidos**: el miembro
+  `control` se empaquetaba como directorio (`dpkg` lo rechaza), los docs
+  caían en `/share/doc` en vez de `/usr/share/doc` y el campo mode del ar
+  llevaba el decimal 420 en vez del octal 100644.
+- **`deploy/agent/linux`**: binario instalado en `/usr/bin` (lo que
+  ejecuta la unit), `useradd --user-group` (el flag `--group` es de
+  adduser y no existe), `bdr-agent register` acepta `BDR_ENROLL_TOKEN`
+  por entorno (los instaladores lo pasan así para no exponerlo en `ps`)
+  y la unit systemd ya no usa el sandbox estricto que impedía leer discos
+  crudos, `/home` o restaurar fuera del data-dir.
+- **Compose**: `kopia/kopia` fijado a `0.23.1` (en vez de `latest`, que
+  podía traer formatos de repo incompatibles con el Kopia embebido) y el
+  job `db-backup` descarta el dump vacío cuando `pg_dump` falla (14
+  fallos seguidos borraban por rotación TODOS los backups buenos).
+- **Panel**: el modal de enrolamiento/reconexión generaba URLs con el
+  puerto `:8080` fijo (rotas detrás de Caddy/HTTPS o en puertos no
+  estándar) — ahora mismo origen; terminal y pantalla remota usan
+  `API_BASE` en sus fetch/WebSocket (en desarrollo nunca llegaban al
+  servidor); el banner de actualización ya no tapa el header móvil ni el
+  sidebar (pasa a flujo normal); el filtro de severidad del dashboard
+  (`/alerts?severidad=`) ahora se aplica; el atajo P2V conserva el punto
+  de restauración (`/proxmox?restore_image=…`); la pista
+  `dev-admin-token` desaparece de la pantalla de login; `v0.4`
+  hardcodeado fuera del sidebar y `package.json` del panel sincronizado;
+  `@horario` → `@hourly` en la ayuda cron en español (era una expresión
+  inválida que rompía planes) y cabeceras «Red»/«Grupos» traducidas.
+
 ## [0.20.7] — 2026-12-13
 
 ### Corregido

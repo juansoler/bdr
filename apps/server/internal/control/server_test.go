@@ -697,14 +697,15 @@ func TestAgentDelete(t *testing.T) {
 func TestSessionsAndRBAC(t *testing.T) {
 	ts := newTestAPIFull(t, true)
 
-	// Bootstrap del primer usuario.
-	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", "",
+	// Bootstrap del primer usuario (con el token de administración: el
+	// bootstrap exige poseerlo cuando el control tiene uno configurado).
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", adminToken,
 		map[string]string{"email": "admin@acme.test", "password": "clave-larga-segura-1"})
 	if status != http.StatusCreated {
 		t.Fatalf("bootstrap: %d %s", status, body)
 	}
 	// Segundo bootstrap rechazado.
-	status, _ = doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", "",
+	status, _ = doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", adminToken,
 		map[string]string{"email": "x@y.z", "password": "otra-clave-larga-2"})
 	if status != http.StatusConflict {
 		t.Fatalf("bootstrap 2: esperaba 409, got %d", status)
@@ -729,6 +730,7 @@ func TestSessionsAndRBAC(t *testing.T) {
 	if me.User.Role != contracts.RoleAdmin || me.CSRFToken == "" {
 		t.Fatalf("me: %s", lb)
 	}
+	adminCSRF := me.CSRFToken // el login del viewer sobrescribe `me` más abajo
 	for _, c := range resp.Cookies() {
 		if c.Name == "bdr_session" {
 			cookie = c
@@ -789,9 +791,10 @@ func TestSessionsAndRBAC(t *testing.T) {
 	_ = status
 	// (comprobación de rol vía sesión cubierta arriba; el bearer admin es de arranque)
 
-	// Logout revoca la sesión.
+	// Logout revoca la sesión (exige el CSRF de la sesión, como en el panel).
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/logout", nil)
 	req.AddCookie(cookie)
+	req.Header.Set("X-CSRF-Token", adminCSRF)
 	r2, _ = http.DefaultClient.Do(req)
 	r2.Body.Close()
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admin/agents", nil)
@@ -816,7 +819,7 @@ func TestSessionsAndRBAC(t *testing.T) {
 
 func TestTOTPFlow(t *testing.T) {
 	ts := newTestAPIFull(t, true)
-	doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", "",
+	doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/bootstrap", adminToken,
 		map[string]string{"email": "admin@acme.test", "password": "clave-larga-segura-1"})
 	_, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/auth/login", "",
 		map[string]string{"email": "admin@acme.test", "password": "clave-larga-segura-1"})

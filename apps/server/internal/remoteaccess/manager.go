@@ -241,6 +241,11 @@ func (m *Manager) agentReadLoop(ctx context.Context, ch *agentChannel) {
 			if err != nil {
 				continue
 			}
+			// Un agente comprometido no debe poder inyectar salida en
+			// sesiones de otros agentes.
+			if !m.sessionBelongsTo(sessionID, ch.agentID) {
+				continue
+			}
 			m.relayOutput(sessionID, payload)
 		case websocket.MessageText:
 			var msg contracts.TerminalMessage
@@ -250,6 +255,18 @@ func (m *Manager) agentReadLoop(ctx context.Context, ch *agentChannel) {
 			m.handleAgentControl(ch, msg)
 		}
 	}
+}
+
+// sessionBelongsTo comprueba que la sesión exista y pertenezca al agente
+// del canal: los frames de un agente solo afectan a SUS sesiones.
+func (m *Manager) sessionBelongsTo(sessionID, agentID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	m.mu.Lock()
+	s := m.sessions[sessionID]
+	m.mu.Unlock()
+	return s != nil && s.agentID == agentID
 }
 
 // handleAgentControl procesa un mensaje de control del agente.
@@ -265,17 +282,23 @@ func (m *Manager) handleAgentControl(ch *agentChannel, msg contracts.TerminalMes
 		if sessionID == "" {
 			sessionID = msg.SessionID
 		}
-		if sessionID == "" {
+		if sessionID == "" || !m.sessionBelongsTo(sessionID, ch.agentID) {
 			return
 		}
 		m.onAgentOpened(sessionID)
 	case contracts.TerminalMsgAgentError:
 		var p contracts.TerminalErrorPayload
 		_ = json.Unmarshal(msg.Payload, &p)
+		if !m.sessionBelongsTo(msg.SessionID, ch.agentID) {
+			return
+		}
 		m.onAgentError(msg.SessionID, p.Code, p.Message)
 	case contracts.TerminalMsgAgentExit:
 		var p contracts.TerminalExitPayload
 		_ = json.Unmarshal(msg.Payload, &p)
+		if !m.sessionBelongsTo(msg.SessionID, ch.agentID) {
+			return
+		}
 		m.onAgentExit(msg.SessionID, p.Code)
 	case contracts.TerminalMsgPong:
 		// keep-alive: sin acción.

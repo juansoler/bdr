@@ -95,6 +95,11 @@ func cmdEnroll(args []string) {
 	hostnameFlag := fs.String("hostname", "", "hostname to report (defaults to the system one)")
 	_ = fs.Parse(args)
 
+	// El token también llega por entorno (BDR_ENROLL_TOKEN): los
+	// instaladores lo pasan así para que no aparezca en `ps`.
+	if *token == "" {
+		*token = strings.TrimSpace(os.Getenv("BDR_ENROLL_TOKEN"))
+	}
 	if *server == "" || *token == "" {
 		fmt.Fprintln(os.Stderr, "missing --server or --token")
 		fs.Usage()

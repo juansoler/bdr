@@ -48,7 +48,7 @@ func (s *Server) handleConfigRestore(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	r, a, ok := s.authorize(w, r, "admin")
 	if !ok {
 		return
 	}

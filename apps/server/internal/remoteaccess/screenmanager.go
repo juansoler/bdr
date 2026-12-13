@@ -186,6 +186,11 @@ func (m *ScreenManager) screenAgentReadLoop(ctx context.Context, ch *agentChanne
 			if err != nil {
 				continue
 			}
+			// Un agente comprometido no debe poder inyectar frames en
+			// sesiones de otros agentes.
+			if !m.screenSessionBelongsTo(sessionID, ch.agentID) {
+				continue
+			}
 			m.relayScreenOutput(sessionID, payload)
 		case websocket.MessageText:
 			var msg contracts.ScreenMessage
@@ -195,6 +200,18 @@ func (m *ScreenManager) screenAgentReadLoop(ctx context.Context, ch *agentChanne
 			m.handleScreenAgentControl(ch, msg)
 		}
 	}
+}
+
+// screenSessionBelongsTo comprueba que la sesión exista y pertenezca al
+// agente del canal (paridad con Manager.sessionBelongsTo).
+func (m *ScreenManager) screenSessionBelongsTo(sessionID, agentID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	m.mu.Lock()
+	s := m.sessions[sessionID]
+	m.mu.Unlock()
+	return s != nil && s.agentID == agentID
 }
 
 // handleScreenAgentControl procesa un mensaje de control del agente.
@@ -209,17 +226,23 @@ func (m *ScreenManager) handleScreenAgentControl(ch *agentChannel, msg contracts
 		if sessionID == "" {
 			sessionID = msg.SessionID
 		}
-		if sessionID == "" {
+		if sessionID == "" || !m.screenSessionBelongsTo(sessionID, ch.agentID) {
 			return
 		}
 		m.onScreenAgentOpened(sessionID)
 	case contracts.ScreenMsgAgentError:
 		var p contracts.ScreenErrorPayload
 		_ = json.Unmarshal(msg.Payload, &p)
+		if !m.screenSessionBelongsTo(msg.SessionID, ch.agentID) {
+			return
+		}
 		m.onScreenAgentError(msg.SessionID, p.Message)
 	case contracts.ScreenMsgAgentExit:
 		var p contracts.ScreenExitPayload
 		_ = json.Unmarshal(msg.Payload, &p)
+		if !m.screenSessionBelongsTo(msg.SessionID, ch.agentID) {
+			return
+		}
 		m.onScreenAgentExit(msg.SessionID, p.Code)
 	case contracts.ScreenMsgAgentAckClose:
 		// Acuse del agente: sin acción adicional (la sesión ya se cerró).

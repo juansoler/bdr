@@ -38,6 +38,14 @@ func Handler() http.Handler {
 	}
 	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Cabeceras de seguridad también en despliegues sin Caddy delante
+		// (instalación nativa directa): el panel es la superficie de ataque
+		// principal y CSP/X-Frame mitigan XSS y clickjacking.
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		path := strings.Trim(r.URL.Path, "/")
 		if path == "" {
 			path = "index.html"

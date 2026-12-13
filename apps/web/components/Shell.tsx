@@ -173,17 +173,17 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
   }
 
   return (
-    <div className="fixed inset-x-0 top-0 z-20 flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200">
+    <div className="flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200">
       <span className="font-mono uppercase tracking-widest2 text-signal">
         {lang === "es" ? `Actualización ${update.latest} disponible` : `Update ${update.latest} available`}
       </span>
       <span className="text-slate-400">
         {lang === "es"
           ? `versión en ejecución ${update.current} · notificada; nada se instala sin tu confirmación`
-          : `version in execution ${update.current} · notified; nothing installs without your confirmation`}
+          : `running version ${update.current} · notified; nothing installs without your confirmation`}
       </span>
-      {update.notes_url ? (
-        <a href={update.notes_url} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-signal">
+      {update.notes_url && /^https?:\/\//i.test(update.notes_url) ? (
+        <a href={update.notes_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-signal">
           {lang === "es" ? "Notas de la versión" : "Release notes"}
         </a>
       ) : null}
@@ -217,8 +217,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         : t("channel not checked", "canal sin comprobar");
 
   return (
-    <div className="relative z-10 flex min-h-screen">
+    <div className="relative z-10 min-h-screen">
+      {/* El banner fluye al inicio de la página (no fixed): un fijo top-0
+          tapaba el header móvil y la parte superior del sidebar. */}
       {update?.update_available ? <UpdateBanner update={update} /> : null}
+      <div className="flex min-h-screen">
       {/* La barra queda fija pero si su contenido no cabe en la pantalla se
           desplaza dentro de sí misma (scroll fino): sin esto, en ventanas
           bajas los últimos enlaces y el pie quedan inalcanzables porque el
@@ -264,7 +267,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               <Dot tone={health ? "signal" : "danger"} live={Boolean(health)} />
               {health ? `API ${health.version}` : t("API offline", "API sin conexión")}
             </span>
-            <span className="text-slate-600">v0.4</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
@@ -342,6 +344,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <span className="text-slate-500">{t("BDR Console · own use", "BDR Console · uso propio")}</span>
           <span className="hidden sm:inline">{t("Data does not leave your infrastructure", "Los datos no salen de tu infraestructura")}</span>
         </footer>
+      </div>
       </div>
     </div>
   );

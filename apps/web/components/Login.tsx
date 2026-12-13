@@ -148,10 +148,6 @@ export function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
 
             <div className="mt-7 border-t border-ink-700 pt-5 font-mono text-[10px] leading-relaxed tracking-wide text-slate-500">
               <p className="text-slate-400">{t("Local session, no cookies.", "Sesión local, sin cookies.")}</p>
-              <p className="mt-1">
-                {t("For development:", "Para desarrollo:")}{" "}
-                <span className="text-ice">BDR_ADMIN_TOKEN=dev-admin-token</span>
-              </p>
             </div>
           </div>
 

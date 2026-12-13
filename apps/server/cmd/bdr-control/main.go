@@ -89,6 +89,7 @@ type controlOpts struct {
 	updateURL      string
 	updateKey      string
 	envFile        string
+	trustProxy     bool
 }
 
 func parseOpts() controlOpts {
@@ -116,6 +117,7 @@ func parseOpts() controlOpts {
 	flag.StringVar(&o.updateURL, "update-url", "", "manifiesto del canal de actualizaciones (latest.json); por defecto la release estable del proyecto; vacío deshabilita")
 	flag.StringVar(&o.updateKey, "update-key", "", "clave pública Ed25519 (base64) alternativa del canal; por defecto la embebida en el binario")
 	flag.StringVar(&o.envFile, "env-file", "", "fichero KEY=VALUE cargado en el entorno del proceso antes de leer ninguna variable (equivalente a EnvironmentFile de systemd)")
+	flag.BoolVar(&o.trustProxy, "trust-proxy", false, "respetar X-Forwarded-For como IP del cliente (solo detrás de un proxy de confianza: Caddy/nginx)")
 	showVersion := flag.Bool("version", false, "muestra la versión y sale")
 	flag.Parse()
 
@@ -289,6 +291,7 @@ func runControl(ctx context.Context, o controlOpts) error {
 	api.JobsPerAgent = o.jobsPerAgent
 	api.PublicURL = strings.TrimRight(o.publicURL, "/")
 	api.AgentPublicURL = strings.TrimRight(o.agentPublicURL, "/")
+	api.TrustProxy = o.trustProxy
 	if strings.TrimSpace(o.corsOrigins) != "" {
 		for _, origin := range strings.Split(o.corsOrigins, ",") {
 			if strings.TrimSpace(origin) != "" {

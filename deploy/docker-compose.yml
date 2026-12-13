@@ -51,7 +51,7 @@ services:
 
   # Crea el repositorio Kopia del plano de control (una sola vez).
   kopia-init:
-    image: kopia/kopia:latest
+    image: kopia/kopia:0.23.1
     entrypoint: >
       sh -c 'mkdir -p /data/repo &&
       kopia --config-file=/data/kopia.config repository create filesystem
@@ -71,7 +71,7 @@ services:
   # bdr-control gestiona los usuarios vía la conexión administrativa al
   # repositorio: aprovisiona al entregar credenciales y al rotar.
   kopia-server:
-    image: kopia/kopia:latest
+    image: kopia/kopia:0.23.1
     # Mismo UID que bdr-control (único escritor-propietario del repositorio)
     # y cache/logs en el volumen: la imagen fija rutas /app solo válidas para root.
     user: "10001:10001"

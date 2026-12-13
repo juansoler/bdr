@@ -17,6 +17,10 @@ import (
 // export real lo copia make web-build y nunca se commitea.
 func TestPlaceholderNotCompiledExport(t *testing.T) {
 	sub := FS()
+	if _, err := fs.Stat(sub, "agents.html"); err == nil {
+		// Panel compilado (make web-build): el placeholder no está en juego.
+		t.Skip("export del panel compilado; no hay placeholder que verificar")
+	}
 	b, err := fs.ReadFile(sub, "index.html")
 	if err != nil {
 		t.Fatalf("leer index.html: %v", err)

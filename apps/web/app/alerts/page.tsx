@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Badge,
   Button,
@@ -29,9 +30,16 @@ const SEVERITY_FILTERS: Array<{ id: SeverityFilter; label: string }> = [
 
 export default function AlertsPage() {
   const { token } = useAuth();
+  const searchParams = useSearchParams();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [agents, setAgents] = useState<AgentList["items"]>([]);
-  const [severity, setSeverity] = useState<SeverityFilter>("all");
+  // ?severidad= del dashboard (enlaces por severidad): si no es válida, "all".
+  const [severity, setSeverity] = useState<SeverityFilter>(() => {
+    const q = searchParams.get("severidad");
+    return q === "critical" || q === "high" || q === "medium" || q === "low"
+      ? (q as SeverityFilter)
+      : "all";
+  });
   const [state, setState] = useState<StateFilter>("open");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);

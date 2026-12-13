@@ -32,10 +32,11 @@ if [[ -z "$BINARY" ]]; then
 fi
 [[ -f "$BINARY" ]] || { echo "no se encontró el binario $BINARY" >&2; exit 1; }
 
-install -m 0755 "$BINARY" /usr/local/bin/bdr-agent
+install -m 0755 "$BINARY" /usr/bin/bdr-agent
 install -m 0644 "$(dirname "$0")/bdr-agent.service" /etc/systemd/system/bdr-agent.service
 
-getent passwd bdr-agent >/dev/null || useradd --system --group --home "$DATA_DIR" bdr-agent
+# useradd no tiene --group (eso es adduser): -U/--user-group crea el grupo.
+getent passwd bdr-agent >/dev/null || useradd --system --user-group --home-dir "$DATA_DIR" --shell /usr/sbin/nologin bdr-agent
 mkdir -p "$DATA_DIR"
 chmod 0700 "$DATA_DIR"
 chown bdr-agent:bdr-agent "$DATA_DIR"
@@ -50,7 +51,7 @@ if [[ -n "$FP" ]]; then
 fi
 
 set +e
-BDR_ENROLL_TOKEN="$BDR_ENROLL_TOKEN" /usr/local/bin/bdr-agent "${ENROLL_ARGS[@]}"
+/usr/bin/bdr-agent "${ENROLL_ARGS[@]}"
 RC=$?
 set -e
 if [[ $RC -ne 0 ]]; then
@@ -67,4 +68,4 @@ systemctl --no-pager --lines=5 status bdr-agent || true
 
 echo
 echo "Instalación completa. Estado del agente:"
-/usr/local/bin/bdr-agent status --data-dir "$DATA_DIR" || true
+/usr/bin/bdr-agent status --data-dir "$DATA_DIR" || true

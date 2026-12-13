@@ -198,7 +198,7 @@ func (s *Server) handleRescueSession(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
-	if s.rateLimited("rescue:" + clientIP(r)) {
+	if s.rateLimited("rescue:" + s.clientIP(r)) {
 		w.Header().Set("Retry-After", "60")
 		s.problem(w, r, http.StatusTooManyRequests, "E_RATE_LIMIT", "Demasiados intentos; espera un minuto antes de reintentar")
 		return

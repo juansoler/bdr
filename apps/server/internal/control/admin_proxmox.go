@@ -325,6 +325,16 @@ func (s *Server) pveInstancesUpdate(w http.ResponseWriter, r *http.Request, id s
 			p.Name = req.Name
 		}
 		if req.URL != "" {
+			req.URL = strings.TrimRight(strings.TrimSpace(req.URL), "/")
+			// Misma validación que en create: la API de Proxmox siempre es
+			// HTTPS; http solo para bucle local (desarrollo y tests).
+			httpOK := false
+			if u, perr := url.Parse(req.URL); perr == nil {
+				httpOK = u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || strings.HasSuffix(u.Hostname(), ".localhost")
+			}
+			if !strings.HasPrefix(req.URL, "https://") && !httpOK {
+				return fmt.Errorf("la URL de la instancia debe ser https:// (http solo para 127.0.0.1/localhost)")
+			}
 			p.URL = req.URL
 		}
 		if req.TokenUser != "" {

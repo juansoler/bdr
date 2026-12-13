@@ -24,6 +24,18 @@ func (s *Server) handleAuthBootstrap(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
+	// Con token de administración configurado (toda instalación real lo
+	// tiene en bdr.env), el bootstrap exige poseerlo: sin este requisito,
+	// cualquier cliente no autenticado podría reclamar la cuenta admin
+	// inicial en la ventana entre el primer arranque y el bootstrap
+	// legítimo. Sin token (solo --dev local) se permite abierto.
+	if s.AdminToken != "" {
+		if tok := auth.Bearer(r); tok == "" || !auth.SecureEqual(tok, s.AdminToken) {
+			s.problem(w, r, http.StatusUnauthorized, "E_AUTH_TOKEN",
+				"Bootstrap exige el token de administración (Authorization: Bearer)")
+			return
+		}
+	}
 	var req struct {
 		Email    string `json:"email"`
 		Name     string `json:"name"`
@@ -88,6 +100,15 @@ func (s *Server) rateLimited(ip string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.Now()
+	// Evita el crecimiento indefinido del mapa con IPs falsadas: con un
+	// mapa grande se purgan las claves sin intentos recientes.
+	if len(s.loginAttempts) > 10000 {
+		for k, ts := range s.loginAttempts {
+			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= loginWindow {
+				delete(s.loginAttempts, k)
+			}
+		}
+	}
 	recent := s.loginAttempts[ip][:0]
 	for _, t := range s.loginAttempts[ip] {
 		if now.Sub(t) < loginWindow {
@@ -106,7 +127,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
-	if s.rateLimited(clientIP(r)) {
+	if s.rateLimited(s.clientIP(r)) {
 		w.Header().Set("Retry-After", "60")
 		s.problem(w, r, http.StatusTooManyRequests, "E_RATE_LIMIT", "Demasiados intentos; vuelve a intentarlo en un minuto")
 		return
@@ -160,6 +181,11 @@ func (s *Server) handleAuthMFA(w http.ResponseWriter, r *http.Request) {
 	a, _ := s.resolveActor(r)
 	if a.kind != "user" || a.session == nil {
 		s.problem(w, r, http.StatusUnauthorized, "E_AUTH_TOKEN", "Inicia sesión primero")
+		return
+	}
+	// Mutación de sesión de panel: exige la cabecera CSRF (authorize no
+	// pasa por aquí).
+	if !s.csrfOK(w, r, a) {
 		return
 	}
 	var req contracts.MFARequest
@@ -240,6 +266,13 @@ var errMFAFailed = &codedError{"mfa failed"}
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
+	}
+	// CSRF: un POST cruzado con la cookie no debe poder cerrar la sesión
+	// del operador.
+	if a, _ := s.resolveActor(r); a.kind == "user" && a.session != nil {
+		if !s.csrfOK(w, r, a) {
+			return
+		}
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 		h := auth.Hash(c.Value)
@@ -524,6 +557,27 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "Solo para sesiones de panel")
 		}
+		return
+	}
+	// Desactivar el segundo factor exige re-autenticación con la
+	// contraseña actual: cualquier sesión activa (o un XSS momentáneo) no
+	// puede dejar la cuenta sin MFA con una sola petición.
+	var req struct {
+		Password string `json:"password"`
+	}
+	if !decodeJSON(w, r, &req, maxBodyAdmin) {
+		return
+	}
+	var user *store.User
+	_ = s.Store.View(r.Context(), func(st *store.State) error {
+		if u := st.Users[a.id]; u != nil {
+			c := *u
+			user = &c
+		}
+		return nil
+	})
+	if user == nil || !auth.CheckPassword(user.PasswordHash, req.Password) {
+		s.problem(w, r, http.StatusUnauthorized, "E_AUTH_TOKEN", "Contraseña actual incorrecta")
 		return
 	}
 	if err := s.Store.Update(r.Context(), func(st *store.State) error {
@@ -871,7 +925,7 @@ func (s *Server) createSession(r *http.Request, userID string) (store.Session, s
 		ExpiresAt:  now.Add(time.Duration(hours) * time.Hour),
 		LastSeenAt: now,
 		MFAPassed:  false,
-		IP:         clientIP(r),
+		IP:         s.clientIP(r),
 		UserAgent:  ua,
 	}
 	err = s.Store.Update(r.Context(), func(st *store.State) error {

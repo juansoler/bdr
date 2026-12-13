@@ -52,6 +52,11 @@ case "$ARCH" in
 esac
 PLATFORM="${PLATFORM_OS}-${ARCH}"
 
+# shasum no existe en Debian minimal/pve: alternativa estándar de Linux.
+sha256_check() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c "$1"; else sha256sum -c "$1"; fi
+}
+
 LATEST_URL="$BASE_URL/latest/download"
 if [[ -z "$VERSION" ]]; then
   # La release estable expone su versión en latest.json (firmado; aquí solo
@@ -71,7 +76,7 @@ echo "== descargando bundle de bdr-control $VERSION ($PLATFORM)…"
 BUNDLE="bdr-control-$PLATFORM.tar.gz"
 curl -fsSL "$DL/$BUNDLE" -o "$TMP/$BUNDLE"
 curl -fsSL "$DL/SHA256SUMS" -o "$TMP/SHA256SUMS"
-( cd "$TMP" && grep -F "$BUNDLE" SHA256SUMS | shasum -a 256 -c - >/dev/null ) \
+( cd "$TMP" && grep -F "$BUNDLE" SHA256SUMS | sha256_check - >/dev/null ) \
   || { echo "el bundle no coincide con SHA256SUMS — NO continuar" >&2; exit 1; }
 
 echo "== extrayendo…"
@@ -87,6 +92,7 @@ fi
 if [[ -f "$TMP/agents.json" ]]; then
   install -m 0644 "$TMP/agents.json" "$BIN_DIR/agents.json"
 fi
+mkdir -p "$ETC"
 install -m 0644 "$TMP/LICENSE" "$TMP/NOTICE" "$ETC/" 2>/dev/null || true
 if [[ -f "$TMP/THIRD_PARTY_NOTICES.md" ]]; then
   install -m 0644 "$TMP/THIRD_PARTY_NOTICES.md" "$ETC/"
@@ -151,15 +157,17 @@ fi
 
 # Binarios de agentes para los instaladores del panel: se descargan de la
 # release (el bundle del servidor no los lleva) y se verifican con SHA256SUMS.
+# Se usa $DL (la versión fijada por --version), no la latest: instalar un
+# control vX con agentes vY rompe la compatibilidad del canal.
 mkdir -p /opt/bdr/agents
-curl -fsSL "$LATEST_URL/SHA256SUMS" -o "$TMP/SHA256SUMS"
+curl -fsSL "$DL/SHA256SUMS" -o "$TMP/SHA256SUMS"
 for a in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64; do  # if/fi y no $( && ): con set -e, una asignación cuyo comando de
   # sustitución falla aborta el script aunque el fallo sea esperado.
   name="bdr-agent-$a"
   if [[ $a = windows-* ]]; then name="$name.exe"; fi
   if grep -q "  $name\$" "$TMP/SHA256SUMS" 2>/dev/null || grep -qw "$name" "$TMP/SHA256SUMS"; then
-    curl -fsSL "$LATEST_URL/$name" -o "/opt/bdr/agents/$name"
-    (cd /opt/bdr/agents && grep -w "$name" "$TMP/SHA256SUMS" | shasum -a 256 -c - >/dev/null) \
+    curl -fsSL "$DL/$name" -o "/opt/bdr/agents/$name"
+    (cd /opt/bdr/agents && grep -w "$name" "$TMP/SHA256SUMS" | sha256_check - >/dev/null) \
       || { echo "el agente $name no coincide con SHA256SUMS — NO continuar" >&2; rm -f "/opt/bdr/agents/$name"; exit 1; }
   fi
 done
@@ -227,7 +235,9 @@ pick_public_host() {
   if [[ -z "${PUBLIC_HOST:-}" ]]; then PUBLIC_HOST="$def"; fi
   echo "  → publicando como: $PUBLIC_HOST"
 }
-PUBLIC_HOST="${BDR_PUBLIC_HOST:-}"
+# El flag --public-host manda sobre la variable de entorno (antes, esta
+# línea sobrescribía el argumento CLI y lo ignoraba).
+if [[ -z "$PUBLIC_HOST" ]]; then PUBLIC_HOST="${BDR_PUBLIC_HOST:-}"; fi
 pick_public_host
 PORT="${BDR_PORT:-8080}"; AGENT_PORT="${BDR_AGENT_PORT:-8443}"
 

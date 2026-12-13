@@ -463,7 +463,7 @@ export default function PlansPage() {
               <div className="space-y-4">
                 <Field
                   label={tr("Cron expression", "Expresión cron")}
-                  hint={tr("@daily, @hourly or a 5-field cron (0 3 * * *). Empty = manual only.", "@daily, @horario o un cron de 5 campos (0 3 * * *). Vacío = solo manual.")}
+                  hint={tr("@daily, @hourly or a 5-field cron (0 3 * * *). Empty = manual only.", "@daily, @hourly o un cron de 5 campos (0 3 * * *). Vacío = solo manual.")}
                 >
                   <Input
                     value={form.schedule}
