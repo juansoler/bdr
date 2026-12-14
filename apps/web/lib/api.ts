@@ -337,6 +337,7 @@ export interface RestorePoint {
   kind: string; // file
   snapshot_id: string;
   root_object_id?: string;
+  target_id?: string;
   source_path: string;
   source_host?: string;
   source_user?: string;
@@ -358,6 +359,7 @@ export interface RestorePoint {
   verifiable?: boolean;
   root_sha256?: string;
   manifest_object_id?: string;
+  vmware?: RestorePointVMwareView;
 }
 
 export interface RestorePointList {
@@ -937,6 +939,97 @@ export interface PVEVMList {
 // Lista de puntos de restauración (genérica; usada por Proxmox para VMs).
 export interface RestorePointViewList {
   items: RestorePoint[];
+}
+
+// --- VMware (proveedor ESXi/vCenter) ---
+
+export interface VMwareInstanceView {
+  id: string;
+  name: string;
+  type?: string; // esxi | vcenter
+  url: string;
+  username: string;
+  verify_tls: boolean;
+  has_ca: boolean;
+  agent_id?: string;
+  agent_hostname?: string;
+  max_concurrent_nfc?: number;
+  last_check?: string; // ok | failed
+  last_verified_at?: string;
+  last_type?: string;
+  last_version?: string;
+  created_at: string;
+}
+
+export interface VMwareInstanceList {
+  items: VMwareInstanceView[];
+}
+
+export interface VMwareDiskMeta {
+  device_key: number;
+  controller_key: number;
+  unit_number?: number;
+  capacity_bytes: number;
+  label?: string;
+  file_name?: string;
+  datastore_name?: string;
+  thin?: boolean;
+  disk_mode?: string;
+  controller_type?: string;
+  is_rdm?: boolean;
+  independent?: boolean;
+  supported: boolean;
+  exclude_reason?: string;
+}
+
+export interface VMwareSnapshotInfo {
+  moref_id: string;
+  name?: string;
+  created_at?: string;
+}
+
+export interface VMwareVM {
+  moref_id: string;
+  instance_uuid?: string;
+  bios_uuid?: string;
+  name: string;
+  power_state?: string; // poweredOn | poweredOff | suspended
+  guest_family?: string;
+  guest_full_name?: string;
+  tools_status?: string;
+  host_name?: string;
+  datacenter_id?: string;
+  cluster_id?: string;
+  num_cpu?: number;
+  memory_mb?: number;
+  firmware?: string;
+  template?: boolean;
+  cbt_enabled?: boolean | null;
+  encrypted?: boolean;
+  tpm?: boolean;
+  disks?: VMwareDiskMeta[];
+  snapshots?: VMwareSnapshotInfo[];
+}
+
+export interface VMwareInventorySnapshot {
+  InstanceID: string;
+  CollectedAt: string;
+  Type?: string;
+  Data: { vms?: VMwareVM[] } | string;
+}
+
+// Metadatos VMware de un punto de restauración (cadena incremental CBT).
+export interface RestorePointVMwareView {
+  instance_id?: string;
+  vm_moref?: string;
+  vm_instance_uuid?: string;
+  name?: string;
+  backup_type?: string; // full | incremental
+  consistency?: string;
+  manifest_id?: string;
+  sequence?: number;
+  base_manifest_id?: string;
+  parent_manifest_id?: string;
 }
 
 export interface PVEStorageItem {

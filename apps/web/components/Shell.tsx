@@ -30,7 +30,8 @@ const NAV: ReadonlyArray<{
   { href: "/storage", index: "08", label: { en: "Storage", es: "Almacenamiento" }, hint: { en: "S3 and physical paths", es: "S3 y rutas físicas" } },
   { href: "/sql", index: "09", label: { en: "SQL Server", es: "SQL Server" }, hint: { en: "Backups, plans and PITR", es: "Backups, planes y PITR" } },
   { href: "/pg", index: "10", label: { en: "PostgreSQL", es: "PostgreSQL" }, hint: { en: "pg_dump and restore", es: "pg_dump y restauración" } },
-  { href: "/settings", index: "11", label: { en: "System", es: "Sistema" }, hint: { en: "Alerts, audit and config", es: "Alertas, auditoría y configuración" } },
+  { href: "/vmware", index: "11", label: { en: "VMware", es: "VMware" }, hint: { en: "ESXi/vCenter: backup and restore", es: "ESXi/vCenter: backup y restauración" } },
+  { href: "/settings", index: "12", label: { en: "System", es: "Sistema" }, hint: { en: "Alerts, audit and config", es: "Alertas, auditoría y configuración" } },
 ];
 
 function Brand({ compact = false, lang = "en" }: { compact?: boolean; lang?: Language }) {

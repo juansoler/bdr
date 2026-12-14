@@ -661,6 +661,23 @@ func (s *Server) restorePointView(st *store.State, rp *store.RestorePoint) contr
 			SizeBytes: rp.PG.SizeBytes,
 		}
 	}
+	if rp.VMware != nil {
+		v.VMware = &contracts.RestorePointVMwareView{
+			InstanceID:       rp.VMware.InstanceID,
+			VMMoRef:          rp.VMware.VMMoRef,
+			VMInstanceUUID:   rp.VMware.VMInstanceUUID,
+			Name:             rp.VMware.Name,
+			BackupType:       rp.VMware.BackupType,
+			Consistency:      rp.VMware.Consistency,
+			ManifestID:       rp.VMware.ManifestID,
+			Sequence:         rp.VMware.Sequence,
+			BaseManifestID:   rp.VMware.BaseManifestID,
+			ParentManifestID: rp.VMware.ParentManifestID,
+		}
+		if rp.VMware.Consistency != "" {
+			v.Consistency = rp.VMware.Consistency
+		}
+	}
 	if a := st.Agents[rp.AgentID]; a != nil {
 		v.Hostname = a.Hostname
 	}
@@ -675,7 +692,7 @@ func (s *Server) restorePointView(st *store.State, rp *store.RestorePoint) contr
 		} else if tg := st.Storage[rp.TargetID]; tg != nil && !tg.IsSMB() {
 			v.Verifiable = s.Kopia != nil && s.Kopia.ServerSide()
 		}
-	case "image", "vm", "lxc":
+	case "image", "vm", "lxc", "vmware":
 		v.Verifiable = rp.TargetID != "" && st.Storage[rp.TargetID] != nil
 	}
 	if v.VerifyState == "" {

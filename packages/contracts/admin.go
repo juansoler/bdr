@@ -211,6 +211,23 @@ type RestorePointView struct {
 	SQL *RestorePointSQLView `json:"sql,omitempty"`
 	// PG: metadatos del motor PostgreSQL (Kind "pg"); nil en el resto.
 	PG *RestorePointPGView `json:"pg,omitempty"`
+	// VMware: metadatos del proveedor VMware (Kind "vmware"); nil en el resto.
+	VMware *RestorePointVMwareView `json:"vmware,omitempty"`
+}
+
+// RestorePointVMwareView son los metadatos VMware de un punto de restauración
+// (VM de origen, tipo de backup y posición en la cadena incremental CBT).
+type RestorePointVMwareView struct {
+	InstanceID       string `json:"instance_id,omitempty"`
+	VMMoRef          string `json:"vm_moref,omitempty"`
+	VMInstanceUUID   string `json:"vm_instance_uuid,omitempty"`
+	Name             string `json:"name,omitempty"`
+	BackupType       string `json:"backup_type,omitempty"` // full | incremental
+	Consistency      string `json:"consistency,omitempty"`
+	ManifestID       string `json:"manifest_id,omitempty"`
+	Sequence         int    `json:"sequence,omitempty"`
+	BaseManifestID   string `json:"base_manifest_id,omitempty"`
+	ParentManifestID string `json:"parent_manifest_id,omitempty"`
 }
 
 // RestorePointPGView son los metadatos PostgreSQL de un punto de
