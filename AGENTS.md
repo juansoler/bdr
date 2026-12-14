@@ -75,6 +75,16 @@ para que cualquier corrección o feature llegue publicada.
   — un `cp` de `RUN` no ve el filesystem de otra fase.
 - `govulncheck` en CI debe ir **fijado a versión** (no `@latest`): no
   reproducible y candidato a fallos esporádicos.
+- Git en este equipo Windows puede fallar de forma **intermitente** con
+  «Permission denied» al escribir `.git/objects/…` o `.git/index`: es el
+  **antivirus en tiempo real**, no el repo ni Docker. Espera unos
+  segundos y reintenta el `git add` (con backoff); no persigas causas
+  fantasma (ACLs, locks de Docker).
+- Un test que falla **solo a veces** en CI Linux (`-race`, runners de
+  4 vCPU) y nunca en local se reproduce en contenedor limitando CPU:
+  `docker run --cpus=2 golang:1.26.12-bookworm go test -race -count=1
+  ./...` — y para ver el fallo exacto sin sesión de GitHub, el job
+  publica el log completo como **anotación** (URL a 0x0.st).
 - **NUNCA publiques una versión menor que la última tag publicada**: antes
   de numerar, revisa `git tag --sort=-creatordate | head -3`. Si el fix va
   sobre v0.10.0, es v0.10.1 — no v0.9.x. Numerar a la baja deja el fix fuera

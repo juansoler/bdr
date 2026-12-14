@@ -2,6 +2,23 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.21.2] — 2026-12-14
+
+### Corregido
+
+- **Test flaky en CI por dos data races en el fake S3** (`upload_s3_test.go`,
+  código de test — producción no afectada): la inicialización perezosa de
+  los mapas del servidor falso se hacía sin mutex (dos peticiones
+  concurrentes al arranque las escribían a la vez) y el handler de partes
+  respondía tras leer solo 1 MiB del cuerpo, de modo que minio-go podía
+  devolver con el stream aún en vuelo y reintentarlo mientras el test
+  mutaba el buffer compartido. Bajo `-race` y con pocos vCPU el detector
+  lo marcaba esporádicamente y tiraba el job `go test` de Linux (los
+  fallos intermitentes de `f74473d` y `404f90d`). El fake ahora
+  inicializa bajo mutex y drena el cuerpo completo antes de responder,
+  y el test usa un buffer propio por llamada. Cazado con iteraciones
+  `-race` limitadas a 2 vCPU; fix verificado con 40 repeticiones.
+
 ## [0.21.1] — 2026-12-14
 
 ### Corregido

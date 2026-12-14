@@ -200,10 +200,15 @@ type fakeS3 struct {
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Inicialización de mapas BAJO el mutex: dos peticiones concurrentes al
+	// arranque (HEAD de resume + ListBucket) la hacían sin sincronizar y el
+	// detector de carreras la marcaba esporádicamente en CI (-race, 4 vCPU).
+	f.mu.Lock()
 	if f.partes == nil {
 		f.partes = map[string]int64{}
 		f.objs = map[string]int64{}
 	}
+	f.mu.Unlock()
 	q := r.URL.Query()
 	clave := strings.TrimPrefix(r.URL.Path, "/backupbdr/")
 	switch {
@@ -220,6 +225,11 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.partes[q.Get("uploadId")] += n
 		f.mu.Unlock()
+		// Drena el resto del cuerpo ANTES de responder: un S3 real no
+		// responde a mitad del stream; responder pronto hacía que minio-go
+		// devolviera con el cuerpo aún en vuelo y el test detectara una
+		// carrera (inofensiva) sobre el buffer del llamante.
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("ETag", `"e1"`)
 		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodPut:
@@ -362,8 +372,12 @@ func TestPutObjectRunsDispersos4MiBReutilizanMultipart(t *testing.T) {
 	simplesTrasPrimero := fs.simples
 	fs.mu.Unlock()
 
-	run4MiB[1] = 0xBB
-	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0001-run003", run4MiB, time.Now()); err != nil {
+	// Buffer PROPIO para el segundo run: un intento rezagado del anterior
+	// puede seguir leyendo el slice original (transporte asíncrono); el
+	// test no debe escribir sobre él.
+	run4MiB2 := make([]byte, 4<<20)
+	run4MiB2[0], run4MiB2[1] = 0xAA, 0xBB
+	if _, _, err := dest.putSegment(context.Background(), dest.Prefix()+"disk0-seg0001-run003", run4MiB2, time.Now()); err != nil {
 		t.Fatalf("segundo run 4 MiB = %v", err)
 	}
 	if err := dest.putRaw(context.Background(), dest.Prefix()+"manifest-fin.json", []byte(`{"ok":true}`), time.Now()); err != nil {
