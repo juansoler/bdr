@@ -645,12 +645,20 @@ export default function VMwarePage() {
             <input type="checkbox" checked={fVerifyTLS} onChange={(e) => setFVerifyTLS(e.target.checked)} />
             {tr("Verify TLS certificate", "Validar certificado TLS")}
           </label>
-          {!fVerifyTLS && (
+          {fVerifyTLS && (
             <Field label={tr("CA PEM (optional)", "CA PEM (opcional)")}>
               <textarea className="w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm" rows={4}
                 value={fCAPEM} onChange={(e) => setFCAPEM(e.target.value)}
                 placeholder={tr("Certificate of the CA that signs the ESXi/vCenter certificate", "Certificado de la CA que firma el certificado de ESXi/vCenter")} />
             </Field>
+          )}
+          {!fVerifyTLS && (
+            <p className="text-xs opacity-70">
+              {tr(
+                "The connection will NOT verify the ESXi/vCenter certificate (valid for lab/testing; for production, verify the TLS and provide the CA).",
+                "La conexión NO verificará el certificado de ESXi/vCenter (válido para laboratorio/pruebas; en producción valida el TLS y aporta la CA).",
+              )}
+            </p>
           )}
           <Field label={tr("Agent", "Agente")}>
             <Select value={fAgent} onChange={(e) => setFAgent(e.target.value)}>

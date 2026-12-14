@@ -4,6 +4,17 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.24.2] - 2026-12-14
+
+### Corregido
+
+- **Panel VMware: el campo CA PEM aparecía invertido** — se mostraba solo
+  cuando la validación TLS estaba DESMARCADA (donde no sirve de nada) y se
+  ocultaba cuando estaba activada (donde es necesaria). Ahora la CA se pide
+  con la validación activada, y al desmarcar la validación se advierte
+  explícitamente de que la conexión no verificará el certificado (modo
+  laboratorio).
+
 ## [0.24.1] - 2026-12-14
 
 ### Añadido
