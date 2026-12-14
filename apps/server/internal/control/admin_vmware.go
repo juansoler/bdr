@@ -101,8 +101,10 @@ func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
 			} else {
 				s.vmwareInstanceInventoryGet(w, r, id)
 			}
-		case len(parts) == 3 && parts[1] == "vms" && parts[2] == "backup":
-			s.vmwareVMBackup(w, r, id)
+		case len(parts) >= 3 && parts[1] == "vms" && parts[len(parts)-1] == "backup":
+			// POST .../vms/{moref}/backup (el moref puede llevar barras en
+			// vCenter, p. ej. "folder/vm-12"; también se acepta en el cuerpo).
+			s.vmwareVMBackup(w, r, id, strings.Join(parts[2:len(parts)-1], "/"))
 		case len(parts) == 2 && parts[1] == "restore":
 			s.vmwareRestore(w, r, id)
 		default:
@@ -513,31 +515,39 @@ func (s *Server) vmwareInstanceInventoryGet(w http.ResponseWriter, r *http.Reque
 
 // vmwareVMBackup dispara un BACKUP_VMWARE en el agente vinculado a la
 // instancia. POST /api/v1/admin/vmware/instances/{id}/vms/{moref}/backup
-// Cuerpo: {storage_target_id, vm_instance_uuid?, consistency_mode?, retention_days?}
-func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id string) {
+// Cuerpo: {storage_target_id, vm_moref?, vm_instance_uuid?, consistency_mode?,
+// retention_days?, backup_type?, enable_cbt?} — el moref puede venir en la
+// ruta o en el cuerpo.
+func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id, moref string) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
-	// moref viene de la ruta.
-	moref := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/vmware/instances/")
-	parts := strings.Split(moref, "/")
-	if len(parts) != 4 || parts[3] != "backup" || parts[2] == "" {
-		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
-		return
-	}
-	moref = parts[2]
-
 	r, a, ok := s.authorize(w, r, "operate")
 	if !ok {
 		return
 	}
 	var req struct {
 		StorageTargetID string `json:"storage_target_id"`
+		VMMoref         string `json:"vm_moref,omitempty"`
 		VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
 		ConsistencyMode string `json:"consistency_mode,omitempty"`
 		RetentionDays   int    `json:"retention_days,omitempty"`
+		// Fase 8: backup_type = full | incremental. Incremental encadena con
+		// el último punto VMware de la misma VM en el MISMO destino.
+		BackupType string `json:"backup_type,omitempty"`
+		// EnableCBT: nil = true (habilitar CBT para posibilitar incrementales
+		// futuros); false = no tocar la config de la VM.
+		EnableCBT *bool `json:"enable_cbt,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, maxBodyAdmin) {
+		return
+	}
+	if moref == "" {
+		moref = strings.TrimSpace(req.VMMoref)
+	}
+	if moref == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+			"vm_moref es obligatorio (identificador managed object de la VM)")
 		return
 	}
 	if req.StorageTargetID == "" {
@@ -573,8 +583,15 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 		if retentionDays == 0 {
 			retentionDays = tg.RetentionDays
 		}
-		now := s.Now().UTC()
-		payload, _ := json.Marshal(contracts.BackupVMwareJobPayload{
+		backupType := strings.ToLower(strings.TrimSpace(req.BackupType))
+		switch backupType {
+		case "":
+			backupType = "full"
+		case "full", "incremental":
+		default:
+			return fmt.Errorf("backup_type inválido: %q (full | incremental)", req.BackupType)
+		}
+		payload := contracts.BackupVMwareJobPayload{
 			InstanceID:      p.ID,
 			Name:            p.Name,
 			VMMoRef:         moref,
@@ -582,12 +599,43 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 			StorageTargetID: req.StorageTargetID,
 			RetentionDays:   retentionDays,
 			ConsistencyMode: req.ConsistencyMode,
-		})
+			BackupType:      backupType,
+			EnableCBT:       req.EnableCBT == nil || *req.EnableCBT,
+		}
+		if backupType == "incremental" {
+			if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMwareCBT) {
+				return fmt.Errorf("el agente %s no soporta backup incremental CBT (actualízalo a una versión con la fase 8)", agent.Hostname)
+			}
+			parent := latestVMwarePoint(st, p.ID, moref, req.StorageTargetID)
+			if parent == nil {
+				return fmt.Errorf("no hay un backup VMware previo de la VM %s en este destino: haz primero un backup completo", moref)
+			}
+			if parent.VMware.ManifestID == "" || parent.SnapshotID == "" {
+				return fmt.Errorf("el punto padre no tiene manifiesto asociado: no se puede encadenar")
+			}
+			payload.ParentManifestID = parent.VMware.ManifestID
+			payload.ParentManifestKey = parent.SnapshotID
+			if parent.VMware.BackupType == "incremental" {
+				if parent.VMware.BaseManifestID == "" || parent.VMware.BaseManifestKey == "" {
+					return fmt.Errorf("el punto padre no declara la base de la cadena incremental: haz un backup completo")
+				}
+				payload.BaseManifestID = parent.VMware.BaseManifestID
+				payload.BaseManifestKey = parent.VMware.BaseManifestKey
+			} else {
+				payload.BaseManifestID = parent.VMware.ManifestID
+				payload.BaseManifestKey = parent.SnapshotID
+			}
+			// El agente revalida la cadena releyendo el padre del destino;
+			// si CBT no es posible degrada a full y lo declara en el resultado.
+			payload.EnableCBT = true
+		}
+		now := s.Now().UTC()
+		payloadJSON, _ := json.Marshal(payload)
 		jid, _ := newID()
 		st.Jobs[jid] = &store.Job{
 			ID: jid, Type: contracts.JobTypeVMwareBackup, State: store.JobPending,
 			AgentID: agent.ID, Trigger: "manual",
-			Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			Payload: payloadJSON, MaxAttempts: 1, CreatedBy: a.auditName(),
 			CreatedAt: now, UpdatedAt: now,
 		}
 		st.AppendJobEvent(contracts.JobEvent{JobID: jid, Kind: "state", State: store.JobPending, At: now})
@@ -604,6 +652,47 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 	}
 	s.audit(r, a, "vmware.vm.backup", "vmware_vm", id+"/"+moref, "ok", map[string]string{"job": jobID})
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// latestVMwarePoint devuelve el punto VMware más reciente de una VM en un
+// destino concreto (cabeza de la cadena incremental): el manifiesto padre debe
+// vivir en el mismo destino porque el incremental hereda sus blobs.
+func latestVMwarePoint(st *store.State, instanceID, moref, targetID string) *store.RestorePoint {
+	var latest *store.RestorePoint
+	for _, rp := range st.RestorePoints {
+		if rp == nil || rp.Kind != "vmware" || rp.VMware == nil || rp.ExpiredAt != nil {
+			continue
+		}
+		if rp.VMware.InstanceID != instanceID || rp.VMware.VMMoRef != moref {
+			continue
+		}
+		if rp.TargetID != targetID || rp.SnapshotID == "" || rp.VMware.ManifestID == "" {
+			continue
+		}
+		if latest == nil || rpRefTime(rp).After(rpRefTime(latest)) {
+			latest = rp
+		}
+	}
+	return latest
+}
+
+// vmwareChainDependents devuelve los IDs de puntos que referencian a `rp`
+// como padre o base de su cadena incremental: borrarlos rompería su restore.
+func vmwareChainDependents(st *store.State, rp *store.RestorePoint) []string {
+	if rp == nil || rp.VMware == nil || rp.VMware.ManifestID == "" {
+		return nil
+	}
+	mid := rp.VMware.ManifestID
+	var out []string
+	for id, other := range st.RestorePoints {
+		if other == nil || other.ID == rp.ID || other.VMware == nil {
+			continue
+		}
+		if other.VMware.ParentManifestID == mid || other.VMware.BaseManifestID == mid {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // vmwareVMBusy detecta un job VMware en curso (pending/leased/running) que
@@ -889,14 +978,21 @@ func (s *Server) recordVMwareRestorePoint(st *store.State, j *store.Job, now tim
 		rp.RootSHA256 = result.Disks[0].SHA256
 	}
 	rp.VMware = &store.VMwareBackupMeta{
-		InstanceID:     payload.InstanceID,
-		VMMoRef:        payload.VMMoRef,
-		VMInstanceUUID: payload.VMInstanceUUID,
-		Name:           result.Name,
-		BackupType:     result.BackupType,
-		Consistency:    result.Consistency,
-		Sequence:       result.Sequence,
-		BaseManifestID: result.BaseManifestID,
+		InstanceID:        payload.InstanceID,
+		VMMoRef:           payload.VMMoRef,
+		VMInstanceUUID:    payload.VMInstanceUUID,
+		Name:              result.Name,
+		BackupType:        result.BackupType,
+		Consistency:       result.Consistency,
+		ManifestID:        result.ManifestID,
+		Sequence:          result.Sequence,
+		BaseManifestID:    result.BaseManifestID,
+		BaseManifestKey:   result.BaseManifestKey,
+		ParentManifestID:  result.ParentManifestID,
+		ParentManifestKey: result.ParentManifestKey,
+	}
+	if rp.VMware.BackupType == "" {
+		rp.VMware.BackupType = "full"
 	}
 	st.RestorePoints[id] = rp
 	s.Logger.Info("punto de restauración VMware registrado",

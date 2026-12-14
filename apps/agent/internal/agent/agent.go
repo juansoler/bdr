@@ -733,6 +733,8 @@ func (a *Agent) clearActive(jobID string) {
 func (a *Agent) capabilities() []string {
 	return []string{
 		contracts.CapabilityVMware,
+		// Fase 8: backup incremental por CBT (QueryChangedDiskAreas).
+		contracts.CapabilityVMwareCBT,
 	}
 }
 

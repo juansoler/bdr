@@ -292,6 +292,54 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 		startAfterShutdown = payload.StartAfterRestore == nil || *payload.StartAfterRestore
 	}
 
+	// --- Fase 8: incremental por CBT (cadena declarada, nunca implícita). ---
+	wantIncremental := payload.BackupType == pkgimg.BackupTypeIncremental
+	switch payload.BackupType {
+	case "", pkgimg.BackupTypeFull, pkgimg.BackupTypeIncremental:
+	default:
+		return nil, &CodeError{Code: "E_VALIDATION",
+			Message: fmt.Sprintf("backup_type inválido: %q (full | incremental)", payload.BackupType)}
+	}
+	cbtOK := false
+	var cbtFallback string
+	if payload.EnableCBT || wantIncremental {
+		// El tracking se habilita ANTES del snapshot: el ChangeId que se
+		// guarde debe representar el estado capturado (habilitarlo después
+		// podría dejar cambios sin registrar entre ambos instantes).
+		if err := c.EnsureCBT(ctx, payload.VMMoRef); err != nil {
+			if code := vmware.CodeOf(err); code == vmware.CodeCBT || code == vmware.CodeUnsupported {
+				cbtFallback = err.Error()
+				r.Log.Warn("CBT no disponible; se captura sin tracking", "vm", vm.Name, "error", err.Error())
+				if wantIncremental {
+					wantIncremental = false
+					r.Log.Warn("incremental solicitado sin CBT: se degrada a backup completo", "vm", vm.Name)
+				}
+			} else {
+				return nil, toCodeError(err)
+			}
+		} else {
+			cbtOK = true
+		}
+	} else if enabled, cerr := c.ChangeTrackingEnabled(ctx, payload.VMMoRef); cerr == nil && enabled != nil && *enabled {
+		// CBT ya activo: se aprovecha para guardar los ChangeIds del punto
+		// aunque el job no lo haya habilitado.
+		cbtOK = true
+	}
+
+	// Eliminación del snapshot temporal GARANTIZADA (éxito o error): sin ella
+	// el delta disk crecería indefinidamente.
+	cleanupSnap := func(h *vmware.SnapshotHandle) {
+		if h == nil {
+			return
+		}
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer dcancel()
+		if derr := c.DeleteSnapshot(dctx, h); derr != nil {
+			r.Log.Warn("no se pudo eliminar el snapshot temporal BDR (limpiar en el panel)",
+				"vm", vm.Name, "snapshot", h.Name, "error", derr.Error())
+		}
+	}
+
 	// Snapshot BDR para VM encendida (crash_consistent o quiesced).
 	if mode == "snapshot" || mode == "quiesce" {
 		quiesce := mode == "quiesce"
@@ -325,14 +373,25 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 		}
 		// La eliminación del snapshot está GARANTIZADA (éxito o error): sin
 		// ella, el delta disk crecería indefinidamente.
-		defer func() {
-			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-			defer dcancel()
-			if derr := c.DeleteSnapshot(dctx, snap); derr != nil {
-				r.Log.Warn("no se pudo eliminar el snapshot temporal BDR (limpiar en el panel)",
-					"vm", vm.Name, "snapshot", snap.Name, "error", derr.Error())
-			}
-		}()
+		defer cleanupSnap(snap)
+	}
+
+	// Un incremental necesita SIEMPRE un snapshot de referencia (el ChangeId
+	// se lee de su config congelada). En VM encendida lo aporta el modo de
+	// consistencia; en VM apagada se crea uno temporal sin delta creciente.
+	if wantIncremental && snap == nil {
+		snapName := fmt.Sprintf("%s%d", vmware.BDRCustomSnapshotPrefix, start.UnixMilli())
+		progress(11, "creando snapshot de referencia para el incremental CBT", 0)
+		h, serr := c.CreateSnapshot(ctx, payload.VMMoRef, snapName,
+			"Snapshot temporal de BDR para incremental CBT", false)
+		if serr != nil {
+			wantIncremental = false
+			cbtFallback = "no se pudo crear el snapshot de referencia: " + toCodeError(serr).Error()
+			r.Log.Warn("incremental degradado a full (snapshot de referencia)", "vm", vm.Name, "error", serr.Error())
+		} else {
+			snap = h
+			defer cleanupSnap(snap)
+		}
 	}
 
 	if len(vm.Snapshots) > 0 && mode != "snapshot" && mode != "quiesce" {
@@ -367,6 +426,40 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	manifest.AgentID = r.AgentID
 	// Consistencia REAL (nunca presumida): la fija el flujo de arriba.
 	manifest.Consistency = consistency
+
+	// Cadena incremental: el padre se relee del destino (la verdad de los
+	// streams y ChangeIds vive en su manifiesto) y se valida antes de tocar
+	// el origen. Cualquier imposibilidad CBT degrada a full, nunca a medias.
+	var parent *pkgimg.Manifest
+	var plans []vmwareChangePlan
+	if wantIncremental {
+		progress(14, "validando la cadena incremental", 0)
+		parent, err = loadParentManifest(ctx, dest, payload.ParentManifestKey)
+		if err != nil {
+			return nil, err
+		}
+		if payload.ParentManifestID != "" && parent.ManifestID != payload.ParentManifestID {
+			return nil, &CodeError{Code: "E_VMWARE_CBT",
+				Message: fmt.Sprintf("el manifiesto padre %s no coincide con el esperado %s",
+					parent.ManifestID, payload.ParentManifestID)}
+		}
+		plans, err = r.buildChangePlan(ctx, c, payload.VMMoRef, snap, manifest.VMware, manifest.Disks, parent)
+		if err != nil {
+			if code := vmware.CodeOf(err); code == vmware.CodeCBT {
+				r.Log.Warn("incremental no posible; se degrada a backup completo", "vm", vm.Name, "error", err.Error())
+				cbtFallback = err.Error()
+				wantIncremental = false
+				parent = nil
+				plans = nil
+			} else {
+				return nil, toCodeError(err)
+			}
+		}
+		if wantIncremental {
+			manifest.BackupType = pkgimg.BackupTypeIncremental
+			manifest.Chain = parentManifestChain(parent, payload, payload.ParentManifestKey)
+		}
+	}
 
 	// Apertura de flujos vía lease NFC (semáforo por host incluido): la VM
 	// completa (cold/shutdown tras apagar) o el SNAPSHOT BDR (encendida).
@@ -421,11 +514,37 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 				export.CloseOK(ctx)
 			}
 		}()
-		result, err = r.captureVMDisks(ctx, dest, manifest, manifest.VMware, open, progress)
+		if wantIncremental {
+			result, err = r.captureVMDisksIncremental(ctx, dest, manifest, parent, plans, open, progress)
+		} else {
+			result, err = r.captureVMDisks(ctx, dest, manifest, manifest.VMware, open, progress)
+		}
 	}()
 	if err != nil {
 		return nil, err
 	}
+
+	// ChangeIds de ESTE punto (base del siguiente incremental). Se leen con
+	// el snapshot aún activo: representan exactamente la captura. Sin ellos
+	// un incremental no puede sellarse (Validate lo rechaza).
+	if cbtOK {
+		changeIDs, idErr := c.DiskChangeIDsForBackup(ctx, payload.VMMoRef, snap, vm.PowerState == "poweredOff")
+		if idErr != nil {
+			if wantIncremental {
+				return nil, toCodeError(idErr)
+			}
+			r.Log.Warn("no se pudieron leer los ChangeIds de CBT; el siguiente backup no podrá ser incremental",
+				"vm", vm.Name, "error", idErr.Error())
+		} else {
+			manifest.VMware.ChangeIDs = changeIDsForManifest(manifest.VMware, changeIDs)
+			if wantIncremental && len(manifest.VMware.ChangeIDs) == 0 {
+				return nil, &CodeError{Code: "E_VMWARE_CBT",
+					Message: "el host no expuso ChangeIds tras la captura: no se puede sellar un incremental (repite como backup completo)"}
+			}
+		}
+	}
+	cbtOK = cbtOK && len(manifest.VMware.ChangeIDs) > 0
+
 	// Revoca los discos no respaldados del resultado de imagen (ya van en
 	// vmware.disks con su motivo) y sella el manifiesto.
 	progress(95, "sellando manifiesto", result.BytesTotal)
@@ -440,6 +559,15 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	result.Name = vm.Name
 	result.BackupType = manifest.BackupType
 	result.Consistency = manifest.Consistency
+	result.CBT = cbtOK
+	result.CBTFallback = cbtFallback
+	if manifest.Chain != nil {
+		result.Sequence = manifest.Chain.Sequence
+		result.BaseManifestID = manifest.Chain.BaseManifestID
+		result.BaseManifestKey = manifest.Chain.BaseManifestKey
+		result.ParentManifestID = manifest.Chain.ParentManifestID
+		result.ParentManifestKey = manifest.Chain.ParentManifestKey
+	}
 	if snap != nil {
 		result.SnapshotName = snap.Name
 		result.OrphanedSnapshots = snap.Orphaned

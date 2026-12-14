@@ -482,9 +482,15 @@ type VMwareBackupMeta struct {
 	Name          string `json:"Name,omitempty"`
 	BackupType    string `json:"BackupType,omitempty"` // full | incremental
 	Consistency   string `json:"Consistency,omitempty"`
-	// Cadena incremental (fase 8): secuencia y base de referencia.
-	Sequence       int    `json:"Sequence,omitempty"`
-	BaseManifestID string `json:"BaseManifestID,omitempty"`
+	// ManifestID: manifest_id del punto (no solo la clave). La protección de
+	// cadena compara este id con los parent/base de los descendientes.
+	ManifestID string `json:"ManifestID,omitempty"`
+	// Cadena incremental (fase 8): secuencia y referencias base/padre.
+	Sequence          int    `json:"Sequence,omitempty"`
+	BaseManifestID    string `json:"BaseManifestID,omitempty"`
+	BaseManifestKey   string `json:"BaseManifestKey,omitempty"`
+	ParentManifestID  string `json:"ParentManifestID,omitempty"`
+	ParentManifestKey string `json:"ParentManifestKey,omitempty"`
 }
 
 // VMwareInventorySnapshot es la caché del inventario de una instancia

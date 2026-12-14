@@ -227,6 +227,23 @@ type BackupVMwareJobPayload struct {
 	// StartAfterRestore (shutdown): nil o true = arrancar la VM tras el
 	// backup; false = dejarla apagada.
 	StartAfterRestore *bool `json:"start_after_restore,omitempty"`
+
+	// --- Fase 8: cadena incremental CBT. ---
+	// BackupType: "" | "full" | "incremental". Un incremental exige
+	// ParentManifestKey (el agente relee el padre del destino y valida la
+	// cadena; el payload no duplica sus streams ni sus ChangeIds).
+	BackupType string `json:"backup_type,omitempty"`
+	// EnableCBT: intenta habilitar Change Block Tracking si no lo está (el
+	// backup full sigue siendo válido si el host no lo permite; se reporta).
+	EnableCBT bool `json:"enable_cbt,omitempty"`
+	// ParentManifestKey/ID: punto anterior inmediato de la cadena.
+	ParentManifestKey string `json:"parent_manifest_key,omitempty"`
+	ParentManifestID  string `json:"parent_manifest_id,omitempty"`
+	// BaseManifestKey/ID: primer full de la cadena.
+	BaseManifestKey string `json:"base_manifest_key,omitempty"`
+	BaseManifestID  string `json:"base_manifest_id,omitempty"`
+	// Sequence: 1, 2… en incrementales (0 en el full base).
+	Sequence int `json:"sequence,omitempty"`
 }
 
 // VMwareBackupJobResult es el resultado de un job BACKUP_VMWARE.
@@ -250,6 +267,15 @@ type VMwareBackupJobResult struct {
 	// Chain: metadatos de cadena incremental (fase 8; vacío en full).
 	Sequence       int    `json:"sequence,omitempty"`
 	BaseManifestID string `json:"base_manifest_id,omitempty"`
+	BaseManifestKey string `json:"base_manifest_key,omitempty"`
+	ParentManifestID  string `json:"parent_manifest_id,omitempty"`
+	ParentManifestKey string `json:"parent_manifest_key,omitempty"`
+	// CBT: la captura usó Change Block Tracking; CBTFallback explica por qué
+	// se degradó a full (nunca se degrada en silencio).
+	CBT          bool   `json:"cbt,omitempty"`
+	CBTFallback  string `json:"cbt_fallback,omitempty"`
+	// ChangedBytes: bytes de los rangos modificados subidos en un incremental.
+	ChangedBytes int64 `json:"changed_bytes,omitempty"`
 }
 
 // RestoreVMwareJobPayload es el payload de un job RESTORE_VMWARE: restaura

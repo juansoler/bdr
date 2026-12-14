@@ -44,6 +44,16 @@ type SnapshotHandle struct {
 	deleted  bool
 }
 
+// Ref devuelve el MoRef del snapshot para la API (nil si el handle es nil):
+// QueryChangedDiskAreas lo exige en VMs encendidas.
+func (h *SnapshotHandle) Ref() *types.ManagedObjectReference {
+	if h == nil {
+		return nil
+	}
+	ref := h.MoRef
+	return &ref
+}
+
 // CreateSnapshot crea el snapshot temporal BDR (memory=false: sin estado
 // de RAM; quiesce según el modo de consistencia pedido) y devuelve el
 // handle con su MoRef para ExportSnapshot.

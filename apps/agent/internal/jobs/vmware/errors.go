@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 
 	"github.com/vmware/govmomi/vim25/soap"
@@ -101,16 +102,27 @@ func Classify(err error, endpoint string) *Error {
 		return ve
 	}
 	endpoint = SanitizeURL(endpoint)
-	// Faults tipados de vSphere.
-	if soap.IsVimFault(err) {
-		switch fault := soap.ToVimFault(err); fault.(type) {
-		case *types.RestrictedVersionFault:
+	// Fault tipado de vSphere. En esta versión de govmomi el detalle SOAP
+	// guarda el fault como VALOR (no puntero), así que el detalle se normaliza
+	// con reflect antes de clasificar por tipo (un switch de tipos directo no
+	// estrecha la variable y los casos por valor no implementan la interfaz).
+	if fault := vimFaultOf(err); fault != nil {
+		switch {
+		case hasFault[*types.RestrictedVersionFault](fault):
 			return Errorf(CodeLicenseRestricted,
 				"la licencia de %s restringe la API de vSphere (ESXi gratuito): usa vCenter o una licencia con API habilitada", endpoint)
-		case *types.InvalidLogin:
+		case hasFault[*types.InvalidLogin](fault):
 			return Errorf(CodeAuth, "autenticación rechazada por %s: usuario o contraseña incorrectos", endpoint)
-		case *types.NoPermission:
+		case hasFault[*types.NoPermission](fault):
 			return Wrap(err, CodeAuth, "permisos insuficientes para %s (revisa el rol del usuario)", endpoint)
+		case hasFault[*types.ManagedObjectNotFound](fault):
+			// Un moref borrado (VM eliminada entre el inventario y el job) no
+			// es un problema de conexión: reintentar no arregla nada.
+			obj := ""
+			if monf := faultOf[*types.ManagedObjectNotFound](fault); monf != nil {
+				obj = monf.Obj.Value
+			}
+			return Errorf(CodeVMNotFound, "el objeto %s ya no existe en %s (borrado o recreado)", obj, endpoint)
 		}
 	}
 	if soap.IsSoapFault(err) {
@@ -143,8 +155,62 @@ func Classify(err error, endpoint string) *Error {
 	return Wrap(err, CodeConnection, "error contra %s", SanitizeURL(endpoint))
 }
 
-func isTLSOrNetwork(msg string) bool {
-	l := strings.ToLower(msg)
+// vimFaultOf extrae el fault tipado de un error vSphere, tanto si el SDK lo
+// envuelve como vimFaultError como si llega como soapFaultError con el fault
+// en el detalle (posiblemente como VALOR, no puntero, según cómo lo
+// serialice el host).
+func vimFaultOf(err error) types.BaseMethodFault {
+	if err == nil {
+		return nil
+	}
+	if soap.IsVimFault(err) {
+		return soap.ToVimFault(err)
+	}
+	if soap.IsSoapFault(err) {
+		sf := soap.ToSoapFault(err)
+		if sf == nil || sf.Detail.Fault == nil {
+			return nil
+		}
+		return pointerFault(sf.Detail.Fault)
+	}
+	return nil
+}
+
+// pointerFault normaliza un fault almacenado como valor a puntero (el
+// decorador XML de govmomi puede crear el tipo valor, que no implementa
+// BaseMethodFault al tener los getters con receptor puntero).
+func pointerFault(v any) types.BaseMethodFault {
+	if v == nil {
+		return nil
+	}
+	if f, ok := v.(types.BaseMethodFault); ok {
+		return f
+	}
+	val := reflect.ValueOf(v)
+	if val.Kind() != reflect.Pointer {
+		ptr := reflect.New(val.Type())
+		ptr.Elem().Set(val)
+		val = ptr
+	}
+	if f, ok := val.Interface().(types.BaseMethodFault); ok {
+		return f
+	}
+	return nil
+}
+
+// hasFault indica si el fault es del tipo T (puntero).
+func hasFault[T types.BaseMethodFault](fault types.BaseMethodFault) bool {
+	_, ok := fault.(T)
+	return ok
+}
+
+// faultOf devuelve el fault del tipo T (puntero) o nil.
+func faultOf[T types.BaseMethodFault](fault types.BaseMethodFault) T {
+	f, _ := fault.(T)
+	return f
+}
+
+func isTLSOrNetwork(msg string) bool {	l := strings.ToLower(msg)
 	for _, marker := range []string{
 		"x509", "certificate", "tls", "ssl", "connection refused", "no such host",
 		"no route to host", "i/o timeout", "dial tcp", "broken pipe", "eof",
