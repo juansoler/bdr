@@ -17,23 +17,23 @@ import (
 
 // Códigos del proveedor VMware (§14 de la especificación + extensiones).
 const (
-	CodeConnection        = "E_VMWARE_CONNECTION"          // no se puede conectar a ESXi/vCenter
-	CodeAuth              = "E_VMWARE_AUTH"                // credenciales o permisos incorrectos
-	CodeInventory         = "E_VMWARE_INVENTORY"           // error obteniendo inventario
-	CodeVMNotFound        = "E_VMWARE_VM_NOT_FOUND"        // VM inexistente
-	CodeSnapshot          = "E_VMWARE_SNAPSHOT"            // error creando/gestionando snapshot
-	CodeQuiesce           = "E_VMWARE_QUIESCE"             // error de quiescing
-	CodeNFC               = "E_VMWARE_NFC"                 // error de transferencia NFC
-	CodeCBT               = "E_VMWARE_CBT"                 // error o inconsistencia en CBT
-	CodeDisk              = "E_VMWARE_DISK"                // error leyendo o escribiendo discos
-	CodeDatastore         = "E_VMWARE_DATASTORE"           // datastore inaccesible o sin espacio
-	CodeCreate            = "E_VMWARE_CREATE"              // error creando VM
-	CodeRestore           = "E_VMWARE_RESTORE"             // error restaurando VM
-	CodeVerify            = "E_VMWARE_VERIFY"              // error de integridad
-	CodeUnsupported       = "E_VMWARE_UNSUPPORTED"         // configuración no soportada
-	CodeLicenseRestricted = "E_VMWARE_LICENSE_RESTRICTED"  // ESXi gratuito: API de solo lectura
-	CodeCredentials       = "E_VMWARE_CREDENTIALS"         // entrega de credenciales fallida (canal mTLS)
-	CodeConfig            = "E_VMWARE_CONFIG"              // configuración de instancia inválida
+	CodeConnection        = "E_VMWARE_CONNECTION"         // no se puede conectar a ESXi/vCenter
+	CodeAuth              = "E_VMWARE_AUTH"               // credenciales o permisos incorrectos
+	CodeInventory         = "E_VMWARE_INVENTORY"          // error obteniendo inventario
+	CodeVMNotFound        = "E_VMWARE_VM_NOT_FOUND"       // VM inexistente
+	CodeSnapshot          = "E_VMWARE_SNAPSHOT"           // error creando/gestionando snapshot
+	CodeQuiesce           = "E_VMWARE_QUIESCE"            // error de quiescing
+	CodeNFC               = "E_VMWARE_NFC"                // error de transferencia NFC
+	CodeCBT               = "E_VMWARE_CBT"                // error o inconsistencia en CBT
+	CodeDisk              = "E_VMWARE_DISK"               // error leyendo o escribiendo discos
+	CodeDatastore         = "E_VMWARE_DATASTORE"          // datastore inaccesible o sin espacio
+	CodeCreate            = "E_VMWARE_CREATE"             // error creando VM
+	CodeRestore           = "E_VMWARE_RESTORE"            // error restaurando VM
+	CodeVerify            = "E_VMWARE_VERIFY"             // error de integridad
+	CodeUnsupported       = "E_VMWARE_UNSUPPORTED"        // configuración no soportada
+	CodeLicenseRestricted = "E_VMWARE_LICENSE_RESTRICTED" // ESXi gratuito: API de solo lectura
+	CodeCredentials       = "E_VMWARE_CREDENTIALS"        // entrega de credenciales fallida (canal mTLS)
+	CodeConfig            = "E_VMWARE_CONFIG"             // configuración de instancia inválida
 )
 
 // Error asocia un fallo del proveedor VMware a un código del catálogo.
@@ -210,7 +210,8 @@ func faultOf[T types.BaseMethodFault](fault types.BaseMethodFault) T {
 	return f
 }
 
-func isTLSOrNetwork(msg string) bool {	l := strings.ToLower(msg)
+func isTLSOrNetwork(msg string) bool {
+	l := strings.ToLower(msg)
 	for _, marker := range []string{
 		"x509", "certificate", "tls", "ssl", "connection refused", "no such host",
 		"no route to host", "i/o timeout", "dial tcp", "broken pipe", "eof",

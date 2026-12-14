@@ -500,13 +500,13 @@ type PVEInstance struct {
 // VMwareBackupMeta guarda lo propio de un punto de restauración VMware
 // (Kind "vmware"): identidad de la VM, tipo de backup y cadena incremental.
 type VMwareBackupMeta struct {
-	InstanceID    string `json:"InstanceID"`
-	VMMoRef       string `json:"VMMoRef"`
+	InstanceID     string `json:"InstanceID"`
+	VMMoRef        string `json:"VMMoRef"`
 	VMInstanceUUID string `json:"VMInstanceUUID,omitempty"`
-	VMBiosUUID    string `json:"VMBiosUUID,omitempty"`
-	Name          string `json:"Name,omitempty"`
-	BackupType    string `json:"BackupType,omitempty"` // full | incremental
-	Consistency   string `json:"Consistency,omitempty"`
+	VMBiosUUID     string `json:"VMBiosUUID,omitempty"`
+	Name           string `json:"Name,omitempty"`
+	BackupType     string `json:"BackupType,omitempty"` // full | incremental
+	Consistency    string `json:"Consistency,omitempty"`
 	// ManifestID: manifest_id del punto (no solo la clave). La protección de
 	// cadena compara este id con los parent/base de los descendientes.
 	ManifestID string `json:"ManifestID,omitempty"`
@@ -534,12 +534,12 @@ type VMwareInventorySnapshot struct {
 // viajan en los payloads de job: el agente las solicita vinculadas al job
 // activo por GET /agent/jobs/{id}/vmware-credentials.
 type VMwareInstance struct {
-	ID        string `json:"ID"`
-	Name      string `json:"Name"`
+	ID   string `json:"ID"`
+	Name string `json:"Name"`
 	// Type: esxi | vcenter. Vacío hasta la primera prueba de conexión.
-	Type   string `json:"Type,omitempty"`
-	URL    string `json:"URL"`
-	Username string `json:"Username"`
+	Type        string `json:"Type,omitempty"`
+	URL         string `json:"URL"`
+	Username    string `json:"Username"`
 	PasswordEnc string `json:"PasswordEnc"`
 	// VerifyTLS: validación del certificado del servidor (true recomendado;
 	// CAPEM aporta la CA privada cuando no es de confianza pública).
@@ -550,7 +550,7 @@ type VMwareInstance struct {
 	AgentID string `json:"AgentID,omitempty"`
 	// MaxConcurrentNFC acota transferencias NFC simultáneas por host
 	// (hostd admite pocas sesiones NFC). 0 = defecto (2).
-	MaxConcurrentNFC int `json:"MaxConcurrentNFC,omitempty"`
+	MaxConcurrentNFC int       `json:"MaxConcurrentNFC,omitempty"`
 	CreatedAt        time.Time `json:"CreatedAt"`
 	UpdatedAt        time.Time `json:"UpdatedAt"`
 	// Resultado de la última prueba de conexión (VMWARE_TEST).
@@ -702,35 +702,35 @@ type BareMetalToken struct {
 
 // State es el documento completo del plano de control.
 type State struct {
-	Meta             Meta                             `json:"meta"`
-	Settings         Settings                         `json:"settings"`
-	Tokens           map[string]*EnrollmentToken      `json:"tokens"`
-	Agents           map[string]*Agent                `json:"agents"`
-	Plans            map[string]*Plan                 `json:"plans"`
-	Assignments      map[string]*Assignment           `json:"assignments"`
-	Groups           map[string]*Group                `json:"groups"`
-	Jobs             map[string]*Job                  `json:"jobs"`
-	JobEvents        map[string][]contracts.JobEvent  `json:"job_events"`
-	RestorePoints    map[string]*RestorePoint         `json:"restore_points"`
-	Alerts           map[string]*Alert                `json:"alerts"`
-	Users            map[string]*User                 `json:"users"`
-	Sessions         map[string]*Session              `json:"sessions"`
-	APITokens        map[string]*APIToken             `json:"api_tokens"`
-	Idempotency      map[string]*IdempotencyRecord    `json:"idempotency"`
-	Inventory        map[string][]InventoryRecord     `json:"inventory_history"`
-	RepoCreds        map[string]*RepoCredential       `json:"repository_credentials"`
-	Schedule         map[string]*ScheduleEntry        `json:"schedule"`
-	PVE              map[string]*PVEInstance          `json:"proxmox_instances"`
-	VMware           map[string]*VMwareInstance       `json:"vmware_instances,omitempty"`
+	Meta              Meta                                `json:"meta"`
+	Settings          Settings                            `json:"settings"`
+	Tokens            map[string]*EnrollmentToken         `json:"tokens"`
+	Agents            map[string]*Agent                   `json:"agents"`
+	Plans             map[string]*Plan                    `json:"plans"`
+	Assignments       map[string]*Assignment              `json:"assignments"`
+	Groups            map[string]*Group                   `json:"groups"`
+	Jobs              map[string]*Job                     `json:"jobs"`
+	JobEvents         map[string][]contracts.JobEvent     `json:"job_events"`
+	RestorePoints     map[string]*RestorePoint            `json:"restore_points"`
+	Alerts            map[string]*Alert                   `json:"alerts"`
+	Users             map[string]*User                    `json:"users"`
+	Sessions          map[string]*Session                 `json:"sessions"`
+	APITokens         map[string]*APIToken                `json:"api_tokens"`
+	Idempotency       map[string]*IdempotencyRecord       `json:"idempotency"`
+	Inventory         map[string][]InventoryRecord        `json:"inventory_history"`
+	RepoCreds         map[string]*RepoCredential          `json:"repository_credentials"`
+	Schedule          map[string]*ScheduleEntry           `json:"schedule"`
+	PVE               map[string]*PVEInstance             `json:"proxmox_instances"`
+	VMware            map[string]*VMwareInstance          `json:"vmware_instances,omitempty"`
 	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
-	VMwarePlans      map[string]*VMwarePlan           `json:"vmware_plans,omitempty"`
-	Storage          map[string]*StorageTarget        `json:"storage_targets"`
-	TerminalSessions map[string]*TerminalSession      `json:"terminal_sessions,omitempty"`
-	ScreenSessions   map[string]*ScreenSession        `json:"screen_sessions,omitempty"`
-	SQLPlans         map[string]*SQLPlan              `json:"sql_plans,omitempty"`
-	SQLCerts         map[string]*SQLCertificate       `json:"sql_certificates,omitempty"`
-	SQLInventories   map[string]*SQLInventorySnapshot `json:"sql_inventories,omitempty"`
-	BareMetalTokens  map[string]*BareMetalToken       `json:"baremetal_tokens,omitempty"`
+	VMwarePlans       map[string]*VMwarePlan              `json:"vmware_plans,omitempty"`
+	Storage           map[string]*StorageTarget           `json:"storage_targets"`
+	TerminalSessions  map[string]*TerminalSession         `json:"terminal_sessions,omitempty"`
+	ScreenSessions    map[string]*ScreenSession           `json:"screen_sessions,omitempty"`
+	SQLPlans          map[string]*SQLPlan                 `json:"sql_plans,omitempty"`
+	SQLCerts          map[string]*SQLCertificate          `json:"sql_certificates,omitempty"`
+	SQLInventories    map[string]*SQLInventorySnapshot    `json:"sql_inventories,omitempty"`
+	BareMetalTokens   map[string]*BareMetalToken          `json:"baremetal_tokens,omitempty"`
 }
 
 // NewState crea un estado vacío.

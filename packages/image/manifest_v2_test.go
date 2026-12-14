@@ -86,7 +86,7 @@ func TestV2IncrementalRequiresChainAndChangeIDs(t *testing.T) {
 		t.Fatalf("chain incompleta debía fallar: %v", err)
 	}
 	m.Chain = &BackupChain{
-		Sequence: 1,
+		Sequence:       1,
 		BaseManifestID: "vmw-inst1-vm-101-1", BaseManifestKey: "backup/srv-dc01/2026-12-14/vm/manifest-a.json",
 		ParentManifestID: "vmw-inst1-vm-101-1", ParentManifestKey: "backup/srv-dc01/2026-12-14/vm/manifest-a.json",
 	}
@@ -173,7 +173,7 @@ func TestV2SchemaCoverage(t *testing.T) {
 		t.Fatalf("leer esquema v2: %v", err)
 	}
 	var schema struct {
-		Required   []string `json:"required"`
+		Required   []string                   `json:"required"`
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
 	if err := json.Unmarshal(schemaRaw, &schema); err != nil {

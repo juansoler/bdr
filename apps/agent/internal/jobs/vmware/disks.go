@@ -172,10 +172,10 @@ func parseNICs(devices []types.BaseVirtualDevice, netNames map[string]string) []
 		}
 		d := card.GetVirtualEthernetCard()
 		nm := contracts.VMwareNICMeta{
-			DeviceKey: d.Key,
-			Label:     d.DeviceInfo.GetDescription().Label,
-			MACAddress: d.MacAddress,
-			Connected: d.Connectable != nil && d.Connectable.Connected,
+			DeviceKey:      d.Key,
+			Label:          d.DeviceInfo.GetDescription().Label,
+			MACAddress:     d.MacAddress,
+			Connected:      d.Connectable != nil && d.Connectable.Connected,
 			StartConnected: d.Connectable != nil && d.Connectable.StartConnected,
 		}
 		switch b := d.Backing.(type) {

@@ -360,6 +360,7 @@ func TestVMwareInventoryCycle(t *testing.T) {
 		t.Fatalf("inventario cacheado incorrecto: %+v", cached)
 	}
 }
+
 // leaseJobAsAgent pide un job como agente (Bearer API key). nil si 204.
 func leaseJobAsAgent(t *testing.T, ts *httptest.Server, apiKey string) *contracts.JobView {
 	t.Helper()

@@ -122,7 +122,7 @@ type VMwareTestJobResult struct {
 	Version    string `json:"version,omitempty"`
 	APIVersion string `json:"api_version,omitempty"`
 	// OpaqueInfo de la sesión (identificador opaco del endpoint).
-	InstanceUUID string `json:"instance_uuid,omitempty"`
+	InstanceUUID string  `json:"instance_uuid,omitempty"`
 	DurationSec  float64 `json:"duration_sec"`
 }
 
@@ -169,21 +169,21 @@ type VMwareInstanceUpdate struct {
 // VMwareInstanceView describe una instancia VMware en el panel. Nunca
 // incluye credenciales.
 type VMwareInstanceView struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Type     string `json:"type,omitempty"`
-	URL      string `json:"url"`
-	Username string `json:"username"`
-	VerifyTLS bool  `json:"verify_tls"`
-	HasCA    bool   `json:"has_ca"`
-	AgentID  string `json:"agent_id,omitempty"`
-	AgentHostname string `json:"agent_hostname,omitempty"`
-	MaxConcurrentNFC int `json:"max_concurrent_nfc,omitempty"`
-	LastCheck      string     `json:"last_check,omitempty"`
-	LastVerifiedAt *time.Time `json:"last_verified_at,omitempty"`
-	LastType       string     `json:"last_type,omitempty"`
-	LastVersion    string     `json:"last_version,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Type             string     `json:"type,omitempty"`
+	URL              string     `json:"url"`
+	Username         string     `json:"username"`
+	VerifyTLS        bool       `json:"verify_tls"`
+	HasCA            bool       `json:"has_ca"`
+	AgentID          string     `json:"agent_id,omitempty"`
+	AgentHostname    string     `json:"agent_hostname,omitempty"`
+	MaxConcurrentNFC int        `json:"max_concurrent_nfc,omitempty"`
+	LastCheck        string     `json:"last_check,omitempty"`
+	LastVerifiedAt   *time.Time `json:"last_verified_at,omitempty"`
+	LastType         string     `json:"last_type,omitempty"`
+	LastVersion      string     `json:"last_version,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // VMwareInstanceList es la respuesta de GET /api/v1/admin/vmware/instances.
@@ -248,32 +248,32 @@ type BackupVMwareJobPayload struct {
 
 // VMwareBackupJobResult es el resultado de un job BACKUP_VMWARE.
 type VMwareBackupJobResult struct {
-	ManifestID     string              `json:"manifest_id"`
-	ManifestKey    string              `json:"manifest_key"`
-	ManifestSHA256 string              `json:"manifest_sha256"`
-	VMMoRef        string              `json:"vm_moref"`
-	Name           string              `json:"name"`
-	Disks          []ImageDiskResult   `json:"disks,omitempty"`
-	BytesTotal     int64               `json:"bytes_total"`
-	BytesUploaded  int64               `json:"bytes_uploaded"`
-	DurationMS     int64               `json:"duration_ms"`
-	BackupType  string `json:"backup_type"`
-	Consistency string `json:"consistency"`
+	ManifestID     string            `json:"manifest_id"`
+	ManifestKey    string            `json:"manifest_key"`
+	ManifestSHA256 string            `json:"manifest_sha256"`
+	VMMoRef        string            `json:"vm_moref"`
+	Name           string            `json:"name"`
+	Disks          []ImageDiskResult `json:"disks,omitempty"`
+	BytesTotal     int64             `json:"bytes_total"`
+	BytesUploaded  int64             `json:"bytes_uploaded"`
+	DurationMS     int64             `json:"duration_ms"`
+	BackupType     string            `json:"backup_type"`
+	Consistency    string            `json:"consistency"`
 	// Fase 5: snapshot BDR usado (VM encendida) y huérfanos pendientes.
 	SnapshotName      string   `json:"snapshot_name,omitempty"`
 	OrphanedSnapshots []string `json:"orphaned_snapshots,omitempty"`
 	// Modo shutdown: cuándo se apagó la VM.
 	ShutdownAt string `json:"shutdown_at,omitempty"`
 	// Chain: metadatos de cadena incremental (fase 8; vacío en full).
-	Sequence       int    `json:"sequence,omitempty"`
-	BaseManifestID string `json:"base_manifest_id,omitempty"`
-	BaseManifestKey string `json:"base_manifest_key,omitempty"`
+	Sequence          int    `json:"sequence,omitempty"`
+	BaseManifestID    string `json:"base_manifest_id,omitempty"`
+	BaseManifestKey   string `json:"base_manifest_key,omitempty"`
 	ParentManifestID  string `json:"parent_manifest_id,omitempty"`
 	ParentManifestKey string `json:"parent_manifest_key,omitempty"`
 	// CBT: la captura usó Change Block Tracking; CBTFallback explica por qué
 	// se degradó a full (nunca se degrada en silencio).
-	CBT          bool   `json:"cbt,omitempty"`
-	CBTFallback  string `json:"cbt_fallback,omitempty"`
+	CBT         bool   `json:"cbt,omitempty"`
+	CBTFallback string `json:"cbt_fallback,omitempty"`
 	// ChangedBytes: bytes de los rangos modificados subidos en un incremental.
 	ChangedBytes int64 `json:"changed_bytes,omitempty"`
 }
@@ -319,15 +319,15 @@ type RestoreVMwareJobPayload struct {
 
 // RestoreVMwareJobResult es el resultado de un job RESTORE_VMWARE.
 type RestoreVMwareJobResult struct {
-	VMMoRef        string                      `json:"vm_moref"`
-	Name           string                      `json:"name"`
-	Mode           string                      `json:"mode"`
-	Disks          []ImageDiskResult           `json:"disks,omitempty"`
-	BytesTotal     int64                       `json:"bytes_total"`
-	DurationMS     int64                       `json:"duration_ms"`
-	ManifestID     string                      `json:"manifest_id"`
-	ManifestSHA256 string                      `json:"manifest_sha256"`
-	Verified       bool                        `json:"verified"`
+	VMMoRef        string            `json:"vm_moref"`
+	Name           string            `json:"name"`
+	Mode           string            `json:"mode"`
+	Disks          []ImageDiskResult `json:"disks,omitempty"`
+	BytesTotal     int64             `json:"bytes_total"`
+	DurationMS     int64             `json:"duration_ms"`
+	ManifestID     string            `json:"manifest_id"`
+	ManifestSHA256 string            `json:"manifest_sha256"`
+	Verified       bool              `json:"verified"`
 }
 
 // --- Inventario (VMWARE_INVENTORY) ---
@@ -342,17 +342,17 @@ type VMwareInventoryJobPayload struct {
 // VMwareInventory es el inventario completo de una instancia VMware.
 // Los identificadores son estables (MoRef + UUID), nunca solo nombres.
 type VMwareInventory struct {
-	InstanceID  string              `json:"instance_id"`
-	Type        string              `json:"type"` // esxi | vcenter
-	ProductName string              `json:"product_name,omitempty"`
-	Version     string              `json:"version,omitempty"`
-	CollectedAt time.Time           `json:"collected_at"`
-	Datacenters []VMwareDatacenter  `json:"datacenters"`
-	Clusters    []VMwareCluster     `json:"clusters"`
-	Hosts       []VMwareHost        `json:"hosts"`
-	VMs         []VMwareVM          `json:"vms"`
-	Datastores  []VMwareDatastore   `json:"datastores"`
-	Networks    []VMwareNetwork     `json:"networks"`
+	InstanceID  string             `json:"instance_id"`
+	Type        string             `json:"type"` // esxi | vcenter
+	ProductName string             `json:"product_name,omitempty"`
+	Version     string             `json:"version,omitempty"`
+	CollectedAt time.Time          `json:"collected_at"`
+	Datacenters []VMwareDatacenter `json:"datacenters"`
+	Clusters    []VMwareCluster    `json:"clusters"`
+	Hosts       []VMwareHost       `json:"hosts"`
+	VMs         []VMwareVM         `json:"vms"`
+	Datastores  []VMwareDatastore  `json:"datastores"`
+	Networks    []VMwareNetwork    `json:"networks"`
 }
 
 // VMwareDatacenter describe un datacenter.
@@ -363,9 +363,9 @@ type VMwareDatacenter struct {
 
 // VMwareCluster describe un clúster con su configuración HA/DRS accesible.
 type VMwareCluster struct {
-	MoRefID      string `json:"moref_id"`
-	Name         string `json:"name"`
-	DatacenterID string `json:"datacenter_id,omitempty"`
+	MoRefID      string   `json:"moref_id"`
+	Name         string   `json:"name"`
+	DatacenterID string   `json:"datacenter_id,omitempty"`
 	HostIDs      []string `json:"host_ids,omitempty"`
 	// HA y DRS habilitados (informativo; pueden no ser accesibles).
 	HAEnabled  bool `json:"ha_enabled,omitempty"`
@@ -403,22 +403,22 @@ type VMwareVM struct {
 	Name         string `json:"name"`
 	PowerState   string `json:"power_state,omitempty"` // poweredOn | poweredOff | suspended
 	// Guest: familia y nombre del SO declarado + estado de VMware Tools.
-	GuestFamily    string `json:"guest_family,omitempty"` // windowsGuest | linuxGuest | otherGuest
-	GuestFullName  string `json:"guest_full_name,omitempty"`
-	GuestState     string `json:"guest_state,omitempty"` // running | notRunning | suspended
-	ToolsStatus    string `json:"tools_status,omitempty"`
-	ToolsRunning   string `json:"tools_running,omitempty"`
-	ToolsVersion   string `json:"tools_version,omitempty"`
-	HostID         string `json:"host_id,omitempty"`
-	HostName       string `json:"host_name,omitempty"`
-	DatacenterID   string `json:"datacenter_id,omitempty"`
-	ClusterID      string `json:"cluster_id,omitempty"`
-	NumCPU         int    `json:"num_cpu,omitempty"`
-	MemoryMB       int64  `json:"memory_mb,omitempty"`
-	Firmware       string `json:"firmware,omitempty"` // bios | efi
-	SecureBoot     bool   `json:"secure_boot,omitempty"`
+	GuestFamily     string `json:"guest_family,omitempty"` // windowsGuest | linuxGuest | otherGuest
+	GuestFullName   string `json:"guest_full_name,omitempty"`
+	GuestState      string `json:"guest_state,omitempty"` // running | notRunning | suspended
+	ToolsStatus     string `json:"tools_status,omitempty"`
+	ToolsRunning    string `json:"tools_running,omitempty"`
+	ToolsVersion    string `json:"tools_version,omitempty"`
+	HostID          string `json:"host_id,omitempty"`
+	HostName        string `json:"host_name,omitempty"`
+	DatacenterID    string `json:"datacenter_id,omitempty"`
+	ClusterID       string `json:"cluster_id,omitempty"`
+	NumCPU          int    `json:"num_cpu,omitempty"`
+	MemoryMB        int64  `json:"memory_mb,omitempty"`
+	Firmware        string `json:"firmware,omitempty"` // bios | efi
+	SecureBoot      bool   `json:"secure_boot,omitempty"`
 	HardwareVersion string `json:"hardware_version,omitempty"` // vmx-19…
-	Template       bool   `json:"template,omitempty"`
+	Template        bool   `json:"template,omitempty"`
 	// CBT habilitado (config.changeTrackingEnabled): nil = desconocido.
 	CBTEnabled *bool `json:"cbt_enabled,omitempty"`
 	// Encryption indica que la VM tiene configuración criptográfica
@@ -427,9 +427,9 @@ type VMwareVM struct {
 	// TPM: máquina con dispositivo vTPM virtual (recuperación limitada).
 	TPM bool `json:"tpm,omitempty"`
 	// Discos, controladoras y NICs con sus claves de dispositivo.
-	Disks      []VMwareDiskMeta `json:"disks,omitempty"`
+	Disks       []VMwareDiskMeta       `json:"disks,omitempty"`
 	Controllers []VMwareControllerMeta `json:"controllers,omitempty"`
-	NICs       []VMwareNICMeta `json:"nics,omitempty"`
+	NICs        []VMwareNICMeta        `json:"nics,omitempty"`
 	// Snapshots existentes (informativo): BDR nunca altera la cadena ajena.
 	Snapshots []VMwareSnapshotInfo `json:"snapshots,omitempty"`
 }
@@ -438,7 +438,7 @@ type VMwareVM struct {
 // para preservar el orden de discos en el restore).
 type VMwareControllerMeta struct {
 	DeviceKey int32  `json:"device_key"`
-	Type      string `json:"type"` // scsi | sata | nvme | ide
+	Type      string `json:"type"`              // scsi | sata | nvme | ide
 	Variant   string `json:"variant,omitempty"` // lsilogic | lsilogicsas | buslogic | paravirtual
 	BusNumber int32  `json:"bus_number,omitempty"`
 	SharedBus string `json:"shared_bus,omitempty"` // noSharing | virtualSharing | physicalSharing
@@ -479,12 +479,12 @@ type VMwareNICMeta struct {
 	DeviceKey int32  `json:"device_key"`
 	Label     string `json:"label,omitempty"`
 	// Network: nombre resuelto del portgroup/dvpg/opaque.
-	NetworkName string `json:"network_name,omitempty"`
-	NetworkID   string `json:"network_id,omitempty"` // MoRef
-	NetworkType string `json:"network_type,omitempty"` // standard | distributed | opaque
-	MACAddress  string `json:"mac_address,omitempty"`
-	Connected   bool   `json:"connected,omitempty"`
-	StartConnected bool `json:"start_connected,omitempty"`
+	NetworkName    string `json:"network_name,omitempty"`
+	NetworkID      string `json:"network_id,omitempty"`   // MoRef
+	NetworkType    string `json:"network_type,omitempty"` // standard | distributed | opaque
+	MACAddress     string `json:"mac_address,omitempty"`
+	Connected      bool   `json:"connected,omitempty"`
+	StartConnected bool   `json:"start_connected,omitempty"`
 }
 
 // VMwareSnapshotInfo describe un snapshot EXISTENTE de la VM (no de BDR).
@@ -497,12 +497,12 @@ type VMwareSnapshotInfo struct {
 
 // VMwareDatastore describe un datastore.
 type VMwareDatastore struct {
-	MoRefID      string `json:"moref_id"`
-	Name         string `json:"name"`
-	Type         string `json:"type,omitempty"` // VMFS | NFS | vSAN | SMB | …
-	CapacityBytes int64 `json:"capacity_bytes,omitempty"`
-	FreeBytes    int64  `json:"free_bytes,omitempty"`
-	Accessible   bool   `json:"accessible,omitempty"`
+	MoRefID       string `json:"moref_id"`
+	Name          string `json:"name"`
+	Type          string `json:"type,omitempty"` // VMFS | NFS | vSAN | SMB | …
+	CapacityBytes int64  `json:"capacity_bytes,omitempty"`
+	FreeBytes     int64  `json:"free_bytes,omitempty"`
+	Accessible    bool   `json:"accessible,omitempty"`
 	// HostIDs con acceso (para validar destino de restore).
 	HostIDs []string `json:"host_ids,omitempty"`
 }
@@ -515,7 +515,7 @@ type VMwareNetwork struct {
 	// Type: standard | distributed | opaque.
 	Type string `json:"type"`
 	// SwitchID: MoRef del vSwitch estándar o DVSwitch asociado.
-	SwitchID string `json:"switch_id,omitempty"`
+	SwitchID   string `json:"switch_id,omitempty"`
 	SwitchName string `json:"switch_name,omitempty"`
 }
 
@@ -524,8 +524,8 @@ type VMwareNetwork struct {
 // del campo Result del job; el servidor lo decodifica y lo cachea por
 // instancia en VMwareInventorySnapshot.
 type VMwareInventoryJobResult struct {
-	InstanceID  string `json:"instance_id"`
-	Type        string `json:"type"`
+	InstanceID  string    `json:"instance_id"`
+	Type        string    `json:"type"`
 	CollectedAt time.Time `json:"collected_at"`
 	Counts      struct {
 		Datacenters int `json:"datacenters"`

@@ -1,13 +1,14 @@
 // Tests de laboratorio contra ESXi/vCenter REAL (Fase 0/PoC, opt-in).
 //
 // NO se ejecutan en CI: se activan solo con las variables de entorno
-//   BDR_VMWARE_LAB_URL   p. ej. https://192.168.1.136/sdk
-//   BDR_VMWARE_LAB_USER  p. ej. root
-//   BDR_VMWARE_LAB_PASS  contraseña del laboratorio
-//   BDR_VMWARE_LAB_INSECURE=1  → desactiva la verificación TLS (si no, se
-//                                fija la huella del certificado del host)
-//   BDR_VMWARE_LAB_VM    moref o nombre de la VM a usar (opcional)
-//   BDR_VMWARE_LAB_CREATE_VM=1 → permite crear la VM de prueba bdr-poc
+//
+//	BDR_VMWARE_LAB_URL   p. ej. https://192.168.1.136/sdk
+//	BDR_VMWARE_LAB_USER  p. ej. root
+//	BDR_VMWARE_LAB_PASS  contraseña del laboratorio
+//	BDR_VMWARE_LAB_INSECURE=1  → desactiva la verificación TLS (si no, se
+//	                             fija la huella del certificado del host)
+//	BDR_VMWARE_LAB_VM    moref o nombre de la VM a usar (opcional)
+//	BDR_VMWARE_LAB_CREATE_VM=1 → permite crear la VM de prueba bdr-poc
 //
 // Las credenciales NUNCA van en el repositorio. Inventario y export son de
 // SOLO LECTURA; la creación de VM es opt-in y queda APAGADA.

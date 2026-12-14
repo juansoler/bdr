@@ -225,10 +225,10 @@ func TestVMwareIncrementalCapture(t *testing.T) {
 	total := 3*seg + 1234
 
 	mem := make([]byte, total)
-	copy(mem[0:], patternBytes(int(seg), 0))                       // seg 0: datos
+	copy(mem[0:], patternBytes(int(seg), 0)) // seg 0: datos
 	// seg 1: ceros (heredado tal cual)
-	copy(mem[2*seg:], patternBytes(int(seg), 7))                   // seg 2: datos
-	copy(mem[3*seg:], patternBytes(int(total-3*seg), 13))          // cola
+	copy(mem[2*seg:], patternBytes(int(seg), 7))          // seg 2: datos
+	copy(mem[3*seg:], patternBytes(int(total-3*seg), 13)) // cola
 
 	ctx := context.Background()
 	dest := newMemDest("vm/srv-fase8/2026-12-14/")

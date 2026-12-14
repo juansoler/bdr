@@ -40,12 +40,12 @@ const grainHeaderLen = 12
 // Implementa io.Reader (solo-avance); consumirlo desordenado es un error.
 type streamOptimizedReader struct {
 	src        io.Reader
-	capacity   int64  // bytes virtuales del disco
-	grainBytes int64  // tamaño de grain (bytes)
-	cur        int64  // siguiente offset lógico a emitir
-	pending    []byte // resto del grain decodificado
+	capacity   int64        // bytes virtuales del disco
+	grainBytes int64        // tamaño de grain (bytes)
+	cur        int64        // siguiente offset lógico a emitir
+	pending    []byte       // resto del grain decodificado
 	next       *grainHeader // cabecera leída pendiente de consumir
-	eos        bool   // fin de stream alcanzado
+	eos        bool         // fin de stream alcanzado
 }
 
 type grainHeader struct {
@@ -57,24 +57,24 @@ type grainHeader struct {
 // secuencial. Devuelve error si la cabecera no es streamOptimized.
 func NewVMDKStreamDecoder(r io.Reader) (*streamOptimizedReader, error) {
 	var h struct {
-		MagicNumber       uint32
-		Version           uint32
-		Flags             uint32
-		Capacity          uint64
-		GrainSize         uint64
-		DescriptorOffset  uint64
-		DescriptorSize    uint64
-		NumGTEsPerGT      uint32
-		RGDOffset         uint64
-		GDOffset          uint64
-		OverHead          uint64
-		UncleanShutdown   byte
-		SingleEndLine     byte
-		NonEndLine        byte
+		MagicNumber        uint32
+		Version            uint32
+		Flags              uint32
+		Capacity           uint64
+		GrainSize          uint64
+		DescriptorOffset   uint64
+		DescriptorSize     uint64
+		NumGTEsPerGT       uint32
+		RGDOffset          uint64
+		GDOffset           uint64
+		OverHead           uint64
+		UncleanShutdown    byte
+		SingleEndLine      byte
+		NonEndLine         byte
 		DoubleEndLineChar1 byte
 		DoubleEndLineChar2 byte
-		CompressAlgorithm uint16
-		Padding           [433]byte
+		CompressAlgorithm  uint16
+		Padding            [433]byte
 	}
 	if err := binary.Read(io.LimitReader(r, vmdkHeaderLen), binary.LittleEndian, &h); err != nil {
 		if err == io.EOF || err == io.ErrUnexpectedEOF {

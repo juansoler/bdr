@@ -54,7 +54,7 @@ type VMwareHardware struct {
 // orden de discos en el restore.
 type VMwareController struct {
 	DeviceKey int32  `json:"device_key"`
-	Type      string `json:"type"`  // scsi | sata | nvme | ide
+	Type      string `json:"type"`              // scsi | sata | nvme | ide
 	Variant   string `json:"variant,omitempty"` // paravirtual | lsilogic | …
 	BusNumber int32  `json:"bus_number,omitempty"`
 	SharedBus string `json:"shared_bus,omitempty"`
@@ -63,19 +63,19 @@ type VMwareController struct {
 // VMwareDisk preserva un disco virtual con su backing (tamaño virtual,
 // aprovisionamiento, modo y datastore original).
 type VMwareDisk struct {
-	DeviceKey     int32  `json:"device_key"`
-	ControllerKey int32  `json:"controller_key"`
-	UnitNumber    int32  `json:"unit_number,omitempty"`
-	CapacityBytes int64  `json:"capacity_bytes"`
-	Label         string `json:"label,omitempty"`
-	FileName      string `json:"file_name,omitempty"`
-	DatastoreName string `json:"datastore_name,omitempty"`
-	UUID          string `json:"uuid,omitempty"`
-	Thin          bool   `json:"thin,omitempty"`
-	EagerlyScrub  bool   `json:"eagerly_scrub,omitempty"`
-	DiskMode      string `json:"disk_mode,omitempty"`
-	ControllerType string `json:"controller_type,omitempty"`
-	ControllerBus  int32  `json:"controller_bus,omitempty"`
+	DeviceKey            int32  `json:"device_key"`
+	ControllerKey        int32  `json:"controller_key"`
+	UnitNumber           int32  `json:"unit_number,omitempty"`
+	CapacityBytes        int64  `json:"capacity_bytes"`
+	Label                string `json:"label,omitempty"`
+	FileName             string `json:"file_name,omitempty"`
+	DatastoreName        string `json:"datastore_name,omitempty"`
+	UUID                 string `json:"uuid,omitempty"`
+	Thin                 bool   `json:"thin,omitempty"`
+	EagerlyScrub         bool   `json:"eagerly_scrub,omitempty"`
+	DiskMode             string `json:"disk_mode,omitempty"`
+	ControllerType       string `json:"controller_type,omitempty"`
+	ControllerBus        int32  `json:"controller_bus,omitempty"`
 	IsRDM                bool   `json:"is_rdm,omitempty"`
 	RDMCompatibilityMode string `json:"rdm_compatibility_mode,omitempty"`
 	Independent          bool   `json:"independent,omitempty"`
@@ -150,11 +150,11 @@ type VMwareVMInfo struct {
 	// Encrypted: VM cifrada — backup/restore con restricciones.
 	Encrypted bool `json:"encrypted,omitempty"`
 
-	Source      VMwareSource      `json:"source"`
-	Hardware    VMwareHardware    `json:"hardware"`
+	Source      VMwareSource       `json:"source"`
+	Hardware    VMwareHardware     `json:"hardware"`
 	Controllers []VMwareController `json:"controllers,omitempty"`
-	Networks    []VMwareNIC       `json:"networks,omitempty"`
-	Disks       []VMwareDisk      `json:"disks"`
+	Networks    []VMwareNIC        `json:"networks,omitempty"`
+	Disks       []VMwareDisk       `json:"disks"`
 	// ChangeIDs: ChangeId por disco tras la captura (base de los
 	// incrementales siguientes). Vacío si CBT no está habilitado.
 	ChangeIDs []VMwareChangeID `json:"change_ids,omitempty"`

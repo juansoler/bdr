@@ -77,12 +77,12 @@ func (c *Client) Collect(ctx context.Context) (*contracts.VMwareInventory, error
 		ds := &dss[i]
 		dsNames[ds.Self.Value] = ds.Name
 		d := contracts.VMwareDatastore{
-			MoRefID:    ds.Self.Value,
-			Name:       ds.Name,
-			Type:       ds.Summary.Type,
+			MoRefID:       ds.Self.Value,
+			Name:          ds.Name,
+			Type:          ds.Summary.Type,
 			CapacityBytes: ds.Summary.Capacity,
-			FreeBytes:  ds.Summary.FreeSpace,
-			Accessible: ds.Summary.Accessible,
+			FreeBytes:     ds.Summary.FreeSpace,
+			Accessible:    ds.Summary.Accessible,
 		}
 		for _, h := range ds.Host {
 			d.HostIDs = append(d.HostIDs, h.Key.Value)
