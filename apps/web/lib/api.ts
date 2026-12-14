@@ -1032,6 +1032,34 @@ export interface RestorePointVMwareView {
   parent_manifest_id?: string;
 }
 
+// Plan programado de backup VMware.
+export interface VMwarePlanView {
+  id: string;
+  instance_id: string;
+  instance_name?: string;
+  vm_moref: string;
+  vm_name?: string;
+  backup_type?: string;
+  consistency_mode?: string;
+  enable_cbt: boolean;
+  schedule: string;
+  timezone?: string;
+  window?: string;
+  storage_target_id: string;
+  retention_days?: number;
+  enabled: boolean;
+  rpo_hours?: number;
+  last_job_id?: string;
+  last_job_state?: string;
+  next_run_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VMwarePlanList {
+  items: VMwarePlanView[];
+}
+
 export interface PVEStorageItem {
   storage: string;
   type: string;

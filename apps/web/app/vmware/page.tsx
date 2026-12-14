@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, StatusBadge, VerifyBadge, cx } from "@/components/ui";
 import { Modal } from "@/components/Modal";
-import { ApiError, api, type AgentList, type RestorePoint, type RestorePointViewList, type StorageTargetList, type VMwareInstanceList, type VMwareInstanceView, type VMwareInventorySnapshot, type VMwareVM } from "@/lib/api";import { useAuth } from "@/lib/auth";
+import { ApiError, api, type AgentList, type RestorePoint, type RestorePointViewList, type StorageTargetList, type VMwareInstanceList, type VMwareInstanceView, type VMwareInventorySnapshot, type VMwarePlanList, type VMwarePlanView, type VMwareVM } from "@/lib/api";import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
 
 const JOB_TERMINAL = ["succeeded", "failed", "canceled", "expired"];
@@ -37,6 +37,7 @@ export default function VMwarePage() {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [targets, setTargets] = useState<StorageTargetList["items"]>([]);
   const [vms, setVMs] = useState<VMwareVM[]>([]);
+  const [plans, setPlans] = useState<VMwarePlanView[]>([]);
   const [invAt, setInvAt] = useState<string | null>(null);
   const [rps, setRps] = useState<RestorePoint[]>([]);
   const [selected, setSelected] = useState<string>("");
@@ -55,6 +56,18 @@ export default function VMwarePage() {
   const [fCAPEM, setFCAPEM] = useState("");
   const [fAgent, setFAgent] = useState("");
   const [fNFC, setFNFC] = useState("2");
+
+  // Planes programados.
+  const [planOpen, setPlanOpen] = useState(false);
+  const [pMoref, setPMoref] = useState("");
+  const [pName, setPName] = useState("");
+  const [pTarget, setPTarget] = useState("");
+  const [pType, setPType] = useState<BackupType>("full");
+  const [pConsistency, setPConsistency] = useState("snapshot");
+  const [pSchedule, setPSchedule] = useState("0 2 * * *");
+  const [pRetention, setPRetention] = useState("0");
+  const [pRPO, setPRPO] = useState("24");
+  const [pCBT, setPCBT] = useState(true);
 
   // Backup manual.
   const [backupFor, setBackupFor] = useState<VMwareVM | null>(null);
@@ -136,6 +149,12 @@ export default function VMwarePage() {
       setRps(rp.items ?? []);
     } catch {
       setRps([]);
+    }
+    try {
+      const pl = await api<VMwarePlanList>("/api/v1/admin/vmware/plans", token);
+      setPlans(pl.items ?? []);
+    } catch {
+      setPlans([]);
     }
   }, [token, selected]);
 
@@ -279,6 +298,43 @@ export default function VMwarePage() {
     act(`delrp-${id}`, async () => {
       await api(`/api/v1/admin/restore-points/${id}`, token!, { method: "DELETE" });
       setNotice(tr("Restore point deleted.", "Punto de restauración eliminado."));
+      loadDetail();
+    });
+
+  const createPlan = () =>
+    act("plan", async () => {
+      if (!instance) return;
+      await api("/api/v1/admin/vmware/plans", token!, {
+        method: "POST",
+        body: JSON.stringify({
+          instance_id: instance.id,
+          vm_moref: pMoref.trim(),
+          vm_name: pName.trim() || undefined,
+          backup_type: pType,
+          consistency_mode: pConsistency,
+          enable_cbt: pCBT,
+          schedule: pSchedule.trim(),
+          storage_target_id: pTarget,
+          retention_days: Number(pRetention) || undefined,
+          rpo_hours: Number(pRPO) || undefined,
+        }),
+      });
+      setPlanOpen(false);
+      setNotice(tr("Plan created.", "Plan creado."));
+      loadDetail();
+    });
+
+  const runPlan = (id: string) =>
+    act(`planrun-${id}`, async () => {
+      const res = await api<{ job_id: string }>(`/api/v1/admin/vmware/plans/${id}`, token!, { method: "POST" });
+      setNotice(tr("Plan run queued.", "Ejecución del plan en cola."));
+      pollJobBackground(res.job_id, tr("Plan run", "Ejecución de plan"));
+    });
+
+  const deletePlan = (id: string) =>
+    act(`plandel-${id}`, async () => {
+      await api(`/api/v1/admin/vmware/plans/${id}`, token!, { method: "DELETE" });
+      setNotice(tr("Plan deleted.", "Plan eliminado."));
       loadDetail();
     });
 
@@ -481,6 +537,71 @@ export default function VMwarePage() {
     </Card>
   );
 
+  const plansCard = instance && (
+    <Card className="p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
+          {tr("Scheduled backups", "Backups programados")}
+        </h2>
+        <Button onClick={() => setPlanOpen(true)} disabled={busy !== null}>
+          {tr("New plan", "Nuevo plan")}
+        </Button>
+      </div>
+      {plans.filter((p) => p.instance_id === selected).length === 0 ? (
+        <p className="text-sm opacity-70">
+          {tr("No scheduled VMware backups for this instance.", "No hay backups VMware programados de esta instancia.")}
+        </p>
+      ) : (
+        <div className="scroll-thin overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-wide opacity-60">
+                <th className="px-2 py-2">VM</th>
+                <th className="px-2 py-2">{tr("Type", "Tipo")}</th>
+                <th className="px-2 py-2">{tr("Schedule", "Programación")}</th>
+                <th className="px-2 py-2">{tr("Next run", "Próxima")}</th>
+                <th className="px-2 py-2">RPO</th>
+                <th className="px-2 py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {plans.filter((p) => p.instance_id === selected).map((p) => (
+                <tr key={p.id} className="border-t border-line/60">
+                  <td className="px-2 py-2">
+                    {p.vm_name || p.vm_moref}
+                    <div className="text-xs opacity-60">
+                      <Badge tone={p.enabled ? "signal" : "neutral"}>{p.enabled ? tr("enabled", "activo") : tr("paused", "pausado")}</Badge>
+                    </div>
+                  </td>
+                  <td className="px-2 py-2 text-xs">
+                    {p.backup_type === "incremental" ? tr("incremental", "incremental") : tr("full", "completo")}
+                    <div className="opacity-60">{p.consistency_mode || "snapshot"}{p.enable_cbt ? " + CBT" : ""}</div>
+                  </td>
+                  <td className="px-2 py-2 font-mono text-xs">{p.schedule}</td>
+                  <td className="px-2 py-2 text-xs">
+                    {p.next_run_at ? fmtDate(p.next_run_at) : "—"}
+                    {p.last_job_state && <div className="opacity-60">{tr("last", "último")}: {p.last_job_state}</div>}
+                  </td>
+                  <td className="px-2 py-2 text-xs">{p.rpo_hours ? `${p.rpo_hours} h` : "—"}</td>
+                  <td className="px-2 py-2">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" onClick={() => runPlan(p.id)} disabled={busy !== null || !p.enabled}>
+                        {tr("Run now", "Ejecutar")}
+                      </Button>
+                      <Button variant="ghost" onClick={() => deletePlan(p.id)} disabled={busy !== null}>
+                        {tr("Delete", "Borrar")}
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
       <PageHeader
@@ -501,6 +622,7 @@ export default function VMwarePage() {
         <>
           {instanceCard}
           {instance && vmCard}
+          {instance && plansCard}
           {instance && rpCard}
         </>
       )}
@@ -687,6 +809,73 @@ export default function VMwarePage() {
             </div>
           </div>
         )}
+      </Modal>
+      )}
+      {/* Plan programado */}
+      {planOpen && (
+      <Modal kicker={tr("Scheduled backup", "Backup programado")} title={instance?.name ?? ""} onClose={() => setPlanOpen(false)}>
+        <div className="grid gap-3">
+          <Field label="VM">
+            <Select value={pMoref} onChange={(e) => {
+              setPMoref(e.target.value);
+              const vm = vms.find((v) => v.moref_id === e.target.value);
+              setPName(vm ? vm.name : "");
+              setPTarget(bTarget || pTarget);
+            }}>
+              <option value="">{tr("— select —", "— elige —")}</option>
+              {vms.filter((v) => !v.template).map((v) => (
+                <option key={v.moref_id} value={v.moref_id}>{v.name} ({v.moref_id})</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={tr("Backup type", "Tipo de backup")}>
+            <Select value={pType} onChange={(e) => setPType(e.target.value as BackupType)}>
+              <option value="full">{tr("Full", "Completo")}</option>
+              <option value="incremental">{tr("Incremental (CBT)", "Incremental (CBT)")}</option>
+            </Select>
+          </Field>
+          <Field label={tr("Consistency", "Consistencia")}>
+            <Select value={pConsistency} onChange={(e) => setPConsistency(e.target.value)}>
+              <option value="snapshot">{tr("Snapshot (crash-consistent)", "Snapshot (crash-consistent)")}</option>
+              <option value="quiesce">{tr("Quiesce (VMware Tools)", "Quiesce (VMware Tools)")}</option>
+              <option value="shutdown">{tr("Clean shutdown + power on", "Apagado limpio + arranque")}</option>
+              <option value="cold">{tr("Cold (only if powered off)", "Cold (solo si está apagada)")}</option>
+            </Select>
+          </Field>
+          <Field label={tr("Cron schedule", "Programación (cron)")} hint="0 2 * * * = 02:00">
+            <Input value={pSchedule} onChange={(e) => setPSchedule(e.target.value)} className="font-mono" />
+          </Field>
+          <Field label={tr("Storage target", "Destino de almacenamiento")}>
+            <Select value={pTarget} onChange={(e) => setPTarget(e.target.value)}>
+              <option value="">{tr("— select —", "— elige —")}</option>
+              {targets.map((t2) => <option key={t2.id} value={t2.id}>{t2.name} ({t2.kind})</option>)}
+            </Select>
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={tr("Retention days (0 = default)", "Retención (0 = por defecto)")}>
+              <Input value={pRetention} onChange={(e) => setPRetention(e.target.value)} inputMode="numeric" />
+            </Field>
+            <Field label={tr("RPO hours (0 = no alert)", "RPO horas (0 = sin alerta)")}>
+              <Input value={pRPO} onChange={(e) => setPRPO(e.target.value)} inputMode="numeric" />
+            </Field>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={pCBT} onChange={(e) => setPCBT(e.target.checked)} />
+            {tr("Enable CBT", "Habilitar CBT")}
+          </label>
+          <p className="text-xs opacity-70">
+            {tr(
+              "An incremental plan chains with the latest point of the VM in the same target; the first run must be a full.",
+              "Un plan incremental encadena con el último punto de la VM en el mismo destino; la primera ejecución debe ser completa.",
+            )}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setPlanOpen(false)}>{tr("Cancel", "Cancelar")}</Button>
+            <Button onClick={createPlan} disabled={busy !== null || !pMoref || !pTarget || !pSchedule.trim()}>
+              {tr("Create plan", "Crear plan")}
+            </Button>
+          </div>
+        </div>
       </Modal>
       )}
     </div>

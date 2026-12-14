@@ -225,6 +225,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/sql/plans", s.handleSQLPlansList)
 	mux.HandleFunc("PUT /api/v1/admin/sql/plans/{id}", s.handleSQLPlanUpdate)
 	mux.HandleFunc("DELETE /api/v1/admin/sql/plans/{id}", s.handleSQLPlanDelete)
+	// Planes programados de backup VMware (fase 9).
+	mux.HandleFunc("/api/v1/admin/vmware/plans", s.handleVMwarePlans)
+	mux.HandleFunc("/api/v1/admin/vmware/plans/", s.handleVMwarePlanByID)
 	mux.HandleFunc("GET /api/v1/admin/config/backup", s.handleConfigBackup)
 	mux.HandleFunc("POST /api/v1/admin/config/restore", s.handleConfigRestore)
 	mux.HandleFunc("/api/v1/admin/proxmox/manifest/", s.handleProxmoxManifestRoute)

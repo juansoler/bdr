@@ -1054,6 +1054,54 @@ type SQLPlanView struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
+// VMwarePlanRequest es el cuerpo de creación/actualización de un plan
+// programado de backup VMware (POST/PATCH /api/v1/admin/vmware/plans).
+type VMwarePlanRequest struct {
+	InstanceID      string `json:"instance_id"`
+	VMMoRef         string `json:"vm_moref"`
+	VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
+	VMName          string `json:"vm_name,omitempty"`
+	BackupType      string `json:"backup_type,omitempty"` // full | incremental
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
+	EnableCBT       *bool  `json:"enable_cbt,omitempty"` // nil = true
+	Schedule        string `json:"schedule"`             // cron
+	Timezone        string `json:"timezone,omitempty"`
+	Window          string `json:"window,omitempty"`
+	StorageTargetID string `json:"storage_target_id"`
+	RetentionDays   int    `json:"retention_days,omitempty"`
+	Enabled         *bool  `json:"enabled,omitempty"` // nil = true
+	RPOHours        int    `json:"rpo_hours,omitempty"`
+}
+
+// VMwarePlanView es la vista de un plan VMware para la API y el panel.
+type VMwarePlanView struct {
+	ID              string     `json:"id"`
+	InstanceID      string     `json:"instance_id"`
+	InstanceName    string     `json:"instance_name,omitempty"`
+	VMMoRef         string     `json:"vm_moref"`
+	VMName          string     `json:"vm_name,omitempty"`
+	BackupType      string     `json:"backup_type,omitempty"`
+	ConsistencyMode string     `json:"consistency_mode,omitempty"`
+	EnableCBT       bool       `json:"enable_cbt"`
+	Schedule        string     `json:"schedule"`
+	Timezone        string     `json:"timezone,omitempty"`
+	Window          string     `json:"window,omitempty"`
+	StorageTargetID string     `json:"storage_target_id"`
+	RetentionDays   int        `json:"retention_days,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	RPOHours        int        `json:"rpo_hours,omitempty"`
+	LastJobID       string     `json:"last_job_id,omitempty"`
+	LastJobState    string     `json:"last_job_state,omitempty"`
+	NextRunAt       *time.Time `json:"next_run_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// VMwarePlanList es la respuesta de GET /api/v1/admin/vmware/plans.
+type VMwarePlanList struct {
+	Items []VMwarePlanView `json:"items"`
+}
+
 // ImageJobResult es el resultado de un job BACKUP_IMAGE.
 type ImageJobResult struct {
 	ManifestID      string            `json:"manifest_id"`

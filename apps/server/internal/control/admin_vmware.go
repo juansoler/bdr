@@ -591,43 +591,20 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id, more
 		default:
 			return fmt.Errorf("backup_type inválido: %q (full | incremental)", req.BackupType)
 		}
-		payload := contracts.BackupVMwareJobPayload{
-			InstanceID:      p.ID,
-			Name:            p.Name,
-			VMMoRef:         moref,
-			VMInstanceUUID:  req.VMInstanceUUID,
-			StorageTargetID: req.StorageTargetID,
-			RetentionDays:   retentionDays,
-			ConsistencyMode: req.ConsistencyMode,
-			BackupType:      backupType,
-			EnableCBT:       req.EnableCBT == nil || *req.EnableCBT,
+		if backupType == "incremental" && !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMwareCBT) {
+			return fmt.Errorf("el agente %s no soporta backup incremental CBT (actualízalo a una versión con la fase 8)", agent.Hostname)
 		}
-		if backupType == "incremental" {
-			if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMwareCBT) {
-				return fmt.Errorf("el agente %s no soporta backup incremental CBT (actualízalo a una versión con la fase 8)", agent.Hostname)
-			}
-			parent := latestVMwarePoint(st, p.ID, moref, req.StorageTargetID)
-			if parent == nil {
-				return fmt.Errorf("no hay un backup VMware previo de la VM %s en este destino: haz primero un backup completo", moref)
-			}
-			if parent.VMware.ManifestID == "" || parent.SnapshotID == "" {
-				return fmt.Errorf("el punto padre no tiene manifiesto asociado: no se puede encadenar")
-			}
-			payload.ParentManifestID = parent.VMware.ManifestID
-			payload.ParentManifestKey = parent.SnapshotID
-			if parent.VMware.BackupType == "incremental" {
-				if parent.VMware.BaseManifestID == "" || parent.VMware.BaseManifestKey == "" {
-					return fmt.Errorf("el punto padre no declara la base de la cadena incremental: haz un backup completo")
-				}
-				payload.BaseManifestID = parent.VMware.BaseManifestID
-				payload.BaseManifestKey = parent.VMware.BaseManifestKey
-			} else {
-				payload.BaseManifestID = parent.VMware.ManifestID
-				payload.BaseManifestKey = parent.SnapshotID
-			}
-			// El agente revalida la cadena releyendo el padre del destino;
-			// si CBT no es posible degrada a full y lo declara en el resultado.
-			payload.EnableCBT = true
+		payload, perr := buildVMwareBackupPayload(st, p.ID, moref, buildVMwareBackupOpts{
+			name:            p.Name,
+			vmInstanceUUID:  req.VMInstanceUUID,
+			storageTargetID: req.StorageTargetID,
+			retentionDays:   retentionDays,
+			consistency:     req.ConsistencyMode,
+			backupType:      backupType,
+			enableCBT:       req.EnableCBT == nil || *req.EnableCBT,
+		})
+		if perr != nil {
+			return perr
 		}
 		now := s.Now().UTC()
 		payloadJSON, _ := json.Marshal(payload)
@@ -693,6 +670,73 @@ func vmwareChainDependents(st *store.State, rp *store.RestorePoint) []string {
 		}
 	}
 	return out
+}
+
+// buildVMwareBackupOpts son los parámetros de un backup VMware que no salen
+// del estado (los aporta el operador o el plan).
+type buildVMwareBackupOpts struct {
+	name            string
+	vmInstanceUUID  string
+	storageTargetID string
+	retentionDays   int
+	consistency     string
+	backupType      string // "" | full | incremental
+	enableCBT       bool
+}
+
+// buildVMwareBackupPayload compone el payload de un BACKUP_VMWARE resuelto
+// contra el estado: valida el backup_type y, si es incremental, localiza la
+// cadena (padre = último punto VMware de esa VM en el MISMO destino; base =
+// el full de la cadena). El agente revalida la cadena releyendo el padre del
+// destino; si CBT no es posible degrada a full y lo declara en el resultado.
+func buildVMwareBackupPayload(st *store.State, instanceID, moref string, o buildVMwareBackupOpts) (contracts.BackupVMwareJobPayload, error) {
+	backupType := strings.ToLower(strings.TrimSpace(o.backupType))
+	switch backupType {
+	case "":
+		backupType = "full"
+	case "full", "incremental":
+	default:
+		return contracts.BackupVMwareJobPayload{}, fmt.Errorf("backup_type inválido: %q (full | incremental)", o.backupType)
+	}
+	payload := contracts.BackupVMwareJobPayload{
+		InstanceID:      instanceID,
+		Name:            o.name,
+		VMMoRef:         moref,
+		VMInstanceUUID:  o.vmInstanceUUID,
+		StorageTargetID: o.storageTargetID,
+		RetentionDays:   o.retentionDays,
+		ConsistencyMode: o.consistency,
+		BackupType:      backupType,
+		EnableCBT:       o.enableCBT,
+	}
+	if backupType != "incremental" {
+		return payload, nil
+	}
+	parent := latestVMwarePoint(st, instanceID, moref, o.storageTargetID)
+	if parent == nil {
+		return contracts.BackupVMwareJobPayload{},
+			fmt.Errorf("no hay un backup VMware previo de la VM %s en este destino: haz primero un backup completo", moref)
+	}
+	if parent.VMware.ManifestID == "" || parent.SnapshotID == "" {
+		return contracts.BackupVMwareJobPayload{},
+			fmt.Errorf("el punto padre no tiene manifiesto asociado: no se puede encadenar")
+	}
+	payload.ParentManifestID = parent.VMware.ManifestID
+	payload.ParentManifestKey = parent.SnapshotID
+	if parent.VMware.BackupType == "incremental" {
+		if parent.VMware.BaseManifestID == "" || parent.VMware.BaseManifestKey == "" {
+			return contracts.BackupVMwareJobPayload{},
+				fmt.Errorf("el punto padre no declara la base de la cadena incremental: haz un backup completo")
+		}
+		payload.BaseManifestID = parent.VMware.BaseManifestID
+		payload.BaseManifestKey = parent.VMware.BaseManifestKey
+	} else {
+		payload.BaseManifestID = parent.VMware.ManifestID
+		payload.BaseManifestKey = parent.SnapshotID
+	}
+	// El incremental exige CBT activo.
+	payload.EnableCBT = true
+	return payload, nil
 }
 
 // vmwareVMBusy detecta un job VMware en curso (pending/leased/running) que

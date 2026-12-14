@@ -275,8 +275,33 @@ type SQLPlan struct {
 	UpdatedAt       time.Time `json:"UpdatedAt"`
 }
 
-// SQLBackupMeta guarda lo propio de un punto de restauración SQL Server:
-// instancia/base, tipo de backup, LSNs (numeric(25,0) como texto) y flags
+// VMwarePlan es un plan programado de backup de una VM VMware (modelo plano
+// como SQLPlan): cron, modo de consistencia, tipo (full|incremental CBT) y
+// destino. El servidor crea el job BACKUP_VMWARE cuando el plan vence.
+type VMwarePlan struct {
+	ID              string    `json:"ID"`
+	InstanceID      string    `json:"InstanceID"` // instancia VMware (worker)
+	VMMoRef         string    `json:"VMMoRef"`
+	VMInstanceUUID  string    `json:"VMInstanceUUID,omitempty"` // identity drift guard
+	VMName          string    `json:"VMName,omitempty"`
+	BackupType      string    `json:"BackupType,omitempty"` // full | incremental
+	ConsistencyMode string    `json:"ConsistencyMode,omitempty"`
+	EnableCBT       bool      `json:"EnableCBT,omitempty"`
+	Schedule        string    `json:"Schedule"` // cron
+	Timezone        string    `json:"Timezone,omitempty"`
+	Window          string    `json:"Window,omitempty"` // "HH:MM-HH:MM" opcional
+	StorageTargetID string    `json:"StorageTargetID"`
+	RetentionDays   int       `json:"RetentionDays,omitempty"` // 0 = el del destino
+	Enabled         bool      `json:"Enabled"`
+	RPOHours        int       `json:"RPOHours,omitempty"`
+	LastJobID       string    `json:"LastJobID,omitempty"`
+	LastJobState    string    `json:"LastJobState,omitempty"`
+	NextRunAt       time.Time `json:"NextRunAt,omitempty"`
+	CreatedAt       time.Time `json:"CreatedAt"`
+	UpdatedAt       time.Time `json:"UpdatedAt"`
+}
+
+// SQLBackupMeta guarda lo propio de un punto de restauración SQL Server:// instancia/base, tipo de backup, LSNs (numeric(25,0) como texto) y flags
 // de integridad. Los LSN permiten seleccionar la cadena para PITR.
 type SQLBackupMeta struct {
 	Instance    string `json:"Instance"` // host o host\instancia consultada
@@ -698,6 +723,7 @@ type State struct {
 	PVE              map[string]*PVEInstance          `json:"proxmox_instances"`
 	VMware           map[string]*VMwareInstance       `json:"vmware_instances,omitempty"`
 	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
+	VMwarePlans      map[string]*VMwarePlan           `json:"vmware_plans,omitempty"`
 	Storage          map[string]*StorageTarget        `json:"storage_targets"`
 	TerminalSessions map[string]*TerminalSession      `json:"terminal_sessions,omitempty"`
 	ScreenSessions   map[string]*ScreenSession        `json:"screen_sessions,omitempty"`
@@ -774,6 +800,9 @@ func (s *State) ensureMaps() {
 	}
 	if s.VMwareInventories == nil {
 		s.VMwareInventories = map[string]*VMwareInventorySnapshot{}
+	}
+	if s.VMwarePlans == nil {
+		s.VMwarePlans = map[string]*VMwarePlan{}
 	}
 	if s.Storage == nil {
 		s.Storage = map[string]*StorageTarget{}
