@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/juansoler/bdr/packages/contracts"
 	"github.com/vmware/govmomi"
@@ -34,6 +35,14 @@ type Config struct {
 	Password  string
 	VerifyTLS bool   // true por defecto; CAPEM aporta la CA privada
 	CAPEM     string // PEM de CA(s) de confianza (opcional)
+	// Thumbprint: huella SHA-1 del certificado del servidor (hex, con o sin
+	// dos puntos) para verificación TLS por pinning cuando el certificado
+	// es autofirmado y no cubre la IP (los ESXi standalone la emiten al
+	// FQDN). Alternativa a CAPEM sin desactivar la verificación.
+	Thumbprint string
+	// UserAgent: identifica al cliente ante hostd (se fija ANTES del login:
+	// hostd registra el UA de la sesión). Vacío = el defecto de govmomi.
+	UserAgent string
 	Type      string // esxi | vcenter (informativo; se detecta al conectar)
 	Timeout   time.Duration
 	// MaxNFC: límite de transferencias NFC simultáneas por host (semáforo
@@ -77,14 +86,17 @@ func NewClient(cfg Config) (*Client, error) {
 }
 
 // Connect abre sesión SOAP (Login). Idempotente: si ya hay sesión activa,
-// valida que siga viva (SessionIsActive) y reutiliza el cliente.
+// la reutiliza. NO usa SessionIsActive (devuelve false contra ESXi
+// standalone: solo funciona contra vCenter); usa currentSession, que es
+// fiable en ambos. Cerrar/reconectar aquí invalidaría cualquier objeto
+// govmomi capturado antes (Folder, Finder, VM...) con la sesión anterior.
 func (c *Client) Connect(ctx context.Context) error {
 	if c.gc != nil {
 		sm := session.NewManager(c.gc.Client)
-		if ok, err := sm.SessionIsActive(ctx); err == nil && ok {
+		if session, err := sm.UserSession(ctx); err == nil && session != nil {
 			return nil
 		}
-		// Sesión caducada: logout silencioso y reconexión.
+		// Sesión caducada de verdad: logout silencioso y reconexión.
 		_ = c.Close(ctx)
 	}
 	u, err := soap.ParseURL(c.URL)
@@ -94,6 +106,9 @@ func (c *Client) Connect(ctx context.Context) error {
 	u.User = url.UserPassword(c.Username, c.Password)
 
 	sc := soap.NewClient(u, !c.VerifyTLS)
+	if ua := c.UserAgent; ua != "" {
+		sc.UserAgent = ua
+	}
 	if t := c.Timeout; t > 0 {
 		sc.Timeout = t
 	} else {
@@ -103,6 +118,12 @@ func (c *Client) Connect(ctx context.Context) error {
 	// si el operador desactivó explícitamente la verificación. Importante:
 	// govmomi diala TLS con su transport interno (DefaultTransport), no con
 	// el Transport del http.Client embebido: hay que mutar ese mismo puntero.
+	if c.Thumbprint != "" {
+		// Verificación por huella: govmomi diala, y si el certificado no es
+		// de confianza por CA, valida contra esta huella (case-insensitive,
+		// con o sin dos puntos).
+		sc.SetThumbprint(u.Host, normalizeThumbprint(c.Thumbprint))
+	}
 	if c.CAPEM != "" || !c.VerifyTLS {
 		if tr := sc.DefaultTransport(); tr != nil {
 			cfg := &tls.Config{InsecureSkipVerify: !c.VerifyTLS}
@@ -184,6 +205,18 @@ func (c *Client) TestConnection(ctx context.Context) (*TestInfo, error) {
 	return info, nil
 }
 
+// Type devuelve el tipo de instancia conectada (esxi | vcenter); vacío si
+// no hay sesión.
+func (c *Client) Type() string {
+	if c.gc == nil {
+		return ""
+	}
+	if c.gc.IsVC() {
+		return contracts.VMwareTypeVCenter
+	}
+	return contracts.VMwareTypeESXi
+}
+
 // AcquireNFC toma una plaza del semáforo NFC por host (bloquea hasta que
 // haya hueco o se cancele ctx). Devuelve la función de liberación.
 func (c *Client) AcquireNFC(ctx context.Context) (func(), error) {
@@ -197,6 +230,28 @@ func (c *Client) AcquireNFC(ctx context.Context) (func(), error) {
 
 // MaxNFC devuelve el límite NFC activo del cliente.
 func (c *Client) MaxNFC() int { return cap(c.nfcSem) }
+
+// normalizeThumbprint normaliza una huella al formato de govmomi: hex
+// MAYÚSCULAS separadas por dos puntos (SHA-1 de 40 dígitos o SHA-256 de 64).
+func normalizeThumbprint(tp string) string {
+	var hex []rune
+	for _, r := range tp {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') {
+			hex = append(hex, unicode.ToUpper(r))
+		}
+	}
+	if len(hex) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, r := range hex {
+		if i > 0 && i%2 == 0 {
+			b.WriteByte(':')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 func isLoopbackHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))

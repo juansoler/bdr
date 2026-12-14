@@ -1,0 +1,236 @@
+// Test E2E de laboratorio del backup VMware completo (BACKUP_VMWARE, fase 4)
+// contra un ESXi/vCenter REAL. Opt-in: BDR_VMWARE_LAB_* (ver lab_test.go del
+// paquete vmware). El destino es un directorio filesystem local
+// (BDR_VMWARE_LAB_BACKUP_DIR, por defecto temporal).
+//
+// Verifica de punta a punta contra el hipervisor real: GetVM → manifest v2 →
+// lease NFC → descarga streaming → motor común de segmentación (ceros,
+// SHA-256) → destino → manifiesto sellado y blobs verificados.
+package jobs
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
+	"github.com/juansoler/bdr/packages/contracts"
+	pkglogging "github.com/juansoler/bdr/packages/logging"
+)
+
+// labCreds lee el entorno del laboratorio (mismo contrato que vmware).
+func labCreds(t *testing.T) *contracts.VMwareCredentials {
+	t.Helper()
+	url := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_URL"))
+	user := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_USER"))
+	pass := os.Getenv("BDR_VMWARE_LAB_PASS")
+	if url == "" || user == "" || pass == "" {
+		t.Skip("laboratorio no configurado (BDR_VMWARE_LAB_URL/USER/PASS)")
+	}
+	if !strings.Contains(url, "/sdk") {
+		url = strings.TrimRight(url, "/") + "/sdk"
+	}
+	return &contracts.VMwareCredentials{
+		InstanceID: "lab",
+		URL:        url,
+		Username:   user,
+		Password:   pass,
+		VerifyTLS:  os.Getenv("BDR_VMWARE_LAB_INSECURE") != "1",
+		ExpiresAt:  time.Now().Add(time.Hour),
+	}
+}
+
+// labThumbprint extrae la huella SHA-1 del certificado del host (los ESXi
+// standalone no llevan IP SANs: la verificación TLS por IP necesita pinning).
+func labThumbprint(t *testing.T, url string) string {
+	t.Helper()
+	host := strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(url, "https://"), "/sdk"), "http://")
+	if !strings.Contains(host, ":") {
+		host += ":443"
+	}
+	conn, err := tls.Dial("tcp", host, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatalf("TLS dial: %v", err)
+	}
+	chain := conn.ConnectionState().PeerCertificates
+	conn.Close()
+	if len(chain) == 0 {
+		t.Fatal("sin certificados en el handshake")
+	}
+	return soapThumbprintSHA1(chain[0])
+}
+
+// TestLabVMwareBackupFull: backup completo de una VM APAGADA del
+// laboratorio con el runner real y destino filesystem.
+func TestLabVMwareBackupFull(t *testing.T) {
+	creds := labCreds(t)
+	if creds.VerifyTLS {
+		creds.Thumbprint = labThumbprint(t, creds.URL)
+	}
+
+	backupDir := os.Getenv("BDR_VMWARE_LAB_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = filepath.Join(os.TempDir(), "bdr-lab-backup")
+	}
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoCreds := &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem,
+		Path: backupDir,
+	}
+
+	// VM objetivo: la primera APAGADA con discos (seleccionable con
+	// BDR_VMWARE_LAB_VM por moref o nombre). El inventario se lee con el
+	// propio cliente para resolver y elegir.
+	vmRef := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_VM"))
+	c, err := vmware.NewClient(vmware.Config{
+		URL: creds.URL, Username: creds.Username, Password: creds.Password,
+		VerifyTLS: creds.VerifyTLS, Thumbprint: creds.Thumbprint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxSel, cancelSel := context.WithTimeout(context.Background(), 5*time.Minute)
+	inv, ierr := c.Collect(ctxSel)
+	cancelSel()
+	if ierr != nil {
+		t.Fatalf("Collect: %v", ierr)
+	}
+	if vmRef == "" {
+		for i := range inv.VMs {
+			if inv.VMs[i].PowerState == "poweredOff" && len(inv.VMs[i].Disks) > 0 {
+				vmRef = inv.VMs[i].MoRefID
+				break
+			}
+		}
+		if vmRef == "" {
+			t.Skip("sin VM apagada con discos en el laboratorio")
+		}
+	} else {
+		// Resolver por nombre (el moref va directo).
+		for i := range inv.VMs {
+			if inv.VMs[i].Name == vmRef {
+				vmRef = inv.VMs[i].MoRefID
+				break
+			}
+		}
+	}
+
+	run := NewVMwareRunner("", pkglogging.NewWithWriter(io.Discard, "error"))
+	run.AgentID = "lab-agent"
+	progress := func(percent int, msg string, bytesDone int64) {
+		t.Logf("[%3d%%] %s (%s)", percent, msg, humanBytes(bytesDone))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	defer cancel()
+	out, err := run.BackupVM(ctx, repoCreds, creds, contracts.BackupVMwareJobPayload{
+		InstanceID: "lab",
+		VMMoRef:    vmRef,
+	}, progress)
+	if err != nil {
+		t.Fatalf("BackupVM: %v", err)
+	}
+
+	var result contracts.VMwareBackupJobResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("resultado: %v", err)
+	}
+	t.Logf("BACKUP OK: manifest=%s bytes=%s subidos=%s consistencia=%s",
+		result.ManifestKey, humanBytes(result.BytesTotal), humanBytes(result.BytesUploaded), result.Consistency)
+
+	// El manifiesto debe existir en el destino y llevar sello.
+	manifestPath := filepath.Join(backupDir, filepath.FromSlash(result.ManifestKey))
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("leer manifiesto %s: %v", manifestPath, err)
+	}
+	var manifest struct {
+		Tooling struct {
+			ManifestSHA256 string `json:"manifest_sha256"`
+		} `json:"tooling"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("manifiesto inválido: %v", err)
+	}
+	if manifest.Tooling.ManifestSHA256 == "" {
+		t.Fatal("manifiesto sin sello")
+	}
+	t.Logf("manifiesto sellado OK (%d bytes, sha=%s…)", len(raw), manifest.Tooling.ManifestSHA256[:16])
+
+	// Verifica los segmentos: cada blob del destino debe cuadrar con su
+	// SHA-256 según el manifiesto v2 completo.
+	if err := verifyManifestBlobs(t, backupDir, raw); err != nil {
+		t.Fatalf("verificación de blobs: %v", err)
+	}
+}
+
+// verifyManifestBlobs parsea el manifiesto v2 y verifica el SHA-256 de cada
+// blob presente en el destino filesystem.
+func verifyManifestBlobs(t *testing.T, root string, manifestRaw []byte) error {
+	t.Helper()
+	var m struct {
+		Disks []struct {
+			Index      int    `json:"index"`
+			TotalBytes int64  `json:"total_bytes"`
+			SHA256     string `json:"sha256,omitempty"`
+		} `json:"disks"`
+		Streams []struct {
+			Disk   int    `json:"disk"`
+			Name   string `json:"name"`
+			Offset int64  `json:"offset"`
+			Bytes  int64  `json:"bytes"`
+			SHA256 string `json:"sha256"`
+			Blob   string `json:"blob,omitempty"`
+			Zero   bool   `json:"zero,omitempty"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(manifestRaw, &m); err != nil {
+		return err
+	}
+	if len(m.Disks) == 0 {
+		return fmt.Errorf("manifiesto sin discos")
+	}
+	verified := 0
+	byDisk := map[int]int64{}
+	for _, s := range m.Streams {
+		byDisk[s.Disk] += s.Bytes
+		if s.Zero {
+			continue
+		}
+		if s.Blob == "" {
+			return fmt.Errorf("stream %s sin blob", s.Name)
+		}
+		f, err := os.Open(filepath.Join(root, filepath.FromSlash(s.Blob)))
+		if err != nil {
+			return fmt.Errorf("blob %s: %w", s.Blob, err)
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			f.Close()
+			return err
+		}
+		f.Close()
+		got := hex.EncodeToString(h.Sum(nil))
+		if !strings.EqualFold(got, s.SHA256) {
+			return fmt.Errorf("blob %s: sha %s ≠ %s", s.Blob, got, s.SHA256)
+		}
+		verified++
+	}
+	for i, d := range m.Disks {
+		if byDisk[i] != d.TotalBytes {
+			return fmt.Errorf("disco %d: cobertura %d ≠ %d", i, byDisk[i], d.TotalBytes)
+		}
+	}
+	t.Logf("blobs verificados: %d", verified)
+	return nil
+}

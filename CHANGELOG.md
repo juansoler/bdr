@@ -66,6 +66,28 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     soportados). Los tests E2E usan fixtures `streamOptimized` reales
     (writer oficial de govmomi); el checkpoint en laboratorio ESXi real
     queda pendiente antes de dar por validada la ruta NFC (Fase 0).
+- **Checkpoint de laboratorio ESXi real (Fase 0/4, validado contra ESXi
+  9.1.0 standalone)** con hallazgos que ya están corregidos en el producto:
+  - `SessionIsActive` de govmomi no funciona contra ESXi standalone
+    (solo vCenter): el reuso de conexión usaba `currentSession` (fiable en
+    ambos) — antes, un segundo `Connect` cerraba y reconectaba la sesión
+    invalidando los objetos govmomi capturados (`NotAuthenticated`).
+  - Certificados autofirmados de ESXi sin IP SANs: la conexión por IP
+    verifica TLS por **pinning de huella** (`thumbprint` en la instancia y
+    en las credenciales efímeras, SHA-1/SHA-256, sin desactivar la
+    verificación).
+  - El lease NFC en ESXi standalone no expone el device key numérico (usa
+    rutas tipo `/5/ParaVirtualSCSIController0:0`): el mapeo disco↔dispositivo
+    se hace por orden de device keys de la VM.
+  - Las URLs NFC traen host comodín (`https://*/ha-nfc/…`): se sustituye por
+    el host real antes de descargar.
+  - **Confirmado**: ESXi sirve el disco de una VM apagada por NFC en formato
+    **raw** (tamaño virtual exacto); el decodificador `streamOptimized`
+    cubre el caso con snapshots (validado con roundtrip).
+  - Tests de laboratorio opt-in (`BDR_VMWARE_LAB_*`) con credenciales solo
+    por entorno, nunca en el repositorio: conexión, inventario, probe NFC y
+    **backup E2E real** (GetVM → manifiesto v2 → NFC → segmentación →
+    destino filesystem → sello y verificación de blobs).
 
 ## [0.23.2] — 2026-12-14
 

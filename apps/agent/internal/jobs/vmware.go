@@ -212,6 +212,8 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	if err != nil {
 		return nil, toCodeError(err)
 	}
+	// Tipo de instancia: el detectado al conectar (esxi | vcenter).
+	srcType := c.Type()
 	if payload.VMInstanceUUID != "" && vm.InstanceUUID != payload.VMInstanceUUID {
 		return nil, &CodeError{Code: "E_VMWARE_VM_NOT_FOUND",
 			Message: fmt.Sprintf("la VM %s ya no es la misma (instance_uuid %q ≠ %q): identity drift",
@@ -242,7 +244,7 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	}
 
 	manifest, err := vmware.ManifestFromVM(*vm, vmware.VMwareManifestSource{
-		Type:       vmCreds.Type,
+		Type:       srcType,
 		Endpoint:   vmCreds.URL,
 		InstanceID: payload.InstanceID,
 		ESXiHost:   vm.HostName,
@@ -260,10 +262,20 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 		return nil, toCodeError(err)
 	}
 	open := func(diskIndex int, deviceKey int32) (io.Reader, int64, error) {
-		dev := export.DeviceForDeviceKey(deviceKey)
+		var meta *contracts.VMwareDiskMeta
+		for i := range vm.Disks {
+			if vm.Disks[i].DeviceKey == deviceKey {
+				meta = &vm.Disks[i]
+				break
+			}
+		}
+		if meta == nil {
+			return nil, 0, vmware.Errorf(vmware.CodeNFC, "el disco %d no está en el inventario", deviceKey)
+		}
+		dev := export.DeviceForDisk(*meta, vm.Disks)
 		if dev == nil {
 			return nil, 0, vmware.Errorf(vmware.CodeNFC,
-				"el lease NFC no incluye el dispositivo %d (disco %d)", deviceKey, diskIndex)
+				"el lease NFC no incluye el dispositivo %d (disco %d): %d urls", deviceKey, diskIndex, len(export.Devices))
 		}
 		progress(0, fmt.Sprintf("leyendo disco %d por NFC (%s)", diskIndex, vmware.SanitizeURL(dev.Url)), 0)
 		return export.Open(ctx, dev)
@@ -309,12 +321,13 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 // plano de control en la configuración del cliente vSphere.
 func vmwareConfigFrom(creds *contracts.VMwareCredentials) vmware.Config {
 	return vmware.Config{
-		URL:       creds.URL,
-		Username:  creds.Username,
-		Password:  creds.Password,
-		VerifyTLS: creds.VerifyTLS,
-		CAPEM:     creds.CAPEM,
-		Type:      creds.Type,
+		URL:        creds.URL,
+		Username:   creds.Username,
+		Password:   creds.Password,
+		VerifyTLS:  creds.VerifyTLS,
+		CAPEM:      creds.CAPEM,
+		Thumbprint: creds.Thumbprint,
+		Type:       creds.Type,
 	}
 }
 

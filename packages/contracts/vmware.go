@@ -93,6 +93,11 @@ type VMwareCredentials struct {
 	// defecto; la CA privada va en CAPEM).
 	VerifyTLS bool   `json:"verify_tls"`
 	CAPEM     string `json:"ca_pem,omitempty"`
+	// Thumbprint: huella SHA-1 del certificado del servidor para verificación
+	// por pinning cuando el certificado es autofirmado sin IP SANs (los ESXi
+	// standalone la emiten al FQDN). El plano de control la custodia en la
+	// instancia junto al resto de la conexión.
+	Thumbprint string `json:"thumbprint,omitempty"`
 	// IssuedAt/ExpiresAt acotan la validez de la entrega.
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiresAt time.Time `json:"expires_at"`

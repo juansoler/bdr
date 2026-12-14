@@ -225,13 +225,6 @@ func TestProbeDiskStreamRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(out, payload) {
-		t.Fatalf("passthrough raw alteró los datos: %q", out[:min(len(out), 20)])
+		t.Fatalf("passthrough raw alteró los datos: %q", out[:minInt(len(out), 20)])
 	}
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
