@@ -4,6 +4,8 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.24.0] - 2026-12-14
+
 ### Añadido
 
 - **Proveedores VMware (fases 1-7/10 - ESXi standalone y vCenter vía govmomi)**:
@@ -134,6 +136,69 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     (limpia restos previos). Además, **bloqueo anti-concurrencia**: el
     servidor rechaza con `E_VALIDATION` un backup/restore mientras otro job
     VMware opera sobre la misma VM.
+  - **Backup incremental CBT (fase 8)**: job `BACKUP_VMWARE` con
+    `backup_type=incremental` encadenado al último punto de la VM en el
+    MISMO destino.
+    - `QueryChangedDiskAreas` con el ChangeId persistido en el manifiesto
+      padre (vía `methods.QueryChangedDiskAreas`, sin exigir un snapshot
+      base vivo) y rangos alineados a frontera de segmento (16 MiB).
+    - El incremental **cubre cada disco completo**: los segmentos no
+      modificados heredan stream y blob del padre; los modificados se
+      re-capturan. `VerifyStructure` y el restore funcionan por punto sin
+      reconstruir cadenas; `changed_ranges` documenta los rangos nuevos y
+      `chain` declara base/padre/secuencia (profundidad máx. 64, sin ciclos).
+    - ChangeIds del nuevo punto leídos de la config congelada del snapshot
+      BDR activo; con VM apagada, snapshot temporal solo-lectura si hace
+      falta. Guardas de identidad (instance/bios UUID), topología (device
+      keys y tamaños) y ChangeIds del padre.
+    - **Degradaciones declaradas, nunca silenciosas**: sin CBT posible
+      (licencia, hardware, snapshots ajenos), sin snapshot de referencia,
+      padre sin ChangeIds o con ChangeId reseteado → backup full con
+      `cbt_fallback=<motivo>` en el resultado y el panel. Los errores de
+      conexión/auth abortan; un fallo CBT degrada.
+    - Ahorro honesto y documentado: solo subida/espacio (por NFC el disco
+      se lee entero; el SHA-256 lineal por disco se recalcula siempre).
+    - **Protección de cadena**: borrar un punto base/padre con
+      descendientes se rechaza (`E_VALIDATION`); borrar un incremental solo
+      libera sus blobs exclusivos (los de `changed_ranges` no referenciados
+      por otros puntos), y sin certeza se borra solo el manifiesto (los
+      blobs quedan como huérfanos seguros antes que romper otra cadena).
+  - **Clasificación de faults tipados (fase 8)**: el detalle SOAP de ESXi
+    trae el fault como valor (no puntero) y el switch de tipos de govmomi no
+    estrecha la variable — la clasificación se normaliza con reflect:
+    `ManagedObjectNotFound` → `E_VMWARE_VM_NOT_FOUND` (un moref borrado no
+    es un problema de conexión), `InvalidLogin` → auth, `RestrictedVersion`
+    → licencia. Antes caían en `E_VMWARE_CONNECTION` por texto.
+  - **Endpoint de backup VMware reparado (fase 9)**: la ruta
+    `POST /admin/vmware/instances/{id}/vms/{moref}/backup` existía con una
+    discrepancia router/handler (4 vs 3 segmentos) que la dejaba en 404
+    desde la fase 4; ahora el moref llega por ruta (con soporte de barras
+    para vCenter) o por cuerpo (`vm_moref`). Cubierto con test E2E.
+  - **Planes programados y RPO (fase 9)**: `VMwarePlan` (modelo plano como
+    SQL: cron, timezone, ventana, `backup_type` full/incremental,
+    consistencia, retención, `rpo_hours`) con API
+    `/admin/vmware/plans` (CRUD + run now), lanzamiento por el programador
+    con bloqueo anti-concurrencia y alertas `rpo_breached` por VM con
+    auto-resolución. `buildVMwareBackupPayload` comparte la resolución de la
+    cadena incremental entre el disparo manual y el programado.
+  - **Panel VMware (fase 9)**: página `/vmware` — instancias (alta, prueba,
+    inventario), VMs con estado/discos/CBT, backup manual (full/incremental,
+    consistencia, retención), planes programados (run now, borrado), puntos
+    de restauración VMware con badges de cadena (full/incremental #n,
+    consistencia, verificación) y asistente de restauración (VM nueva o
+    in situ con confirmación destructiva).
+  - **Cross-vCenter y Break-Glass (fase 10)**: restore cross-instancia
+    documentado y validado en contrato; `DiscoverStorageManifests` incluye
+    el namespace `vm/` (los puntos VMware ya son descubribles por la ISO de
+    rescate sin plano de control, con deduplicación entre namespaces).
+    Nueva documentación `docs/vmware.md` (alcance, consistencia, CBT y sus
+    límites honestos, restore, retención de cadena, break-glass,
+    limitaciones y fase 11 futura).
+  - **Suite de laboratorio opt-in (fase 10)**:
+    `TestLabVMwareIncrementalBackup` (full con ChangeIds → incremental
+    encadenado o degradación declarada), `TestLabCBTEnable`,
+    `TestLabCBTQueryChangedAreas` — se activan solo con
+    `BDR_VMWARE_LAB_*` y se saltan en CI.
 
 ## [0.23.2] — 2026-12-14
 
