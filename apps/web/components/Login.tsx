@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, API_BASE, type AgentList, publicHealth } from "@/lib/api";
+import { CSRF_STORAGE_KEY, csrfHeader } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
 import { Button, ErrorBox, inputClass } from "./ui";
 
@@ -95,6 +96,10 @@ export function Login({
       // (toda sesión nace con mfa_passed=false, incluso sin segundo
       // factor: bloquear aquí encerraba a los usuarios nuevos).
       if (me.user.totp_enabled && !me.session?.mfa_passed) {
+        // El POST /auth/mfa exige el CSRF de la sesión recién creada:
+        // hay que persistirlo ANTES del segundo factor (el logout limpia
+        // esta clave; sin esto, el segundo login moría en E_CSRF).
+        window.sessionStorage.setItem(CSRF_STORAGE_KEY, me.csrf_token ?? "");
         setMfaRequired(true);
         return;
       }
@@ -130,7 +135,7 @@ export function Login({
       const res = await fetch(`${API_BASE}/api/v1/auth/mfa`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...csrfHeader() },
         body: JSON.stringify(body),
       });
       if (!res.ok) {

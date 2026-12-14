@@ -2,6 +2,18 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.23.2] — 2026-12-14
+
+### Corregido
+
+- **Re-login con OTP fallaba con 403 E_CSRF**: tras cerrar sesión, el
+  nuevo login de una cuenta con TOTP pedía el código pero el POST
+  `/auth/mfa` iba sin la cabecera `X-CSRF-Token` — el CSRF de la sesión
+  recién creada solo se persistía al FINAL del flujo, después del
+  segundo factor. Ahora se guarda al entrar en el paso OTP y se envía
+  en la verificación. Verificado end-to-end con Playwright: alta TOTP →
+  consola → logout → re-login con OTP → consola (4/4 PASS).
+
 ## [0.23.1] — 2026-12-14
 
 ### Corregido
