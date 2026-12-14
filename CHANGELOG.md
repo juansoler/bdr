@@ -6,7 +6,7 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ### Añadido
 
-- **Proveedores VMware (fases 1-3/10 — ESXi standalone y vCenter vía govmomi)**:
+- **Proveedores VMware (fases 1-4/10 — ESXi standalone y vCenter vía govmomi)**:
   - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
     conexión HTTPS con verificación TLS por defecto y CA privada opcional,
     detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
@@ -51,6 +51,21 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
   - **Mapeo inventario→manifiesto** (`vmware/mapping.go`): conversión pura
     de `VMwareVM` a manifiesto v2, con discos respaldables índice a índice y
     exclusión explícita de los no respaldados.
+  - **Backup completo de VM apagada (fase 4)**: job `BACKUP_VMWARE` vía
+    lease NFC de exportación (`ExportVm`) con semáforo por host
+    (`max_concurrent_nfc`), renovación periódica del lease, liberación
+    garantizada (Complete/Abort) y flujo streaming de punta a punta:
+    NFC → decodificador VMDK `streamOptimized` (grains zlib con memoria
+    acotada y huecos rellenados a cero) o raw → motor común de segmentación
+    (runs dispersos, ceros, SHA-256) → destino S3/filesystem/SMB →
+    manifiesto v2 sellado. Reanudación incremental y prefijo de limpieza en
+    fallo heredados del motor. La VM debe estar apagada (el backup en
+    caliente llega en fase 5) y la identidad se valida contra el
+    `instance_uuid` del payload. El resultado registra el restore point
+    kind `vmware` con sus metadatos (borrado y verificación en reposo
+    soportados). Los tests E2E usan fixtures `streamOptimized` reales
+    (writer oficial de govmomi); el checkpoint en laboratorio ESXi real
+    queda pendiente antes de dar por validada la ruta NFC (Fase 0).
 
 ## [0.23.2] — 2026-12-14
 

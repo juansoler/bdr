@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/juansoler/bdr/packages/contracts"
+	"github.com/vmware/govmomi/property"
 	"github.com/vmware/govmomi/vim25/mo"
 	"github.com/vmware/govmomi/vim25/types"
 )
@@ -116,6 +117,83 @@ func parseSnapshotTree(info *types.VirtualMachineSnapshotInfo) []contracts.VMwar
 	}
 	walk(info.RootSnapshotList)
 	return out
+}
+
+// GetVM recupera la ficha completa de UNA VM (para backup/restore) con el
+// mismo vocabulario que el inventario: identidad, power state, hardware,
+// discos (con datastores resueltos), controladoras y NICs.
+func (c *Client) GetVM(ctx context.Context, moref string) (*contracts.VMwareVM, error) {
+	if err := c.Connect(ctx); err != nil {
+		return nil, err
+	}
+	pc := &propertyCollector{pc: property.DefaultCollector(c.vim())}
+	ref := types.ManagedObjectReference{Type: "VirtualMachine", Value: moref}
+	var vms []mo.VirtualMachine
+	if err := pc.retrieve(ctx, []types.ManagedObjectReference{ref},
+		[]string{"name", "config", "runtime", "guest", "snapshot"}, &vms); err != nil {
+		return nil, Classify(err, c.URL)
+	}
+	if len(vms) != 1 {
+		return nil, Errorf(CodeVMNotFound, "la VM %s no existe en %s", moref, SanitizeURL(c.URL))
+	}
+	vm := &vms[0]
+
+	// Nombres de datastores referenciados por los discos.
+	dsNames := map[string]string{}
+	if vm.Config != nil {
+		var dsRefs []types.ManagedObjectReference
+		for _, dev := range vm.Config.Hardware.Device {
+			disk, ok := dev.(*types.VirtualDisk)
+			if !ok {
+				continue
+			}
+			if ds := backingDatastoreID(disk.Backing); ds != "" {
+				dsRefs = append(dsRefs, types.ManagedObjectReference{
+					Type: "Datastore", Value: ds,
+				})
+			}
+		}
+		var dss []mo.Datastore
+		if err := pc.retrieve(ctx, dsRefs, []string{"name"}, &dss); err == nil {
+			for i := range dss {
+				dsNames[dss[i].Self.Value] = dss[i].Name
+			}
+		}
+	}
+	// Nombre del host de la VM.
+	hostNames := map[string]string{}
+	hostDC := map[string]string{}
+	if vm.Runtime.Host != nil {
+		var hosts []mo.HostSystem
+		if err := pc.retrieve(ctx, []types.ManagedObjectReference{*vm.Runtime.Host},
+			[]string{"name", "parent"}, &hosts); err == nil && len(hosts) == 1 {
+			hostNames[hosts[0].Self.Value] = hosts[0].Name
+			if hosts[0].Parent != nil && hosts[0].Parent.Type == "ClusterComputeResource" {
+				// Datacenter vía el clúster padre.
+				var cls []mo.ClusterComputeResource
+				if err := pc.retrieve(ctx, []types.ManagedObjectReference{*hosts[0].Parent},
+					[]string{"parent"}, &cls); err == nil && len(cls) == 1 && cls[0].Parent != nil {
+					hostDC[hosts[0].Self.Value] = cls[0].Parent.Value
+				}
+			} else if hosts[0].Parent != nil {
+				// Standalone: CR padre → Datacenter.
+				var crs []mo.ComputeResource
+				if err := pc.retrieve(ctx, []types.ManagedObjectReference{*hosts[0].Parent},
+					[]string{"parent"}, &crs); err == nil && len(crs) == 1 && crs[0].Parent != nil {
+					hostDC[hosts[0].Self.Value] = crs[0].Parent.Value
+				}
+			}
+		}
+	}
+	out, err := collectVMs(ctx, pc, []types.ManagedObjectReference{ref},
+		hostNames, map[string]string{}, hostDC, dsNames, map[string]string{})
+	if err != nil {
+		return nil, err
+	}
+	if len(out) != 1 {
+		return nil, Errorf(CodeVMNotFound, "la VM %s no se pudo reconstruir", moref)
+	}
+	return &out[0], nil
 }
 
 // unsupportedSummary resume los discos no respaldables de una VM.

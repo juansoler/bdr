@@ -168,6 +168,8 @@ func (e *Executor) Execute(ctx context.Context, job contracts.JobView, opts RunO
 		return e.executeVMwareTest(ctx, job, opts)
 	case contracts.JobTypeVMwareInventory:
 		return e.executeVMwareInventory(ctx, job, opts)
+	case contracts.JobTypeVMwareBackup:
+		return e.executeVMwareBackup(ctx, job, opts)
 	case contracts.JobTypeBackupLXC:
 		return e.executeBackupLXC(ctx, job, opts)
 	case contracts.JobTypeRestoreLXC:
@@ -231,6 +233,8 @@ type VMwareOperator interface {
 		payload contracts.VMwareTestJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
 	Inventory(ctx context.Context, creds *contracts.VMwareCredentials,
 		payload contracts.VMwareInventoryJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	BackupVM(ctx context.Context, repoCreds *contracts.RepositoryCredentials, creds *contracts.VMwareCredentials,
+		payload contracts.BackupVMwareJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
 }
 
 // SetVMwareRunner inyecta el runner VMware.
@@ -510,6 +514,27 @@ func (e *Executor) executeVMwareInventory(ctx context.Context, job contracts.Job
 			Message: "the server did not deliver VMware credentials for this job"}
 	}
 	return e.vmwareRunner.Inventory(ctx, opts.VMware, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+// executeVMwareBackup ejecuta el job BACKUP_VMWARE del proveedor VMware
+// (fase 4: VM apagada; fase 5 añade encendidas con snapshot).
+func (e *Executor) executeVMwareBackup(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	if e.vmwareRunner == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE",
+			Message: "this agent does not support VMware jobs (update the agent, version >= 0.24.0)"}
+	}
+	var payload contracts.BackupVMwareJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	if opts.VMware == nil {
+		return nil, &CodeError{Code: "E_VMWARE_CREDENTIALS",
+			Message: "the server did not deliver VMware credentials for this job"}
+	}
+	return e.vmwareRunner.BackupVM(ctx, opts.Credentials, opts.VMware, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
 	})

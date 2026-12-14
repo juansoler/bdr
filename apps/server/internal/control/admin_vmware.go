@@ -101,6 +101,8 @@ func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
 			} else {
 				s.vmwareInstanceInventoryGet(w, r, id)
 			}
+		case len(parts) == 3 && parts[1] == "vms" && parts[2] == "backup":
+			s.vmwareVMBackup(w, r, id)
 		default:
 			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
 		}
@@ -507,6 +509,98 @@ func (s *Server) vmwareInstanceInventoryGet(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, out)
 }
 
+// vmwareVMBackup dispara un BACKUP_VMWARE en el agente vinculado a la
+// instancia. POST /api/v1/admin/vmware/instances/{id}/vms/{moref}/backup
+// Cuerpo: {storage_target_id, vm_instance_uuid?, consistency_mode?, retention_days?}
+func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	// moref viene de la ruta.
+	moref := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/vmware/instances/")
+	parts := strings.Split(moref, "/")
+	if len(parts) != 4 || parts[3] != "backup" || parts[2] == "" {
+		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
+		return
+	}
+	moref = parts[2]
+
+	r, a, ok := s.authorize(w, r, "operate")
+	if !ok {
+		return
+	}
+	var req struct {
+		StorageTargetID  string `json:"storage_target_id"`
+		VMInstanceUUID   string `json:"vm_instance_uuid,omitempty"`
+		ConsistencyMode  string `json:"consistency_mode,omitempty"`
+		RetentionDays    int    `json:"retention_days,omitempty"`
+	}
+	if !decodeJSON(w, r, &req, maxBodyAdmin) {
+		return
+	}
+	if req.StorageTargetID == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+			"storage_target_id es obligatorio (elige un destino de almacenamiento)")
+		return
+	}
+
+	var jobID string
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		p := st.VMware[id]
+		if p == nil {
+			return store.ErrNotFound
+		}
+		if p.AgentID == "" {
+			return fmt.Errorf("la instancia no tiene un agente vinculado")
+		}
+		agent := st.Agents[p.AgentID]
+		if agent == nil || agent.RevokedAt != nil {
+			return fmt.Errorf("el agente vinculado a la instancia no existe o está revocado")
+		}
+		if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+			return fmt.Errorf("el agente %s no soporta VMware (actualízalo a una versión con proveedor VMware)", agent.Hostname)
+		}
+		if st.Storage[req.StorageTargetID] == nil {
+			return fmt.Errorf("el destino de almacenamiento no existe")
+		}
+		tg := st.Storage[req.StorageTargetID]
+		retentionDays := req.RetentionDays
+		if retentionDays == 0 {
+			retentionDays = tg.RetentionDays
+		}
+		now := s.Now().UTC()
+		payload, _ := json.Marshal(contracts.BackupVMwareJobPayload{
+			InstanceID:      p.ID,
+			Name:            p.Name,
+			VMMoRef:         moref,
+			VMInstanceUUID:  req.VMInstanceUUID,
+			StorageTargetID: req.StorageTargetID,
+			RetentionDays:   retentionDays,
+			ConsistencyMode: req.ConsistencyMode,
+		})
+		jid, _ := newID()
+		st.Jobs[jid] = &store.Job{
+			ID: jid, Type: contracts.JobTypeVMwareBackup, State: store.JobPending,
+			AgentID: agent.ID, Trigger: "manual",
+			Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: jid, Kind: "state", State: store.JobPending, At: now})
+		jobID = jid
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		}
+		return
+	}
+	s.audit(r, a, "vmware.vm.backup", "vmware_vm", id+"/"+moref, "ok", map[string]string{"job": jobID})
+	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
 // recordVMwareTestResult aplica el resultado de un VMWARE_TEST a la
 // instancia (estado y ficha del producto). Se llama al completar el job.
 func (s *Server) recordVMwareTestResult(st *store.State, j *store.Job, now time.Time) {
@@ -584,4 +678,47 @@ func (s *Server) recordVMwareInventory(st *store.State, j *store.Job, now time.T
 		Type:        result.Type,
 		Data:        json.RawMessage(raw),
 	}
+}
+
+// recordVMwareRestorePoint registra el punto de restauración de un backup
+// VMware: SnapshotID = clave del manifiesto en el destino (kind "vmware").
+func (s *Server) recordVMwareRestorePoint(st *store.State, j *store.Job, now time.Time) {
+	var payload contracts.BackupVMwareJobPayload
+	if err := json.Unmarshal(j.Payload, &payload); err != nil || payload.VMMoRef == "" {
+		s.Logger.Warn("payload de BACKUP_VMWARE no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	var result contracts.VMwareBackupJobResult
+	if err := json.Unmarshal(j.Result, &result); err != nil || result.ManifestKey == "" {
+		s.Logger.Warn("resultado de BACKUP_VMWARE no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	id, _ := newID()
+	rp := &store.RestorePoint{
+		ID: id, AgentID: j.AgentID, JobID: j.ID,
+		Kind:       "vmware",
+		SnapshotID: result.ManifestKey, TargetID: payload.StorageTargetID,
+		SourcePath: "vmware/" + payload.InstanceID + "/" + payload.VMMoRef,
+		SourceHost: result.Name,
+		CreatedAt:  now, StartTime: now, EndTime: now,
+		SizeBytes:  result.BytesTotal,
+		VerifyState: contracts.VerifyNone,
+		RootSHA256:  result.ManifestSHA256,
+	}
+	if len(result.Disks) > 0 && result.Disks[0].SHA256 != "" {
+		rp.RootSHA256 = result.Disks[0].SHA256
+	}
+	rp.VMware = &store.VMwareBackupMeta{
+		InstanceID:     payload.InstanceID,
+		VMMoRef:        payload.VMMoRef,
+		VMInstanceUUID: payload.VMInstanceUUID,
+		Name:           result.Name,
+		BackupType:     result.BackupType,
+		Consistency:    result.Consistency,
+		Sequence:       result.Sequence,
+		BaseManifestID: result.BaseManifestID,
+	}
+	st.RestorePoints[id] = rp
+	s.Logger.Info("punto de restauración VMware registrado",
+		"job_id", j.ID, "manifest", result.ManifestKey, "vm", result.Name)
 }

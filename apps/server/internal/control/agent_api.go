@@ -743,6 +743,9 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 				// El inventario exitoso se cachea por instancia.
 				s.recordVMwareInventory(st, j, now)
 			}
+			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeVMwareBackup {
+				s.recordVMwareRestorePoint(st, j, now)
+			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupLXC {
 				s.recordLXCRestorePoint(st, j, now)
 			}

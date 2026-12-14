@@ -186,6 +186,47 @@ type VMwareInstanceList struct {
 	Items []VMwareInstanceView `json:"items"`
 }
 
+// --- Backup (BACKUP_VMWARE, fase 4) ---
+
+// BackupVMwareJobPayload es el payload de un job BACKUP_VMWARE: captura de
+// los discos de una VM VMware vía NFC al destino de almacenamiento. Sin
+// credenciales en el payload (llegan por el canal mTLS en ejecución).
+type BackupVMwareJobPayload struct {
+	// InstanceID: instancia VMware origen (rol source).
+	InstanceID string `json:"instance_id"`
+	Name       string `json:"name,omitempty"`
+	// VMMoRef: identificador estable de la VM en el inventario (vm-105).
+	VMMoRef string `json:"vm_moref"`
+	// VMInstanceUUID opcional: validación de identidad anti-VMID-reutilizado.
+	VMInstanceUUID string `json:"vm_instance_uuid,omitempty"`
+	// StorageTargetID: destino de los segmentos y del manifiesto.
+	StorageTargetID string `json:"storage_target_id"`
+	RetentionDays   int    `json:"retention_days,omitempty"`
+	// ResumePrefix fuerza la carpeta exacta del destino al reintentar.
+	ResumePrefix string `json:"resume_prefix,omitempty"`
+	// ConsistencyMode: fase 4 solo admite "" (VM apagada → cold_stopped);
+	// la fase 5 añade snapshot/quiesce para VMs encendidas.
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
+}
+
+// VMwareBackupJobResult es el resultado de un job BACKUP_VMWARE.
+type VMwareBackupJobResult struct {
+	ManifestID     string              `json:"manifest_id"`
+	ManifestKey    string              `json:"manifest_key"`
+	ManifestSHA256 string              `json:"manifest_sha256"`
+	VMMoRef        string              `json:"vm_moref"`
+	Name           string              `json:"name"`
+	Disks          []ImageDiskResult   `json:"disks,omitempty"`
+	BytesTotal     int64               `json:"bytes_total"`
+	BytesUploaded  int64               `json:"bytes_uploaded"`
+	DurationMS     int64               `json:"duration_ms"`
+	BackupType     string              `json:"backup_type"`
+	Consistency    string              `json:"consistency"`
+	// Chain: metadatos de cadena incremental (fase 8; vacío en full).
+	Sequence       int    `json:"sequence,omitempty"`
+	BaseManifestID string `json:"base_manifest_id,omitempty"`
+}
+
 // --- Inventario (VMWARE_INVENTORY) ---
 
 // VMwareInventoryJobPayload es el payload de un job VMWARE_INVENTORY:

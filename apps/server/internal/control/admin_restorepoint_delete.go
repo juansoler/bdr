@@ -67,7 +67,7 @@ func (s *Server) restorePointDelete(w http.ResponseWriter, r *http.Request, id s
 	switch rp.Kind {
 	case "file":
 		detail, err = s.deleteFileRestorePoint(r.Context(), &rp, target)
-	case "image", "vm", "lxc":
+	case "image", "vm", "lxc", "vmware":
 		detail, err = s.deleteObjectsRestorePoint(r.Context(), target, rp.SnapshotID)
 	default:
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",

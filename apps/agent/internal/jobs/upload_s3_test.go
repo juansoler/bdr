@@ -238,7 +238,10 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/xml")
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidRequest</Code><Message></Message><RequestId>tx-test</RequestId><HostId>host</HostId></Error>`)
+		// Mensaje NO vacío (como Hetzner real): un InvalidRequest vacío se
+		// considera reintentable por esRetryableS3 y dispararía esperas de
+		// 3-9 s por modo antes de escalar a multipart.
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidRequest</Code><Message>rejected by policy</Message><RequestId>tx-test</RequestId><HostId>host</HostId></Error>`)
 	case r.Method == http.MethodPost && q.Has("uploads"):
 		f.mu.Lock()
 		f.inicios++

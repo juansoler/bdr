@@ -116,7 +116,8 @@ const structureMinVersion = "0.16.29"
 // jobRequiresStructure indica si el tipo de job exige el layout nuevo.
 func jobRequiresStructure(jobType string) bool {
 	switch jobType {
-	case contracts.JobTypeBackupVM, contracts.JobTypeBackupLXC, contracts.JobTypeBackupImage:
+	case contracts.JobTypeBackupVM, contracts.JobTypeBackupLXC, contracts.JobTypeBackupImage,
+		contracts.JobTypeVMwareBackup:
 		return true
 	}
 	return false

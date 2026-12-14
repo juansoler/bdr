@@ -209,6 +209,8 @@ type RestorePoint struct {
 	SQL *SQLBackupMeta `json:"SQL,omitempty"`
 	// PG: metadatos del motor PostgreSQL (Kind "pg"); nil en el resto.
 	PG *PGBackupMeta `json:"PG,omitempty"`
+	// VMware: metadatos del proveedor VMware (Kind "vmware"); nil en el resto.
+	VMware *VMwareBackupMeta `json:"VMware,omitempty"`
 }
 
 // SQLInventorySnapshot es la caché del inventario de bases de una
@@ -468,6 +470,21 @@ type PVEInstance struct {
 	// AgentID del agente instalado en el nodo PVE: ejecuta los jobs de
 	// backup/restore de VMs de esta instancia. Vacío = sin agente.
 	AgentID string `json:"AgentID,omitempty"`
+}
+
+// VMwareBackupMeta guarda lo propio de un punto de restauración VMware
+// (Kind "vmware"): identidad de la VM, tipo de backup y cadena incremental.
+type VMwareBackupMeta struct {
+	InstanceID    string `json:"InstanceID"`
+	VMMoRef       string `json:"VMMoRef"`
+	VMInstanceUUID string `json:"VMInstanceUUID,omitempty"`
+	VMBiosUUID    string `json:"VMBiosUUID,omitempty"`
+	Name          string `json:"Name,omitempty"`
+	BackupType    string `json:"BackupType,omitempty"` // full | incremental
+	Consistency   string `json:"Consistency,omitempty"`
+	// Cadena incremental (fase 8): secuencia y base de referencia.
+	Sequence       int    `json:"Sequence,omitempty"`
+	BaseManifestID string `json:"BaseManifestID,omitempty"`
 }
 
 // VMwareInventorySnapshot es la caché del inventario de una instancia
