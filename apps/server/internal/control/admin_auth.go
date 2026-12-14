@@ -702,6 +702,21 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Reset de contraseña por el admin: valida y hashea ANTES del
+		// Update (argon2 dentro del lock del store bloquearía todo).
+		var newHash string
+		if req.Password != "" {
+			if err := auth.ValidatePassword(req.Password); err != nil {
+				s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+				return
+			}
+			h, err := auth.HashPassword(req.Password)
+			if err != nil {
+				s.internalError(w, r, err)
+				return
+			}
+			newHash = h
+		}
 		now := s.Now().UTC()
 		err := s.Store.Update(r.Context(), func(st *store.State) error {
 			u := st.Users[id]
@@ -717,6 +732,17 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 			if req.Disabled != nil {
 				u.Disabled = *req.Disabled
 			}
+			if newHash != "" {
+				u.PasswordHash = newHash
+				u.PasswordChangedAt = now
+				// Un reset de contraseña revoca las sesiones activas del
+				// usuario (mismo criterio que el borrado de la cuenta).
+				for h, sess := range st.Sessions {
+					if sess.UserID == id {
+						delete(st.Sessions, h)
+					}
+				}
+			}
 			u.UpdatedAt = now
 			return nil
 		})
@@ -724,7 +750,11 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 			s.userActionError(w, r, a, err, id)
 			return
 		}
-		s.audit(r, a, "user.updated", "user", id, "ok", nil)
+		if newHash != "" {
+			s.audit(r, a, "user.password_reset", "user", id, "ok", nil)
+		} else {
+			s.audit(r, a, "user.updated", "user", id, "ok", nil)
+		}
 		var u *store.User
 		_ = s.Store.View(r.Context(), func(st *store.State) error {
 			if x := st.Users[id]; x != nil {

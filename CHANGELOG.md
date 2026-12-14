@@ -2,6 +2,23 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.23.0] — 2026-12-14
+
+### Añadido
+
+- **Gestión de usuarios en el panel** (Ajustes → Usuarios y acceso): el
+  backend lo soportaba desde la primera versión pero no había interfaz.
+  Ahora, desde el panel y con rol admin: alta de cuentas con rol
+  (Administrador / Operador / Lector), cambio de rol en línea,
+  habilitar/deshabilitar cuentas, **reset de contraseña** y borrado con
+  confirmación. Protecciones: no puedes cambiar el rol, deshabilitar ni
+  borrar tu propia cuenta desde la fila propia.
+- **Reset de contraseña por el admin en la API**
+  (`PATCH /admin/users/{id}` con `password`): valida la política,
+  actualiza el hash y **revoca las sesiones activas de esa cuenta**
+  (mismo criterio que el borrado), con evento de auditoría
+  `user.password_reset` diferenciado de `user.updated`.
+
 ## [0.22.0] — 2026-12-14
 
 ### Añadido

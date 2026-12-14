@@ -12,6 +12,7 @@ import {
   cx,
 } from "@/components/ui";
 import { RescueMediaPanel } from "@/components/RescueMediaModal";
+import { UsersPanel } from "@/components/UsersPanel";
 import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
 import {
@@ -68,7 +69,7 @@ interface AuditVerify {
   broken_reason?: string;
 }
 
-type Tab = "alerts" | "audit" | "backup";
+type Tab = "alerts" | "users" | "audit" | "backup";
 
 function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -238,6 +239,7 @@ export default function SettingsPage() {
         {(
           [
             ["alerts", t("Alerts and channels", "Alertas y canales")],
+            ["users", t("Users and access", "Usuarios y acceso")],
             ["audit", t("SHA-256 audit", "Auditoría SHA-256")],
             ["backup", t("Configuration backup", "Copia de seguridad de la configuración")],
           ] as const
@@ -424,6 +426,8 @@ export default function SettingsPage() {
           </div>
         </form>
       ) : null}
+
+      {tab === "users" ? <UsersPanel /> : null}
 
       {tab === "audit" ? (
         <Card className="space-y-4">

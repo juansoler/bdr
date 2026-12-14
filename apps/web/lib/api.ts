@@ -441,6 +441,23 @@ export interface AlertList {
   items: Alert[];
 }
 
+// --- Usuarios (contracts.UserView / UserList) ---
+
+export interface UserView {
+  id: string;
+  email: string;
+  name: string;
+  role: string; // admin | operator | viewer
+  totp_enabled: boolean;
+  disabled: boolean;
+  created_at: string;
+  last_login_at?: string | null;
+}
+
+export interface UserList {
+  items: UserView[];
+}
+
 // --- Resumen (admin.Summary) ---
 
 export interface Ratio {
