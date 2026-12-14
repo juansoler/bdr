@@ -532,10 +532,10 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	var req struct {
-		StorageTargetID  string `json:"storage_target_id"`
-		VMInstanceUUID   string `json:"vm_instance_uuid,omitempty"`
-		ConsistencyMode  string `json:"consistency_mode,omitempty"`
-		RetentionDays    int    `json:"retention_days,omitempty"`
+		StorageTargetID string `json:"storage_target_id"`
+		VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
+		ConsistencyMode string `json:"consistency_mode,omitempty"`
+		RetentionDays   int    `json:"retention_days,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, maxBodyAdmin) {
 		return
@@ -564,6 +564,9 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 		}
 		if st.Storage[req.StorageTargetID] == nil {
 			return fmt.Errorf("el destino de almacenamiento no existe")
+		}
+		if busy, ok := vmwareVMBusy(st, p.ID, moref); ok {
+			return fmt.Errorf("la VM %s ya tiene el job VMware %s en curso: espera a que termine", moref, busy)
 		}
 		tg := st.Storage[req.StorageTargetID]
 		retentionDays := req.RetentionDays
@@ -601,6 +604,44 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 	}
 	s.audit(r, a, "vmware.vm.backup", "vmware_vm", id+"/"+moref, "ok", map[string]string{"job": jobID})
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// vmwareVMBusy detecta un job VMware en curso (pending/leased/running) que
+// opera sobre la misma VM: un backup durante un restore in_place (o dos
+// restores simultáneos sobre la misma VM) puede corromper discos o cadenas.
+// Devuelve el job en curso y true si la VM está ocupada.
+func vmwareVMBusy(st *store.State, instanceID, moref string) (string, bool) {
+	if instanceID == "" || moref == "" {
+		return "", false
+	}
+	for id, j := range st.Jobs {
+		switch j.State {
+		case store.JobPending, store.JobLeased, store.JobRunning:
+		default:
+			continue
+		}
+		switch j.Type {
+		case contracts.JobTypeVMwareBackup:
+			var p contracts.BackupVMwareJobPayload
+			if err := json.Unmarshal(j.Payload, &p); err == nil &&
+				p.InstanceID == instanceID && p.VMMoRef == moref {
+				return id, true
+			}
+		case contracts.JobTypeVMwareRestore:
+			var p contracts.RestoreVMwareJobPayload
+			if err := json.Unmarshal(j.Payload, &p); err != nil {
+				continue
+			}
+			targetInstance := p.TargetInstanceID
+			if targetInstance == "" {
+				targetInstance = p.InstanceID
+			}
+			if targetInstance == instanceID && p.TargetVMID == moref {
+				return id, true
+			}
+		}
+	}
+	return "", false
 }
 
 // vmwareRestore dispara un job RESTORE_VMWARE guiado (asistente del panel).
@@ -643,10 +684,17 @@ func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string
 	if req.Mode == "" {
 		req.Mode = "new"
 	}
-	if req.Mode == "in_place" && !req.ConfirmDestructive {
-		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
-			"el restore in_place destruye los discos de la VM destino: pide confirm_destructive=true")
-		return
+	if req.Mode == "in_place" {
+		if req.TargetVMID == "" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+				"el restore in_place exige target_vmid (MoRef de la VM destino)")
+			return
+		}
+		if !req.ConfirmDestructive {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+				"el restore in_place destruye los discos de la VM destino: pide confirm_destructive=true")
+			return
+		}
 	}
 
 	var jobID string
@@ -678,6 +726,18 @@ func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string
 		}
 		if st.Storage[req.StorageTargetID] == nil {
 			return fmt.Errorf("el destino de almacenamiento no existe")
+		}
+		// Anti-concurrencia: un backup/restore en curso sobre la VM destino
+		// (in_place) o sobre la VM de origen (new + mismo nombre no aplica).
+		if req.TargetVMID != "" {
+			targetInstance := req.TargetInstanceID
+			if targetInstance == "" {
+				targetInstance = p.ID
+			}
+			if busy, ok := vmwareVMBusy(st, targetInstance, req.TargetVMID); ok {
+				return fmt.Errorf("la VM destino %s ya tiene el job VMware %s en curso: espera a que termine",
+					req.TargetVMID, busy)
+			}
 		}
 		now := s.Now().UTC()
 		payload, _ := json.Marshal(contracts.RestoreVMwareJobPayload{
@@ -821,7 +881,7 @@ func (s *Server) recordVMwareRestorePoint(st *store.State, j *store.Job, now tim
 		SourcePath: "vmware/" + payload.InstanceID + "/" + payload.VMMoRef,
 		SourceHost: result.Name,
 		CreatedAt:  now, StartTime: now, EndTime: now,
-		SizeBytes:  result.BytesTotal,
+		SizeBytes:   result.BytesTotal,
 		VerifyState: contracts.VerifyNone,
 		RootSHA256:  result.ManifestSHA256,
 	}

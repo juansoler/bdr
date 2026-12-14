@@ -24,6 +24,7 @@ import (
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
 	"github.com/juansoler/bdr/packages/contracts"
+	pkgimg "github.com/juansoler/bdr/packages/image"
 	pkglogging "github.com/juansoler/bdr/packages/logging"
 )
 
@@ -277,6 +278,162 @@ func TestLabVMwareRestoreNew(t *testing.T) {
 		vm.NumCPU, vm.MemoryMB, vm.Firmware, len(vm.Disks))
 }
 
+// labManifestKey descubre el manifiesto más reciente del backup de vmName (o
+// usa BDR_VMWARE_LAB_MANIFEST_KEY).
+func labManifestKey(t *testing.T, backupDir, vmName string) string {
+	t.Helper()
+	if k := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_MANIFEST_KEY")); k != "" {
+		return k
+	}
+	pattern := filepath.Join(backupDir, "backup", vmName, "*", "vm", "manifest-*.json")
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		t.Skipf("sin manifiesto previo en %s (ejecuta TestLabVMwareBackupFull antes)", pattern)
+	}
+	var newest string
+	var newestMod time.Time
+	for _, m := range matches {
+		fi, err := os.Stat(m)
+		if err == nil && fi.ModTime().After(newestMod) {
+			newest, newestMod = m, fi.ModTime()
+		}
+	}
+	return filepath.ToSlash(strings.TrimPrefix(newest, backupDir+string(os.PathSeparator)))
+}
+
+// TestLabVMwareRestoreInPlace: restore in_place (fase 7) contra el ESXi real.
+// DESTRUCTIVO: sustituye los discos de la VM destino. Opt-in doble:
+// BDR_VMWARE_LAB_INPLACE=1 y BDR_VMWARE_LAB_INPLACE_TARGET (moref o nombre de
+// la VM que se sobrescribe). Usa el manifiesto más reciente del backup de
+// BDR_VMWARE_LAB_VM (o BDR_VMWARE_LAB_MANIFEST_KEY).
+func TestLabVMwareRestoreInPlace(t *testing.T) {
+	if os.Getenv("BDR_VMWARE_LAB_INPLACE") != "1" {
+		t.Skip("restore in_place destructivo: activa BDR_VMWARE_LAB_INPLACE=1")
+	}
+	creds := labCreds(t)
+	if creds.VerifyTLS {
+		creds.Thumbprint = labThumbprint(t, creds.URL)
+	}
+	targetRef := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_INPLACE_TARGET"))
+	if targetRef == "" {
+		t.Skip("fija BDR_VMWARE_LAB_INPLACE_TARGET (moref o nombre de la VM a sobrescribir)")
+	}
+	backupDir := os.Getenv("BDR_VMWARE_LAB_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = filepath.Join(os.TempDir(), "bdr-lab-backup")
+	}
+	repoCreds := &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem,
+		Path: backupDir,
+	}
+	vmName := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_VM"))
+	if vmName == "" {
+		vmName = "bdr-poc"
+	}
+	manifestKey := labManifestKey(t, backupDir, vmName)
+	t.Logf("manifiesto a restaurar: %s", manifestKey)
+
+	raw, err := os.ReadFile(filepath.Join(backupDir, filepath.FromSlash(manifestKey)))
+	if err != nil {
+		t.Fatalf("leer manifiesto: %v", err)
+	}
+	manifest, err := pkgimg.UnManifestForRestore(raw)
+	if err != nil {
+		t.Fatalf("manifiesto inválido: %v", err)
+	}
+	supported := 0
+	for _, d := range manifest.VMware.Disks {
+		if d.Supported {
+			supported++
+		}
+	}
+
+	// Resolver el destino por nombre si no es un moref.
+	c, err := vmware.NewClient(vmware.Config{
+		URL: creds.URL, Username: creds.Username, Password: creds.Password,
+		VerifyTLS: creds.VerifyTLS, Thumbprint: creds.Thumbprint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxSel, cancelSel := context.WithTimeout(context.Background(), 5*time.Minute)
+	inv, ierr := c.Collect(ctxSel)
+	cancelSel()
+	if ierr != nil {
+		t.Fatalf("Collect: %v", ierr)
+	}
+	targetVMID := targetRef
+	for i := range inv.VMs {
+		if inv.VMs[i].Name == targetRef {
+			targetVMID = inv.VMs[i].MoRefID
+			break
+		}
+	}
+	t.Logf("VM destino: %s (%s, discos=%d)", targetRef, targetVMID, supported)
+
+	run := NewVMwareRunner("", pkglogging.NewWithWriter(io.Discard, "error"))
+	run.AgentID = "lab-agent"
+	progress := func(percent int, msg string, bytesDone int64) {
+		t.Logf("[%3d%%] %s (%s)", percent, msg, humanBytes(bytesDone))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+	defer cancel()
+	startAfter := false
+	out, err := run.RestoreVM(ctx, repoCreds, creds, nil, contracts.RestoreVMwareJobPayload{
+		InstanceID:         "lab",
+		ManifestKey:        manifestKey,
+		StorageTargetID:    "lab-fs",
+		Mode:               "in_place",
+		TargetVMID:         targetVMID,
+		ConfirmDestructive: true,
+		VerifyAfterRestore: true,
+		StartAfterRestore:  &startAfter,
+	}, progress)
+	if err != nil {
+		t.Fatalf("RestoreVM in_place: %v", err)
+	}
+	var result contracts.RestoreVMwareJobResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("resultado: %v", err)
+	}
+	if result.Mode != "in_place" {
+		t.Fatalf("mode %q", result.Mode)
+	}
+	if !result.Verified {
+		t.Fatal("el restore in_place debía quedar verificado")
+	}
+	t.Logf("RESTORE IN_PLACE OK: vm=%s (%s) bytes=%s duración=%s",
+		result.Name, result.VMMoRef, humanBytes(result.BytesTotal), time.Duration(result.DurationMS)*time.Millisecond)
+
+	// La VM destino conserva su identidad y ahora tiene los discos restaurados.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel2()
+	vm, err := c.GetVM(ctx2, targetVMID)
+	if err != nil {
+		t.Fatalf("GetVM del destino: %v", err)
+	}
+	if vm.PowerState != "poweredOff" {
+		t.Fatalf("la VM restaurada debía quedar apagada: %s", vm.PowerState)
+	}
+	if len(vm.Disks) != supported {
+		t.Fatalf("discos del destino %d ≠ respaldados %d", len(vm.Disks), supported)
+	}
+	var wantCap int64
+	for _, d := range manifest.VMware.Disks {
+		if d.Supported {
+			wantCap += d.CapacityBytes
+		}
+	}
+	var gotCap int64
+	for _, d := range vm.Disks {
+		gotCap += d.CapacityBytes
+	}
+	if gotCap != wantCap {
+		t.Fatalf("capacidad restaurada %d ≠ manifiesto %d", gotCap, wantCap)
+	}
+	t.Logf("VM destino verificada: discos=%d capacidad=%s", len(vm.Disks), humanBytes(gotCap))
+}
+
 // TestLabVMwareBackupShutdown: backup de una VM ENCENDIDA con
 // consistency_mode=shutdown (apagado limpio → captura cold → arranque). Es
 // el flujo de VM en producción compatible con ESXi standalone (el export
@@ -379,6 +536,7 @@ func TestLabVMwareBackupShutdown(t *testing.T) {
 	}
 	t.Log("VM arrancada tras el backup shutdown")
 }
+
 // verifyManifestBlobs parsea el manifiesto v2 y verifica el SHA-256 de cada
 // blob presente en el destino filesystem.
 func verifyManifestBlobs(t *testing.T, root string, manifestRaw []byte) error {

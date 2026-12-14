@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
+	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/vmware/govmomi/vmdk"
 )
@@ -84,10 +85,12 @@ type diskBlobReader struct {
 
 // sha256wrapper oculta el tipo concreto del hasher (el tipo concreto de
 // sha256.New no está exportado).
-type sha256wrapper struct{ inner interface {
-	Write(p []byte) (int, error)
-	Sum(b []byte) []byte
-} }
+type sha256wrapper struct {
+	inner interface {
+		Write(p []byte) (int, error)
+		Sum(b []byte) []byte
+	}
+}
 
 func (w *sha256wrapper) Write(p []byte) (int, error) { return w.inner.Write(p) }
 func (w *sha256wrapper) Sum() []byte                 { return w.inner.Sum(nil) }
@@ -207,10 +210,17 @@ func (d *diskBlobReader) closeCurrent() {
 }
 
 // verifyRestoredDisk relee el disco restaurado desde ESXi y compara su
-// SHA-256 lineal con el del manifiesto (opcional, duplica el RTO).
+// SHA-256 lineal con el del manifiesto (opcional, duplica el RTO). Con
+// expectedFile no vacío el disco se localiza por su fichero (restore
+// in_place: las device keys y controladoras del destino pueden diferir del
+// manifiesto); si no, se empareja por controladora/unidad del manifiesto
+// (restore new, que recrea la topología original).
 func (r *VMwareRunner) verifyRestoredDisk(ctx context.Context, c *vmware.Client, moref string,
-	manifest *pkgimg.Manifest, diskIndex int) error {
+	manifest *pkgimg.Manifest, diskIndex int, expectedFile string) error {
 
+	if diskIndex < 0 || diskIndex >= len(manifest.Disks) {
+		return fmt.Errorf("disco %d fuera del manifiesto", diskIndex)
+	}
 	vm, err := c.GetVM(ctx, moref)
 	if err != nil {
 		return err
@@ -218,10 +228,36 @@ func (r *VMwareRunner) verifyRestoredDisk(ctx context.Context, c *vmware.Client,
 	if len(vm.Disks) == 0 {
 		return fmt.Errorf("la VM restaurada no tiene discos")
 	}
-	meta := vmwareDiskMetaForIndex(manifest.VMware, diskIndex)
-	if meta != nil && vm.Disks[0].CapacityBytes != meta.CapacityBytes {
+	meta := vmwareMetaForImageDisk(manifest.VMware, diskIndex)
+	if meta == nil {
+		return fmt.Errorf("el manifiesto no describe el disco de imagen %d", diskIndex)
+	}
+	var restored *contracts.VMwareDiskMeta
+	if expectedFile != "" {
+		for i := range vm.Disks {
+			if strings.EqualFold(vm.Disks[i].FileName, expectedFile) {
+				restored = &vm.Disks[i]
+				break
+			}
+		}
+		if restored == nil {
+			return fmt.Errorf("el disco restaurado %q no aparece en la VM", expectedFile)
+		}
+	} else {
+		for i := range vm.Disks {
+			if vm.Disks[i].ControllerKey == meta.ControllerKey && vm.Disks[i].UnitNumber == meta.UnitNumber {
+				restored = &vm.Disks[i]
+				break
+			}
+		}
+		if restored == nil {
+			return fmt.Errorf("el disco restaurado (controladora %d, unidad %d) no aparece en la VM",
+				meta.ControllerKey, meta.UnitNumber)
+		}
+	}
+	if restored.CapacityBytes != meta.CapacityBytes {
 		return fmt.Errorf("el disco restaurado tiene %d bytes; el manifiesto declara %d",
-			vm.Disks[0].CapacityBytes, meta.CapacityBytes)
+			restored.CapacityBytes, meta.CapacityBytes)
 	}
 	if manifest.Disks[diskIndex].SHA256 == "" {
 		return nil // sin hash lineal en el manifiesto: nada que verificar
@@ -231,7 +267,7 @@ func (r *VMwareRunner) verifyRestoredDisk(ctx context.Context, c *vmware.Client,
 		return err
 	}
 	defer e.CloseOK(ctx)
-	dev := e.DeviceForDisk(vm.Disks[0], vm.Disks)
+	dev := e.DeviceForDisk(*restored, vm.Disks)
 	if dev == nil {
 		return fmt.Errorf("el lease NFC no incluye el disco restaurado")
 	}
@@ -251,11 +287,24 @@ func (r *VMwareRunner) verifyRestoredDisk(ctx context.Context, c *vmware.Client,
 	return nil
 }
 
-func vmwareDiskMetaForIndex(meta *pkgimg.VMwareVMInfo, i int) *pkgimg.VMwareDisk {
-	if meta == nil || i < 0 || i >= len(meta.Disks) {
+// vmwareMetaForImageDisk traduce el índice de un disco de IMAGEN (solo los
+// respaldables, en orden) al disco de la topología VMware del manifiesto
+// (que incluye también los no soportados).
+func vmwareMetaForImageDisk(meta *pkgimg.VMwareVMInfo, imageDiskIndex int) *pkgimg.VMwareDisk {
+	if meta == nil || imageDiskIndex < 0 {
 		return nil
 	}
-	return &meta.Disks[i]
+	idx := 0
+	for i := range meta.Disks {
+		if !meta.Disks[i].Supported {
+			continue
+		}
+		if idx == imageDiskIndex {
+			return &meta.Disks[i]
+		}
+		idx++
+	}
+	return nil
 }
 
 // checkIncrementalChain valida que el punto a restaurar tiene la cadena

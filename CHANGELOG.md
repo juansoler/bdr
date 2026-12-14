@@ -6,7 +6,7 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ### Añadido
 
-- **Proveedores VMware (fases 1-6/10 — ESXi standalone y vCenter vía govmomi)**:
+- **Proveedores VMware (fases 1-7/10 - ESXi standalone y vCenter vía govmomi)**:
   - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
     conexión HTTPS con verificación TLS por defecto y CA privada opcional,
     detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
@@ -117,6 +117,23 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     restore idempotente por nombre (destruye VM y directorio del datastore
     de un restore anterior), fallo → destruye la VM parcial. Confirmado en
     lab: ciclo completo backup 2 GiB → restore → VM verificada (4 min).
+  - **Restore in_place (fase 7)**: `RESTORE_VMWARE` modo `in_place`
+    sobrescribe los discos de una VM **existente** conservando su identidad
+    (MoRef, hardware, NICs, MAC). Los VMDK restaurados se suben en streaming
+    al mismo datastore y directorio de cada disco original (nombres
+    `bdr-restore-*`) y se aplican en **una única `ReconfigVM_Task` atómica**:
+    detach de los discos actuales conservando sus ficheros + attach de los
+    nuevos con la misma controladora y unidad. Si la reconfiguración falla,
+    la VM queda intacta (rollback verificado) y se limpian los ficheros
+    nuevos; al éxito se borran los VMDK antiguos (descriptor + `-flat`) y,
+    opcionalmente, se verifica y se enciende. Requisitos explícitos:
+    `confirm_destructive=true`, misma topología de discos, `target_vmid`
+    válido y **sin snapshots** (una cadena referenciada no se puede
+    sustituir sin corromperla: se pide consolidar). Los discos no
+    respaldables (RDM/raw) no se tocan. Reintento idempotente por disco
+    (limpia restos previos). Además, **bloqueo anti-concurrencia**: el
+    servidor rechaza con `E_VALIDATION` un backup/restore mientras otro job
+    VMware opera sobre la misma VM.
 
 ## [0.23.2] — 2026-12-14
 
