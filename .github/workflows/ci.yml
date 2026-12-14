@@ -78,6 +78,9 @@ jobs:
       - name: typecheck
         working-directory: apps/web
         run: npm ci --no-audit --no-fund && npm run typecheck
+      - name: lint
+        working-directory: apps/web
+        run: npm run lint
       - name: export estático
         working-directory: apps/web
         run: npm run build

@@ -109,7 +109,7 @@ export default function SettingsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Could not load settings.", "No se pudo cargar la configuración."));
     }
-  }, [token]);
+  }, [token, t]);
 
   const loadAudit = useCallback(async () => {
     try {
@@ -122,7 +122,7 @@ export default function SettingsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Could not load the audit log.", "No se pudo cargar el registro de auditoría."));
     }
-  }, [token, auditFilter]);
+  }, [token, auditFilter, t]);
 
   useEffect(() => {
     if (tab === "alerts") loadSettings();

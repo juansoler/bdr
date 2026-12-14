@@ -2,6 +2,25 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.21.4] — 2026-12-14
+
+### Añadido
+
+- **Selector de idioma EN/ES en el header móvil**: hasta ahora solo vivía
+  en el sidebar de escritorio (oculto en móvil/tablet) — no había forma
+  de cambiar el idioma desde un móvil.
+- **ESLint en el panel y en CI** (flat config con `next/core-web-vitals`,
+  script `npm run lint`, paso nuevo en el job Panel). Con la primera
+  pasada se corrigieron: dos apóstrofes sin escapar en JSX y seis
+  dependencias faltantes en hooks (`exhaustive-deps`) — entre ellas,
+  los mensajes de error de Settings/SQL/PostgreSQL que quedaban en el
+  idioma anterior tras cambiar de idioma.
+
+### Corregido
+
+- Versión del paquete del panel (`apps/web/package.json`) sincronizada
+  con el producto (iba 0.20.7).
+
 ## [0.21.3] — 2026-12-14
 
 ### Añadido

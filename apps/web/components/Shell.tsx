@@ -312,11 +312,23 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-20 border-b border-ink-700 bg-ink-950/85 backdrop-blur lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
             <Brand compact lang={lang} />
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
                 <Dot tone={health ? "signal" : "danger"} live={Boolean(health)} />
                 {health ? t("online", "en línea") : t("offline", "sin conexión")}
               </span>
+              {/* Selector de idioma compacto: en escritorio vive en el
+                  sidebar (oculto en móvil) — sin esto no había forma de
+                  cambiar el idioma desde un móvil/tablet. */}
+              <Select
+                aria-label={lang === "es" ? "Idioma" : "Language"}
+                value={lang}
+                onChange={(e) => setLang(e.target.value)}
+                className="w-16 py-1 text-[11px]"
+              >
+                <option value="en">EN</option>
+                <option value="es">ES</option>
+              </Select>
               <Button variant="ghost" size="sm" onClick={signOut}>
                 {lang === "es" ? "Salir" : "Sign out"}
               </Button>

@@ -494,6 +494,9 @@ function VerifyModal({
     if (phase === "done") {
       void onDone();
     }
+    // onDone dispara la recarga del listado UNA vez al terminar; incluirlo
+    // en dependencias re-ejecutaría la carga en cada render del padre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
   async function start() {
@@ -772,7 +775,7 @@ function BareMetalRestoreModal({
 
         <div className="flex items-center justify-between border-t border-ink-700 pt-4">
           <span className="font-mono text-[10px] text-slate-500">
-            The destination machine's physical disk must be at least {formatBytes(rp.size_bytes)}.
+            The destination machine&apos;s physical disk must be at least {formatBytes(rp.size_bytes)}.
           </span>
           <Button variant="secondary" onClick={onClose}>
             Close

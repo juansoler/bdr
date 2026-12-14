@@ -355,8 +355,8 @@ export default function StoragePage() {
               ) : (
                 <>
                   The physical path does not apply Object Lock: immutability of file
-                  backups is guaranteed by the retention policy of the target's
-                  Kopia repository.
+                  backups is guaranteed by the retention policy of the
+                  target&apos;s Kopia repository.
                 </>
               )}
             </div>

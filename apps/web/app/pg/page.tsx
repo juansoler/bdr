@@ -98,7 +98,7 @@ export default function PGPage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, tr]);
 
   useEffect(() => {
     load();

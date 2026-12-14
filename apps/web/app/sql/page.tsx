@@ -188,7 +188,7 @@ export default function SQLPage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, tr]);
 
   useEffect(() => {
     load();
@@ -262,6 +262,7 @@ export default function SQLPage() {
       }
     }, 700);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, server, instance, token]);
 
   // Calcula la cadena de restauración para la base abierta en el asistente
@@ -287,7 +288,7 @@ export default function SQLPage() {
         if (chainReqId.current === reqId) setChainBusy(false);
       }
     },
-    [agentId, token]
+    [agentId, token, tr]
   );
 
   const openRestore = (database: string) => {
