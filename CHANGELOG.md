@@ -4,17 +4,6 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
-## [0.24.2] - 2026-12-14
-
-### Corregido
-
-- **Panel VMware: el campo CA PEM aparecía invertido** — se mostraba solo
-  cuando la validación TLS estaba DESMARCADA (donde no sirve de nada) y se
-  ocultaba cuando estaba activada (donde es necesaria). Ahora la CA se pide
-  con la validación activada, y al desmarcar la validación se advierte
-  explícitamente de que la conexión no verificará el certificado (modo
-  laboratorio).
-
 ## [0.24.1] - 2026-12-14
 
 ### Añadido
@@ -24,9 +13,25 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
   derechos de marca) y `NOTICE` lista VMware ESXi/vCenter como software usado
   mediante API, junto a un aviso de marcas (uso nominal descriptivo, sin
   afiliación ni aval). `docs/vmware.md` añade la sección «Licencias y marcas»
-  con las reglas de uso de los nombres. Verificado por
-  `scripts/check-third-party-notices.sh` en CI (RNF-12): una dependencia
-  nueva sin aviso no llega a release.
+  con las reglas de uso de los nombres. README y web pública actualizados con
+  el proveedor VMware. Verificado por `scripts/check-third-party-notices.sh`
+  en CI (RNF-12): una dependencia nueva sin aviso no llega a release.
+
+### Corregido
+
+- **Panel VMware: el campo CA PEM aparecía invertido** — se mostraba solo
+  cuando la validación TLS estaba DESMARCADA (donde no sirve de nada) y se
+  ocultaba cuando estaba activada (donde es necesaria). Ahora la CA se pide
+  con la validación activada, y al desmarcar la validación se advierte
+  explícitamente de que la conexión no verificará el certificado (modo
+  laboratorio).
+- **Placeholder del panel restaurado**: los commits de fase 9/0.24.x habían
+  sobrescrito `apps/server/internal/webui/out/index.html` (que en el repo
+  debe ser un placeholder mínimo, nunca un export compilado de Next) con el
+  export compilado, que referencia chunks `/_next/` inexistentes en un
+  checkout limpio — el test `TestPlaceholderNotCompiledExport` lo detectó en
+  CI. Además, gofmt aplicado a los ficheros del proveedor VMware con deriva
+  acumulada de las fases 2-8.
 
 ## [0.24.0] - 2026-12-14
 
