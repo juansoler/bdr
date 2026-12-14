@@ -1,0 +1,442 @@
+// Administración de instancias VMware (ESXi standalone y vCenter) para el
+// panel: CRUD de conexiones, prueba de conectividad (job VMWARE_TEST en el
+// agente vinculado) y preparación para inventario y backup/restore.
+//
+// Seguridad: la contraseña se sella con secrets.Box y nunca se devuelve.
+// Los jobs del proveedor VMware solo se asignan a agentes que anuncian la
+// capacidad "vmware:v1" en su heartbeat (negociación de capacidades).
+package control
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/juansoler/bdr/apps/server/internal/store"
+	"github.com/juansoler/bdr/packages/contracts"
+)
+
+const vmwareMaxBody = 256 << 10 // 256 KiB (incluye CAPEM)
+
+func vmwareInstanceView(st *store.State, p *store.VMwareInstance) contracts.VMwareInstanceView {
+	agentHostname := ""
+	if a := st.Agents[p.AgentID]; a != nil {
+		agentHostname = a.Hostname
+	}
+	return contracts.VMwareInstanceView{
+		ID:               p.ID,
+		Name:             p.Name,
+		Type:             p.Type,
+		URL:              p.URL,
+		Username:         p.Username,
+		VerifyTLS:        p.VerifyTLS,
+		HasCA:            p.CAPEM != "",
+		AgentID:          p.AgentID,
+		AgentHostname:    agentHostname,
+		MaxConcurrentNFC: p.MaxConcurrentNFC,
+		LastCheck:        p.LastCheck,
+		LastVerifiedAt:   p.LastVerifiedAt,
+		LastType:         p.LastType,
+		LastVersion:      p.LastVersion,
+		CreatedAt:        p.CreatedAt,
+	}
+}
+
+// validateVMwareURL exige HTTPS salvo loopback (desarrollo/tests con vcsim).
+func validateVMwareURL(raw string) error {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("la URL de la instancia VMware es inválida")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" {
+		h := strings.ToLower(u.Hostname())
+		if h == "127.0.0.1" || h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "::1" {
+			return nil
+		}
+		return fmt.Errorf("la URL de VMware debe ser HTTPS (http solo se permite en loopback)")
+	}
+	return fmt.Errorf("la URL de VMware debe empezar por https://")
+}
+
+func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/vmware/instances")
+	switch {
+	case rest == "" || rest == "/":
+		switch r.Method {
+		case http.MethodGet:
+			s.vmwareInstancesList(w, r)
+		case http.MethodPost:
+			s.vmwareInstancesCreate(w, r)
+		default:
+			s.problem(w, r, http.StatusMethodNotAllowed, "E_METHOD", "Método no permitido")
+		}
+	default:
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		id := parts[0]
+		switch {
+		case len(parts) == 1:
+			switch r.Method {
+			case http.MethodPatch, http.MethodPut:
+				s.vmwareInstancesUpdate(w, r, id)
+			case http.MethodDelete:
+				s.vmwareInstancesDelete(w, r, id)
+			default:
+				s.problem(w, r, http.StatusMethodNotAllowed, "E_METHOD", "Método no permitido")
+			}
+		case len(parts) == 2 && parts[1] == "test":
+			s.vmwareInstanceTest(w, r, id)
+		default:
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
+		}
+	}
+}
+
+// vmwareInstancesList devuelve las instancias VMware registradas.
+// GET /api/v1/admin/vmware/instances
+func (s *Server) vmwareInstancesList(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodGet) {
+		return
+	}
+	if _, _, ok := s.authorize(w, r, "operate"); !ok {
+		return
+	}
+	var out contracts.VMwareInstanceList
+	_ = s.Store.View(r.Context(), func(st *store.State) error {
+		for _, p := range st.VMware {
+			out.Items = append(out.Items, vmwareInstanceView(st, p))
+		}
+		return nil
+	})
+	if out.Items == nil {
+		out.Items = []contracts.VMwareInstanceView{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// vmwareInstancesCreate registra una instancia VMware.
+// POST /api/v1/admin/vmware/instances
+func (s *Server) vmwareInstancesCreate(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	if s.Box == nil {
+		s.problem(w, r, http.StatusServiceUnavailable, "E_SECRETS_UNCONFIGURED",
+			"Sin caja de secretos no se pueden guardar credenciales de VMware")
+		return
+	}
+	var req contracts.VMwareInstanceRequest
+	if !decodeJSON(w, r, &req, vmwareMaxBody) {
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.URL = strings.TrimRight(strings.TrimSpace(req.URL), "/")
+	req.Username = strings.TrimSpace(req.Username)
+	req.Type = strings.ToLower(strings.TrimSpace(req.Type))
+	if req.Type != "" && req.Type != contracts.VMwareTypeESXi && req.Type != contracts.VMwareTypeVCenter {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "type debe ser \"esxi\" o \"vcenter\"")
+		return
+	}
+	if req.Name == "" || req.URL == "" || req.Username == "" || req.Password == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+			"Se requieren name, url (https), username y password")
+		return
+	}
+	if err := validateVMwareURL(req.URL); err != nil {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		return
+	}
+
+	var agent *store.Agent
+	if req.AgentID != "" {
+		if verr := s.Store.View(r.Context(), func(st *store.State) error {
+			agent = st.Agents[req.AgentID]
+			if agent == nil || agent.RevokedAt != nil {
+				return fmt.Errorf("el agente indicado no existe")
+			}
+			return nil
+		}); verr != nil {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", verr.Error())
+			return
+		}
+	}
+
+	enc, err := s.Box.Seal(req.Password)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	id, err := newID()
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	now := s.Now().UTC()
+	rec := &store.VMwareInstance{
+		ID: id, Name: req.Name, Type: req.Type,
+		URL: req.URL, Username: req.Username, PasswordEnc: enc,
+		VerifyTLS:        req.VerifyTLS,
+		CAPEM:            req.CAPEM,
+		AgentID:          req.AgentID,
+		MaxConcurrentNFC: req.MaxConcurrentNFC,
+		CreatedAt:        now, UpdatedAt: now,
+		LastCheck: "sin verificar",
+	}
+	if err := s.Store.Update(r.Context(), func(st *store.State) error {
+		st.VMware[id] = rec
+		return nil
+	}); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	s.audit(r, a, "vmware_instance.created", "vmware_instance", id, "ok",
+		map[string]string{"name": req.Name, "url": req.URL})
+	agentHostname := ""
+	if agent != nil {
+		agentHostname = agent.Hostname
+	}
+	writeJSON(w, http.StatusCreated, contracts.VMwareInstanceView{
+		ID: rec.ID, Name: rec.Name, Type: rec.Type,
+		URL: rec.URL, Username: rec.Username, VerifyTLS: rec.VerifyTLS,
+		HasCA: rec.CAPEM != "", AgentID: rec.AgentID, AgentHostname: agentHostname,
+		MaxConcurrentNFC: rec.MaxConcurrentNFC,
+		LastCheck:        rec.LastCheck,
+		CreatedAt:        rec.CreatedAt,
+	})
+}
+
+// vmwareInstancesUpdate actualiza una instancia (PATCH: campos opcionales).
+// PATCH /api/v1/admin/vmware/instances/{id}
+func (s *Server) vmwareInstancesUpdate(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodPatch, http.MethodPut) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	if s.Box == nil {
+		s.problem(w, r, http.StatusServiceUnavailable, "E_SECRETS_UNCONFIGURED",
+			"Sin caja de secretos no se pueden guardar credenciales de VMware")
+		return
+	}
+	var req contracts.VMwareInstanceUpdate
+	if !decodeJSON(w, r, &req, vmwareMaxBody) {
+		return
+	}
+
+	var rec *store.VMwareInstance
+	var recAgentHostname string
+	var auditFields map[string]string
+	if err := s.Store.Update(r.Context(), func(st *store.State) error {
+		p := st.VMware[id]
+		if p == nil {
+			return store.ErrNotFound
+		}
+		if req.Name != nil {
+			name := strings.TrimSpace(*req.Name)
+			if name == "" {
+				return fmt.Errorf("name no puede quedar vacío")
+			}
+			p.Name = name
+		}
+		if req.Type != nil {
+			t := strings.ToLower(strings.TrimSpace(*req.Type))
+			if t != "" && t != contracts.VMwareTypeESXi && t != contracts.VMwareTypeVCenter {
+				return fmt.Errorf("type debe ser \"esxi\" o \"vcenter\"")
+			}
+			p.Type = t
+		}
+		if req.URL != nil {
+			u := strings.TrimRight(strings.TrimSpace(*req.URL), "/")
+			if err := validateVMwareURL(u); err != nil {
+				return err
+			}
+			p.URL = u
+		}
+		if req.Username != nil {
+			u := strings.TrimSpace(*req.Username)
+			if u == "" {
+				return fmt.Errorf("username no puede quedar vacío")
+			}
+			p.Username = u
+		}
+		if req.Password != nil && *req.Password != "" {
+			enc, err := s.Box.Seal(*req.Password)
+			if err != nil {
+				return err
+			}
+			p.PasswordEnc = enc
+		}
+		if req.VerifyTLS != nil {
+			p.VerifyTLS = *req.VerifyTLS
+		}
+		if req.CAPEM != nil {
+			p.CAPEM = *req.CAPEM
+		}
+		if req.AgentID != nil {
+			aid := strings.TrimSpace(*req.AgentID)
+			if aid != "" && st.Agents[aid] == nil {
+				return fmt.Errorf("el agente indicado no existe")
+			}
+			p.AgentID = aid
+		}
+		if req.MaxConcurrentNFC != nil {
+			p.MaxConcurrentNFC = *req.MaxConcurrentNFC
+		}
+		p.UpdatedAt = s.Now().UTC()
+		rec = p
+		if ag := st.Agents[p.AgentID]; ag != nil {
+			recAgentHostname = ag.Hostname
+		}
+		auditFields = map[string]string{"name": p.Name}
+		return nil
+	}); err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		}
+		return
+	}
+	s.audit(r, a, "vmware_instance.updated", "vmware_instance", id, "ok", auditFields)
+	writeJSON(w, http.StatusOK, contracts.VMwareInstanceView{
+		ID: rec.ID, Name: rec.Name, Type: rec.Type,
+		URL: rec.URL, Username: rec.Username, VerifyTLS: rec.VerifyTLS,
+		HasCA: rec.CAPEM != "", AgentID: rec.AgentID, AgentHostname: recAgentHostname,
+		MaxConcurrentNFC: rec.MaxConcurrentNFC,
+		LastCheck:        rec.LastCheck,
+		LastVerifiedAt:   rec.LastVerifiedAt,
+		LastType:         rec.LastType,
+		LastVersion:      rec.LastVersion,
+		CreatedAt:        rec.CreatedAt,
+	})
+}
+
+// vmwareInstancesDelete elimina una instancia (no toca puntos de restauración).
+// DELETE /api/v1/admin/vmware/instances/{id}
+func (s *Server) vmwareInstancesDelete(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodDelete) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	if err := s.Store.Update(r.Context(), func(st *store.State) error {
+		if st.VMware[id] == nil {
+			return store.ErrNotFound
+		}
+		delete(st.VMware, id)
+		return nil
+	}); err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.internalError(w, r, err)
+		}
+		return
+	}
+	s.audit(r, a, "vmware_instance.deleted", "vmware_instance", id, "ok", nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// vmwareInstanceTest dispara un job VMWARE_TEST en el agente vinculado a la
+// instancia. POST /api/v1/admin/vmware/instances/{id}/test
+func (s *Server) vmwareInstanceTest(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "operate")
+	if !ok {
+		return
+	}
+	var agentID string
+	var jobID string
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		p := st.VMware[id]
+		if p == nil {
+			return store.ErrNotFound
+		}
+		if p.AgentID == "" {
+			return fmt.Errorf("la instancia no tiene un agente vinculado: selecciona uno en la instancia")
+		}
+		agent := st.Agents[p.AgentID]
+		if agent == nil || agent.RevokedAt != nil {
+			return fmt.Errorf("el agente vinculado a la instancia no existe o está revocado")
+		}
+		// Negociación de capacidades: solo agentes que anuncian vmware:v1.
+		if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+			return fmt.Errorf("el agente %s no soporta VMware (actualízalo a una versión con proveedor VMware)",
+				agent.Hostname)
+		}
+		now := s.Now().UTC()
+		payload, _ := json.Marshal(contracts.VMwareTestJobPayload{
+			InstanceID: p.ID, Name: p.Name,
+		})
+		jid, _ := newID()
+		st.Jobs[jid] = &store.Job{
+			ID: jid, Type: contracts.JobTypeVMwareTest, State: store.JobPending,
+			AgentID: agent.ID, Trigger: "manual",
+			Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: jid, Kind: "state", State: store.JobPending, At: now})
+		jobID = jid
+		agentID = agent.ID
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		}
+		return
+	}
+	s.audit(r, a, "vmware.instance.test", "vmware_instance", id, "ok",
+		map[string]string{"job": jobID, "agent": agentID})
+	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// recordVMwareTestResult aplica el resultado de un VMWARE_TEST a la
+// instancia (estado y ficha del producto). Se llama al completar el job.
+func (s *Server) recordVMwareTestResult(st *store.State, j *store.Job, now time.Time) {
+	var payload contracts.VMwareTestJobPayload
+	if err := json.Unmarshal(j.Payload, &payload); err != nil || payload.InstanceID == "" {
+		s.Logger.Warn("payload de VMWARE_TEST no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	p := st.VMware[payload.InstanceID]
+	if p == nil {
+		s.Logger.Warn("VMWARE_TEST contra instancia eliminada", "job_id", j.ID, "instance", payload.InstanceID)
+		return
+	}
+	if j.State == store.JobSucceeded {
+		var result contracts.VMwareTestJobResult
+		_ = json.Unmarshal(j.Result, &result)
+		p.LastVerifiedAt = &now
+		p.LastCheck = "ok"
+		if result.Type != "" {
+			p.LastType = result.Type
+			if p.Type == "" {
+				p.Type = result.Type
+			}
+		}
+		if result.Version != "" {
+			p.LastVersion = result.Version + " (api " + result.APIVersion + ")"
+		}
+	} else {
+		p.LastCheck = "fallo: " + j.ErrorMessage
+	}
+	p.UpdatedAt = now
+}

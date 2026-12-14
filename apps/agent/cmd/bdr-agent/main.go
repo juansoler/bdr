@@ -259,6 +259,7 @@ func cmdRun(args []string) {
 	}
 	executor.SetVMRunner(newVMRunner())
 	executor.SetLXCRunner(newVMRunner())
+	executor.SetVMwareRunner(jobs.NewVMwareRunner(*dataDir, log))
 	executor.SetSQLRunner(jobs.NewSQLMotor())
 	executor.SetPGRunner(jobs.NewPGMotor())
 

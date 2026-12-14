@@ -117,6 +117,11 @@ type HeartbeatRequest struct {
 	State        string         `json:"state"`
 	CurrentJobID string         `json:"current_job_id,omitempty"`
 	Metrics      map[string]any `json:"metrics,omitempty"`
+	// Capabilities anuncia los motores que soporta el agente
+	// (negociación servidor↔agente: el servidor no asigna trabajos a
+	// agentes sin la capacidad correspondiente). Los agentes antiguos no
+	// lo envían (decodificador JSON tolerante) y quedan sin capacidades.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // HeartbeatResponse indica al agente qué hacer a continuación.
@@ -186,6 +191,9 @@ type AgentView struct {
 	MaintenanceReason  string     `json:"maintenance_reason,omitempty"`
 	InMaintenance      bool       `json:"in_maintenance,omitempty"`
 	RPOBreached        bool       `json:"rpo_breached,omitempty"`
+	// Capabilities: motores anunciados por el agente en el heartbeat
+	// (p. ej. "vmware:v1"). Vacío en agentes antiguos.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // AgentList es la respuesta de GET /api/v1/admin/agents.

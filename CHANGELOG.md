@@ -2,6 +2,36 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [Sin publicar]
+
+### Añadido
+
+- **Proveedores VMware (fase 1/10 — ESXi standalone y vCenter vía govmomi)**:
+  - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
+    conexión HTTPS con verificación TLS por defecto y CA privada opcional,
+    detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
+    garantizado, semáforo NFC por host (`max_concurrent_nfc`, defecto 2) y
+    catálogo de errores `E_VMWARE_*` con detección explícita del ESXi
+    gratuito (`E_VMWARE_LICENSE_RESTRICTED`).
+  - Nuevos tipos de job `VMWARE_TEST` / `VMWARE_INVENTORY` /
+    `BACKUP_VMWARE` / `RESTORE_VMWARE` (los agentes sin el proveedor
+    responden `E_JOB_TYPE` como el resto de motores). Fase 1 cablea
+    `VMWARE_TEST` de punta a punta.
+  - **Negociación de capacidades**: el agente anuncia sus motores en el
+    heartbeat (`capabilities`, p. ej. `vmware:v1`); el servidor rechaza
+    asignar jobs VMware a agentes sin la capacidad (y consume con
+    `E_AGENT_CAPABILITY` el job ya encolado, como red de seguridad).
+  - **Credenciales efímeras**: las contraseñas de VMware no viajan en los
+    payloads (se persisten selladas con secrets.Box); el agente las obtiene
+    por `GET /agent/jobs/{job_id}/vmware-credentials?role=source|target`,
+    vinculado al job activo del agente autenticado (rol `target` solo para
+    el restore, preparación cross-vCenter).
+  - **API de administración** `/api/v1/admin/vmware/instances`: CRUD de
+    conexiones (HTTPS obligatorio salvo loopback, CA PEM opcional,
+    `verify_tls`, agente vinculado) y disparo de la prueba de conexión;
+    el resultado del `VMWARE_TEST` actualiza el estado y la ficha del
+    producto de la instancia.
+
 ## [0.23.2] — 2026-12-14
 
 ### Corregido

@@ -299,6 +299,11 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		a.AgentVersion = req.AgentVersion
 		a.ReportedState = req.State
 		a.CurrentJobID = req.CurrentJobID
+		// Negociación de capacidades: solo se actualiza si el agente lo
+		// anuncia (agentes antiguos no envían el campo).
+		if len(req.Capabilities) > 0 {
+			a.Capabilities = req.Capabilities
+		}
 		resp.ConfigVersion = st.Meta.ConfigVersion
 		resp.HeartbeatSeconds = s.HeartbeatSeconds
 		// Jobs pendientes y cancelaciones solicitadas.
@@ -528,6 +533,33 @@ func (s *Server) handleAgentLease(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil && out != nil {
+			// Red de seguridad de capacidades: un job VMware nunca debe
+			// llegar a un agente sin el proveedor (los antiguos responderían
+			// E_JOB_TYPE y el job moriría en reintentos). Se consume y falla
+			// con un mensaje claro, como en el candado de estructura.
+			if contracts.IsVMwareJob(out.Type) &&
+				!contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+				if err := s.Store.Update(r.Context(), func(st *store.State) error {
+					j := st.Jobs[out.ID]
+					if j == nil {
+						return nil
+					}
+					t := s.Now().UTC()
+					j.State = store.JobFailed
+					j.ErrorCode = "E_AGENT_CAPABILITY"
+					j.ErrorMessage = "el agente no soporta jobs de VMware (proveedor ausente): actualiza el agente o vincula la instancia a otro agente"
+					j.LeaseUntil = nil
+					j.FinishedAt = &t
+					j.UpdatedAt = t
+					st.AppendJobEvent(contracts.JobEvent{JobID: j.ID, Kind: "state", State: store.JobFailed, At: t})
+					s.alertFailedJob(j, st)
+					return nil
+				}); err != nil {
+					s.internalError(w, r, err)
+					return
+				}
+				continue // prueba el siguiente job pendiente
+			}
 			writeJSON(w, http.StatusOK, contracts.JobLeaseResponse{Job: out})
 			return
 		}
@@ -654,6 +686,8 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, status)
+	case action == "vmware-credentials" && r.Method == http.MethodGet:
+		s.agentVMwareCredentials(w, r, agent, jobID)
 	case action == "complete" && r.Method == http.MethodPost:
 		var req contracts.JobCompleteRequest
 		if !decodeJSON(w, r, &req, maxBodyAgent) {
@@ -700,6 +734,10 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupVM {
 				s.recordVMRestorePoint(st, j, now)
+			}
+			if j.Type == contracts.JobTypeVMwareTest {
+				// El test actualiza el estado de la instancia (ok o fallo).
+				s.recordVMwareTestResult(st, j, now)
 			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupLXC {
 				s.recordLXCRestorePoint(st, j, now)
@@ -1247,7 +1285,8 @@ func (s *Server) handleTargetRepoCredentials(w http.ResponseWriter, r *http.Requ
 					j.Type != contracts.JobTypeSQLBackup && j.Type != contracts.JobTypeSQLRestore &&
 					j.Type != contracts.JobTypeSQLVerify && j.Type != contracts.JobTypeSQLCertBackup &&
 					j.Type != contracts.JobTypePGDump && j.Type != contracts.JobTypePGRestore &&
-					j.Type != contracts.JobTypePGVerify {
+					j.Type != contracts.JobTypePGVerify &&
+					j.Type != contracts.JobTypeVMwareBackup && j.Type != contracts.JobTypeVMwareRestore {
 					continue
 				}
 				if j.State != store.JobPending && j.State != store.JobLeased && j.State != store.JobRunning {

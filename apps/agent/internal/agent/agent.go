@@ -270,6 +270,7 @@ func (a *Agent) beat(ctx context.Context) {
 		AgentVersion: version.Version,
 		State:        state,
 		CurrentJobID: jobID,
+		Capabilities: a.capabilities(),
 	})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -599,11 +600,45 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 		a.log.Debug("credenciales de repositorio recibidas", "kind", creds.Kind, "version", creds.Version)
 	}
 
+	// Jobs del proveedor VMware: las credenciales de la instancia NO viajan
+	// en el payload (se persiste en el estado del servidor). El agente las
+	// solicita vinculadas a ESTE job y al rol correspondiente.
+	var vmwareCreds, vmwareTarget *contracts.VMwareCredentials
+	if contracts.IsVMwareJob(job.Type) {
+		vc, verr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
+		if verr != nil {
+			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
+				"could not obtain VMware credentials: "+verr.Error())
+			return
+		}
+		vmwareCreds = vc
+		a.log.Debug("credenciales VMware recibidas", "instance", vc.InstanceID, "expires_at", vc.ExpiresAt.Format(time.RFC3339))
+		// El restore cross-vCenter necesita además el destino (fase 10);
+		// el payload puede indicarlo con target_instance_id + role target.
+		if job.Type == contracts.JobTypeVMwareRestore {
+			var rp struct {
+				TargetInstanceID string `json:"target_instance_id"`
+			}
+			if json.Unmarshal(job.Payload, &rp) == nil && rp.TargetInstanceID != "" &&
+				rp.TargetInstanceID != vc.InstanceID {
+				vt, terr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
+				if terr != nil {
+					a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
+						"could not obtain VMware credentials for the restore target: "+terr.Error())
+					return
+				}
+				vmwareTarget = vt
+			}
+		}
+	}
+
 	batcher := newLogBatcher(a.client, job.ID, a.log)
 	defer batcher.Close()
 
 	opts := jobs.RunOptions{
-		Credentials: creds,
+		Credentials:  creds,
+		VMware:       vmwareCreds,
+		VMwareTarget: vmwareTarget,
 		Progress: func(p jobs.Progress) {
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
@@ -691,6 +726,14 @@ func (a *Agent) clearActive(jobID string) {
 		a.activeID, a.activeState, a.cancel = "", "", nil
 	}
 	a.mu.Unlock()
+}
+
+// capabilities anuncia los motores que este binario soporta. La negociación
+// permite al servidor negarse a asignar jobs a agentes sin el motor pedido.
+func (a *Agent) capabilities() []string {
+	return []string{
+		contracts.CapabilityVMware,
+	}
 }
 
 // storageTargetFromJob extrae el destino de almacenamiento del payload

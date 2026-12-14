@@ -79,6 +79,9 @@ type Agent struct {
 	UpgradeRequestedAt *time.Time `json:"UpgradeRequestedAt,omitempty"`
 	MaintenanceUntil   *time.Time `json:"MaintenanceUntil,omitempty"`
 	MaintenanceReason  string     `json:"MaintenanceReason,omitempty"`
+	// Capabilities: motores anunciados por el agente en su heartbeat
+	// (p. ej. "vmware:v1"). Vacío en agentes anteriores a la negociación.
+	Capabilities []string `json:"Capabilities,omitempty"`
 }
 
 // Plan es un plan de protección.
@@ -466,6 +469,38 @@ type PVEInstance struct {
 	AgentID string `json:"AgentID,omitempty"`
 }
 
+// VMwareInstance es una conexión a ESXi standalone o vCenter registrada para
+// inventario y operación desde el panel (proveedor VMware vía govmomi). La
+// contraseña viaja cifrada (PasswordEnc, secrets.Box). Las credenciales NO
+// viajan en los payloads de job: el agente las solicita vinculadas al job
+// activo por GET /agent/jobs/{id}/vmware-credentials.
+type VMwareInstance struct {
+	ID        string `json:"ID"`
+	Name      string `json:"Name"`
+	// Type: esxi | vcenter. Vacío hasta la primera prueba de conexión.
+	Type   string `json:"Type,omitempty"`
+	URL    string `json:"URL"`
+	Username string `json:"Username"`
+	PasswordEnc string `json:"PasswordEnc"`
+	// VerifyTLS: validación del certificado del servidor (true recomendado;
+	// CAPEM aporta la CA privada cuando no es de confianza pública).
+	VerifyTLS bool   `json:"VerifyTLS"`
+	CAPEM     string `json:"CAPEM,omitempty"`
+	// AgentID del agente/worker con conectividad hacia este endpoint: el
+	// agente NO necesita correr en el hipervisor. Vacío = sin agente.
+	AgentID string `json:"AgentID,omitempty"`
+	// MaxConcurrentNFC acota transferencias NFC simultáneas por host
+	// (hostd admite pocas sesiones NFC). 0 = defecto (2).
+	MaxConcurrentNFC int `json:"MaxConcurrentNFC,omitempty"`
+	CreatedAt        time.Time `json:"CreatedAt"`
+	UpdatedAt        time.Time `json:"UpdatedAt"`
+	// Resultado de la última prueba de conexión (VMWARE_TEST).
+	LastVerifiedAt *time.Time `json:"LastVerifiedAt,omitempty"`
+	LastCheck      string     `json:"LastCheck,omitempty"`
+	LastType       string     `json:"LastType,omitempty"`
+	LastVersion    string     `json:"LastVersion,omitempty"`
+}
+
 // StorageTarget es un destino de réplica/remoto para los backups del plano
 // de control: S3-compatible (MinIO, AWS, Wasabi…), ruta física local/NFS o
 // compartida SMB (//servidor/recurso). El secreto viaja cifrado. ObjectLock
@@ -627,6 +662,7 @@ type State struct {
 	RepoCreds        map[string]*RepoCredential       `json:"repository_credentials"`
 	Schedule         map[string]*ScheduleEntry        `json:"schedule"`
 	PVE              map[string]*PVEInstance          `json:"proxmox_instances"`
+	VMware           map[string]*VMwareInstance       `json:"vmware_instances,omitempty"`
 	Storage          map[string]*StorageTarget        `json:"storage_targets"`
 	TerminalSessions map[string]*TerminalSession      `json:"terminal_sessions,omitempty"`
 	ScreenSessions   map[string]*ScreenSession        `json:"screen_sessions,omitempty"`
@@ -697,6 +733,9 @@ func (s *State) ensureMaps() {
 	}
 	if s.PVE == nil {
 		s.PVE = map[string]*PVEInstance{}
+	}
+	if s.VMware == nil {
+		s.VMware = map[string]*VMwareInstance{}
 	}
 	if s.Storage == nil {
 		s.Storage = map[string]*StorageTarget{}

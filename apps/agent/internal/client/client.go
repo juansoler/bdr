@@ -266,6 +266,24 @@ func (c *Client) RepositoryCredentialsFor(ctx context.Context, targetID string) 
 	return &out, nil
 }
 
+// VMwareCredentials obtiene las credenciales efímeras de una instancia
+// VMware vinculadas a un job activo del agente y a un rol concreto
+// (source|target). El servidor valida que el job pertenezca al agente
+// autenticado y esté en ejecución.
+func (c *Client) VMwareCredentials(ctx context.Context, jobID, role string) (*contracts.VMwareCredentials, error) {
+	if role == "" {
+		role = contracts.VMwareRoleSource
+	}
+	var out contracts.VMwareCredentials
+	err := c.do(ctx, http.MethodGet,
+		"/api/v1/agent/jobs/"+url.PathEscape(jobID)+"/vmware-credentials?role="+url.QueryEscape(role),
+		nil, &out, true)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, out any, auth bool) error {
 	var reader io.Reader
 	if body != nil {

@@ -203,6 +203,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/admin/proxmox/instances", s.handleProxmoxInstances)
 	mux.HandleFunc("/api/v1/admin/proxmox/instances/", s.handleProxmoxInstances)
 	mux.HandleFunc("/api/v1/admin/proxmox/restore", s.handleProxmoxRestore)
+	mux.HandleFunc("/api/v1/admin/vmware/instances", s.handleVMwareInstances)
+	mux.HandleFunc("/api/v1/admin/vmware/instances/", s.handleVMwareInstances)
 	mux.HandleFunc("/api/v1/admin/sql/backup", s.handleSQLBackup)
 	mux.HandleFunc("/api/v1/admin/sql/restore", s.handleSQLRestore)
 	mux.HandleFunc("/api/v1/admin/sql/verify", s.handleSQLVerify)
