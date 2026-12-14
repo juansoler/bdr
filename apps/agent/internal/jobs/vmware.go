@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
@@ -191,10 +192,6 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	if payload.VMMoRef == "" {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "vm_moref es obligatorio"}
 	}
-	if payload.ConsistencyMode != "" && payload.ConsistencyMode != "cold" {
-		return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED",
-			Message: "el backup en caliente llega en la fase 5 (fase 4: solo VM apagada)"}
-	}
 	start := time.Now()
 	progress(5, "conectando con "+vmware.SanitizeURL(vmCreds.URL), 0)
 
@@ -219,11 +216,126 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 			Message: fmt.Sprintf("la VM %s ya no es la misma (instance_uuid %q ≠ %q): identity drift",
 				payload.VMMoRef, vm.InstanceUUID, payload.VMInstanceUUID)}
 	}
-	if vm.PowerState != "poweredOff" {
-		return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED",
-			Message: fmt.Sprintf("la VM %s está %s: el backup en caliente llega en la fase 5", vm.Name, vm.PowerState)}
+
+	// --- Modo de consistencia (fase 5): cold | snapshot | quiesce | shutdown.
+	mode := payload.ConsistencyMode
+	if mode == "" {
+		mode = "cold"
 	}
-	if len(vm.Snapshots) > 0 {
+	switch mode {
+	case "cold", "shutdown", "snapshot", "quiesce":
+	default:
+		return nil, &CodeError{Code: "E_VALIDATION",
+			Message: fmt.Sprintf("consistency_mode inválido: %q (cold | snapshot | quiesce | shutdown)", mode)}
+	}
+
+	// Huérfanos de intentos anteriores: snapshots BDR de esta VM que quedaron
+	// de jobs caídos (con margen de gracia). Los snapshots AJENOS nunca se
+	// tocan; si hay snapshots ajenos, el export usa el snapshot BDR propio
+	// para congelar el estado exacto.
+	orphansDeleted, orphansPending := c.CleanOrphanBDRCustomSnapshots(ctx, payload.VMMoRef, "")
+	for _, o := range orphansDeleted {
+		r.Log.Warn("snapshot BDR huérfano eliminado", "vm", vm.Name, "snapshot", o)
+	}
+	for _, o := range orphansPending {
+		r.Log.Warn("snapshot BDR huérfano NO se pudo eliminar (limpiar en el panel)", "vm", vm.Name, "snapshot", o)
+	}
+
+	// Gestión de energía / snapshot según el modo.
+	var consistency string
+	var powerOffAt time.Time
+	var snap *vmware.SnapshotHandle
+	switch mode {
+	case "cold":
+		if vm.PowerState != "poweredOff" {
+			return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED",
+				Message: fmt.Sprintf("consistency_mode cold exige la VM apagada y %s está %s (usa snapshot | quiesce | shutdown)", vm.Name, vm.PowerState)}
+		}
+		consistency = "cold_stopped"
+	case "shutdown":
+		if vm.PowerState != "poweredOn" {
+			return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED",
+				Message: fmt.Sprintf("consistency_mode shutdown exige la VM encendida y %s está %s", vm.Name, vm.PowerState)}
+		}
+		timeout := payload.ShutdownTimeoutSec
+		if timeout <= 0 {
+			timeout = 180
+		}
+		progress(8, fmt.Sprintf("apagado limpio de %s (timeout %ds)", vm.Name, timeout), 0)
+		if err := c.ShutdownGuest(ctx, payload.VMMoRef, time.Duration(timeout)*time.Second); err != nil {
+			// VMware Tools ausente/apagado fallido: abort o poweroff explícito.
+			if payload.OnShutdownFail == "poweroff" {
+				progress(8, "apagado limpio imposible; política poweroff (crash_consistent)", 0)
+				r.Log.Warn("apagado limpio falló; poweroff por política (la consistencia real es crash_consistent)",
+					"vm", vm.Name, "error", err.Error())
+				if perr := c.PowerOff(ctx, payload.VMMoRef); perr != nil {
+					return nil, toCodeError(perr)
+				}
+				consistency = "crash_consistent"
+			} else {
+				return nil, &CodeError{Code: "E_VMWARE_QUIESCE",
+					Message: fmt.Sprintf("el apagado limpio de %s falló (VMware Tools ausente?): %v — usa on_shutdown_fail=poweroff o el modo snapshot", vm.Name, err.Error())}
+			}
+		} else {
+			consistency = "cold_shutdown"
+		}
+		powerOffAt = time.Now()
+	case "snapshot", "quiesce":
+		if vm.PowerState == "poweredOff" {
+			// VM apagada con modo snapshot: es un cold de facto.
+			mode = "cold"
+			consistency = "cold_stopped"
+		}
+	}
+	var startAfterShutdown bool
+	if mode == "shutdown" {
+		startAfterShutdown = payload.StartAfterRestore == nil || *payload.StartAfterRestore
+	}
+
+	// Snapshot BDR para VM encendida (crash_consistent o quiesced).
+	if mode == "snapshot" || mode == "quiesce" {
+		quiesce := mode == "quiesce"
+		snapName := fmt.Sprintf("%s%d", vmware.BDRCustomSnapshotPrefix, start.UnixMilli())
+		progress(10, fmt.Sprintf("creando snapshot %s (quiesce=%v)", snapName, quiesce), 0)
+		snap, err = c.CreateSnapshot(ctx, payload.VMMoRef, snapName,
+			"Snapshot temporal de BDR para backup (borrar tras el job)", quiesce)
+		if err != nil {
+			if quiesce && payload.OnQuiesceFail == "fallback_crash_consistent" {
+				// Política explícita: degradar a crash_consistent SIN silencio.
+				progress(10, "quiescing falló; política fallback_crash_consistent", 0)
+				r.Log.Warn("quiescing falló; fallback a crash_consistent por política",
+					"vm", vm.Name, "error", err.Error())
+				consistency = "crash_consistent"
+				snap, err = c.CreateSnapshot(ctx, payload.VMMoRef, snapName,
+					"Snapshot temporal de BDR para backup (borrar tras el job)", false)
+				if err != nil {
+					return nil, toCodeError(err)
+				}
+			} else {
+				if quiesce {
+					return nil, &CodeError{Code: "E_VMWARE_QUIESCE",
+						Message: fmt.Sprintf("el quiescing falló para %s (VMware Tools instalado/activo?): %v — usa on_quiesce_fail=fallback_crash_consistent o el modo snapshot", vm.Name, err.Error())}
+				}
+				return nil, toCodeError(err)
+			}
+		} else if quiesce {
+			consistency = "filesystem_consistent"
+		} else {
+			consistency = "crash_consistent"
+		}
+		// La eliminación del snapshot está GARANTIZADA (éxito o error): sin
+		// ella, el delta disk crecería indefinidamente.
+		defer func() {
+			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			defer dcancel()
+			if derr := c.DeleteSnapshot(dctx, snap); derr != nil {
+				r.Log.Warn("no se pudo eliminar el snapshot temporal BDR (limpiar en el panel)",
+					"vm", vm.Name, "snapshot", snap.Name, "error", derr.Error())
+			}
+		}()
+	}
+
+	if len(vm.Snapshots) > 0 && mode != "snapshot" && mode != "quiesce" {
 		r.Log.Warn("la VM tiene snapshots existentes; BDR no los toca (export sirve el estado actual aplanado)",
 			"vm", vm.Name, "snapshots", len(vm.Snapshots))
 	}
@@ -253,11 +365,31 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 		return nil, toCodeError(err)
 	}
 	manifest.AgentID = r.AgentID
-	// Consistencia REAL de fase 4: VM apagada.
-	manifest.Consistency = "cold_stopped"
+	// Consistencia REAL (nunca presumida): la fija el flujo de arriba.
+	manifest.Consistency = consistency
 
-	// Apertura de flujos vía lease NFC (semáforo por host incluido).
-	export, err := c.ExportVM(ctx, payload.VMMoRef)
+	// Apertura de flujos vía lease NFC (semáforo por host incluido): la VM
+	// completa (cold/shutdown tras apagar) o el SNAPSHOT BDR (encendida).
+	var export *vmware.NFCExport
+	if snap != nil {
+		progress(15, "abriendo lease NFC del snapshot BDR", 0)
+		export, err = c.ExportVMSnapshot(ctx, payload.VMMoRef, &snap.MoRef)
+		if err != nil {
+			// ESXi standalone no soporta ExportSnapshot: el fallback es
+			// ExportVm CON el snapshot creado — el disco activo pasa a ser el
+			// delta del snapshot BDR y el export sirve el estado congelado.
+			// La consistencia declarada (crash_consistent) no cambia.
+			if vmware.CodeOf(err) == vmware.CodeUnsupported ||
+				strings.Contains(err.Error(), "not supported") {
+				progress(15, "ExportSnapshot no soportado (ESXi standalone); export con snapshot activo", 0)
+				r.Log.Warn("ExportSnapshot no soportado por este host; fallback a ExportVm con el snapshot BDR activo", "vm", vm.Name)
+				export, err = c.ExportVM(ctx, payload.VMMoRef)
+			}
+		}
+	} else {
+		progress(15, "abriendo lease NFC de la VM", 0)
+		export, err = c.ExportVM(ctx, payload.VMMoRef)
+	}
 	if err != nil {
 		return nil, toCodeError(err)
 	}
@@ -308,10 +440,30 @@ func (r *VMwareRunner) BackupVM(ctx context.Context, creds *contracts.Repository
 	result.Name = vm.Name
 	result.BackupType = manifest.BackupType
 	result.Consistency = manifest.Consistency
+	if snap != nil {
+		result.SnapshotName = snap.Name
+		result.OrphanedSnapshots = snap.Orphaned
+	}
+	if mode == "shutdown" && !powerOffAt.IsZero() {
+		result.ShutdownAt = powerOffAt.UTC().Format(time.RFC3339)
+	}
 
 	progress(100, fmt.Sprintf("backup completo: %s leídos, %s subidos", humanBytes(result.BytesTotal), humanBytes(result.BytesUploaded)), result.BytesTotal)
+
+	// Modo shutdown: arrancar la VM (éxito o error del backup: es una VM de
+	// producción que quedó apagada para el backup).
+	if mode == "shutdown" && startAfterShutdown {
+		sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer scancel()
+		if serr := c.PowerOn(sctx, payload.VMMoRef); serr != nil {
+			r.Log.Warn("no se pudo arrancar la VM tras el backup (apágala manualmente)", "vm", vm.Name, "error", serr.Error())
+		} else {
+			r.Log.Info("VM arrancada tras el backup", "vm", vm.Name)
+		}
+	}
 	r.Log.Info("BACKUP_VMWARE ok",
 		"vm", vm.Name, "moref", payload.VMMoRef,
+		"mode", mode, "consistency", manifest.Consistency,
 		"manifest", result.ManifestKey,
 		"leidos", humanBytes(result.BytesTotal), "subidos", humanBytes(result.BytesUploaded))
 	return json.Marshal(result)

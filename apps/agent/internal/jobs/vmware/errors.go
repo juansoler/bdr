@@ -118,6 +118,10 @@ func Classify(err error, endpoint string) *Error {
 			if isAuthFaultText(sf.String) {
 				return Errorf(CodeAuth, "autenticación rechazada por %s: %s", endpoint, sf.String)
 			}
+			if strings.Contains(strings.ToLower(sf.String), "vmware tools") ||
+				strings.Contains(strings.ToLower(sf.String), "guestoperations") {
+				return Errorf(CodeQuiesce, "%s (VMware Tools no disponible en el guest)", sf.String)
+			}
 			return Errorf(CodeConnection, "vSphere %s: %s", endpoint, sf.String)
 		}
 	}

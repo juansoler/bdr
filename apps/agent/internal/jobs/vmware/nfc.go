@@ -48,7 +48,6 @@ func (c *Client) ExportVM(ctx context.Context, moref string) (*NFCExport, error)
 	if err != nil {
 		return nil, err
 	}
-	export := &NFCExport{client: c}
 	vm := object.NewVirtualMachine(c.vim(), types.ManagedObjectReference{
 		Type: "VirtualMachine", Value: moref,
 	})
@@ -57,6 +56,32 @@ func (c *Client) ExportVM(ctx context.Context, moref string) (*NFCExport, error)
 		release()
 		return nil, Classify(err, c.URL)
 	}
+	return exportFromLease(ctx, c, release, leaseRef)
+}
+
+// ExportVMSnapshot abre un lease de exportación de UN SNAPSHOT concreto de
+// la VM (flujo de fase 5: snapshot BDR → export → delete). El snapshot
+// congela el estado de los discos en el momento de su creación.
+func (c *Client) ExportVMSnapshot(ctx context.Context, moref string, snapRef *types.ManagedObjectReference) (*NFCExport, error) {
+	release, err := c.AcquireNFC(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vm := object.NewVirtualMachine(c.vim(), types.ManagedObjectReference{
+		Type: "VirtualMachine", Value: moref,
+	})
+	leaseRef, err := vm.ExportSnapshot(ctx, snapRef)
+	if err != nil {
+		release()
+		return nil, Classify(err, c.URL)
+	}
+	return exportFromLease(ctx, c, release, leaseRef)
+}
+
+// exportFromLease espera Ready y prepara el NFCExport con la renovación
+// periódica del lease.
+func exportFromLease(ctx context.Context, c *Client, release func(), leaseRef *nfc.Lease) (*NFCExport, error) {
+	export := &NFCExport{client: c}
 	export.lease = leaseRef
 	export.releaseNFC = release
 	// Espera a Ready y lee los device URLs.

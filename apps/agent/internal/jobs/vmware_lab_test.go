@@ -174,6 +174,108 @@ func TestLabVMwareBackupFull(t *testing.T) {
 	}
 }
 
+// TestLabVMwareBackupShutdown: backup de una VM ENCENDIDA con
+// consistency_mode=shutdown (apagado limpio → captura cold → arranque). Es
+// el flujo de VM en producción compatible con ESXi standalone (el export
+// NFC de VMs encendidas solo es viable con vCenter).
+func TestLabVMwareBackupShutdown(t *testing.T) {
+	creds := labCreds(t)
+	if creds.VerifyTLS {
+		creds.Thumbprint = labThumbprint(t, creds.URL)
+	}
+
+	backupDir := os.Getenv("BDR_VMWARE_LAB_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = filepath.Join(os.TempDir(), "bdr-lab-backup")
+	}
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoCreds := &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem,
+		Path: backupDir,
+	}
+
+	vmRef := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_VM"))
+	if vmRef == "" {
+		t.Skip("fija BDR_VMWARE_LAB_VM (moref o nombre) para el backup shutdown")
+	}
+	c, err := vmware.NewClient(vmware.Config{
+		URL: creds.URL, Username: creds.Username, Password: creds.Password,
+		VerifyTLS: creds.VerifyTLS, Thumbprint: creds.Thumbprint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxSel, cancelSel := context.WithTimeout(context.Background(), 5*time.Minute)
+	inv, ierr := c.Collect(ctxSel)
+	cancelSel()
+	if ierr != nil {
+		t.Fatalf("Collect: %v", ierr)
+	}
+	for i := range inv.VMs {
+		if inv.VMs[i].Name == vmRef || inv.VMs[i].MoRefID == vmRef {
+			vmRef = inv.VMs[i].MoRefID
+			break
+		}
+	}
+
+	// La VM debe estar encendida: arráncala si no lo está.
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+	defer cancel()
+	vm, err := c.GetVM(ctx, vmRef)
+	if err != nil {
+		t.Fatalf("GetVM: %v", err)
+	}
+	if vm.PowerState != "poweredOn" {
+		t.Logf("arrancando %s para el backup shutdown", vm.Name)
+		if err := c.PowerOn(ctx, vmRef); err != nil {
+			t.Fatalf("PowerOn: %v", err)
+		}
+		for i := 0; i < 30; i++ {
+			vm2, gerr := c.GetVM(ctx, vmRef)
+			if gerr == nil && vm2.PowerState == "poweredOn" {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}
+
+	run := NewVMwareRunner("", pkglogging.NewWithWriter(io.Discard, "error"))
+	run.AgentID = "lab-agent"
+	progress := func(percent int, msg string, bytesDone int64) {
+		t.Logf("[%3d%%] %s (%s)", percent, msg, humanBytes(bytesDone))
+	}
+	out, err := run.BackupVM(ctx, repoCreds, creds, contracts.BackupVMwareJobPayload{
+		InstanceID:      "lab",
+		VMMoRef:         vmRef,
+		ConsistencyMode: "shutdown",
+		OnShutdownFail:  "poweroff", // la VM de prueba no tiene SO: sin Tools
+	}, progress)
+	if err != nil {
+		t.Fatalf("BackupVM: %v", err)
+	}
+
+	var result contracts.VMwareBackupJobResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("resultado: %v", err)
+	}
+	if result.Consistency != "cold_shutdown" && result.Consistency != "crash_consistent" {
+		t.Fatalf("consistencia %q; quería cold_shutdown o crash_consistent", result.Consistency)
+	}
+	t.Logf("BACKUP SHUTDOWN OK: manifest=%s bytes=%s consistencia=%s",
+		result.ManifestKey, humanBytes(result.BytesTotal), result.Consistency)
+
+	// La VM debe estar ENCENDIDA de nuevo (StartAfterRestore por defecto).
+	vm2, gerr := c.GetVM(ctx, vmRef)
+	if gerr != nil {
+		t.Fatalf("GetVM tras backup: %v", gerr)
+	}
+	if vm2.PowerState != "poweredOn" {
+		t.Fatalf("la VM quedó %s; debía arrancar tras el backup shutdown", vm2.PowerState)
+	}
+	t.Log("VM arrancada tras el backup shutdown")
+}
 // verifyManifestBlobs parsea el manifiesto v2 y verifica el SHA-256 de cada
 // blob presente en el destino filesystem.
 func verifyManifestBlobs(t *testing.T, root string, manifestRaw []byte) error {

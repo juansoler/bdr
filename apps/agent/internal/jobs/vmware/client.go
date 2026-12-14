@@ -16,9 +16,11 @@ import (
 
 	"github.com/juansoler/bdr/packages/contracts"
 	"github.com/vmware/govmomi"
+	"github.com/vmware/govmomi/object"
 	"github.com/vmware/govmomi/session"
 	"github.com/vmware/govmomi/vim25"
 	"github.com/vmware/govmomi/vim25/soap"
+	"github.com/vmware/govmomi/vim25/types"
 )
 
 // Timeout por defecto de operaciones puntuales (sin ctx con deadline propio).
@@ -203,6 +205,64 @@ func (c *Client) TestConnection(ctx context.Context) (*TestInfo, error) {
 		info.InstanceUUID = about.InstanceUuid
 	}
 	return info, nil
+}
+
+// ShutdownGuest ejecuta un apagado limpio del guest (VMware Tools) y espera
+// a que la VM quede apagada dentro del timeout. Si Tools no responde o no
+// apaga a tiempo, FALLA (no se fuerza PowerOff: eso sería crash y la
+// consistencia declarada sería mentira).
+func (c *Client) ShutdownGuest(ctx context.Context, moref string, timeout time.Duration) error {
+	vm := object.NewVirtualMachine(c.vim(), types.ManagedObjectReference{
+		Type: "VirtualMachine", Value: moref,
+	})
+	if err := vm.ShutdownGuest(ctx); err != nil {
+		return Classify(err, c.URL)
+	}
+	// Espera activa hasta poweredOff.
+	deadline := time.Now().Add(timeout)
+	for {
+		state, err := vm.PowerState(ctx)
+		if err != nil {
+			return Classify(err, c.URL)
+		}
+		if state == types.VirtualMachinePowerStatePoweredOff {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return Errorf(CodeQuiesce,
+				"la VM no se apagó limpiamente en %s (VMware Tools ausente o apagado forzado necesario); usa el modo snapshot o sube shutdown_timeout_sec", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return Wrap(ctx.Err(), CodeQuiesce, "cancelado esperando el apagado de la VM")
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// PowerOff apaga la VM bruscamente (equivale a tirar del cable; la
+// consistencia resultante es crash_consistent).
+func (c *Client) PowerOff(ctx context.Context, moref string) error {
+	vm := object.NewVirtualMachine(c.vim(), types.ManagedObjectReference{
+		Type: "VirtualMachine", Value: moref,
+	})
+	task, err := vm.PowerOff(ctx)
+	if err != nil {
+		return Classify(err, c.URL)
+	}
+	return task.Wait(ctx)
+}
+
+// PowerOn enciende la VM (restauración o arranque tras un backup shutdown).
+func (c *Client) PowerOn(ctx context.Context, moref string) error {
+	vm := object.NewVirtualMachine(c.vim(), types.ManagedObjectReference{
+		Type: "VirtualMachine", Value: moref,
+	})
+	task, err := vm.PowerOn(ctx)
+	if err != nil {
+		return Classify(err, c.URL)
+	}
+	return task.Wait(ctx)
 }
 
 // Type devuelve el tipo de instancia conectada (esxi | vcenter); vacío si

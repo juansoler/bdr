@@ -209,9 +209,24 @@ type BackupVMwareJobPayload struct {
 	RetentionDays   int    `json:"retention_days,omitempty"`
 	// ResumePrefix fuerza la carpeta exacta del destino al reintentar.
 	ResumePrefix string `json:"resume_prefix,omitempty"`
-	// ConsistencyMode: fase 4 solo admite "" (VM apagada → cold_stopped);
-	// la fase 5 añade snapshot/quiesce para VMs encendidas.
+	// ConsistencyMode: "" | "cold" (VM apagada, fase 4) | "snapshot"
+	// (encendida, crash-consistent) | "quiesce" (encendida, quiescing de
+	// VMware Tools) | "shutdown" (apagado limpio, backup y arranque).
 	ConsistencyMode string `json:"consistency_mode,omitempty"`
+	// OnQuiesceFail: "abort" (por defecto) | "fallback_crash_consistent".
+	// Solo aplica a ConsistencyMode "quiesce": nunca se degrada la
+	// consistencia en silencio.
+	OnQuiesceFail string `json:"on_quiesce_fail,omitempty"`
+	// OnShutdownFail: "abort" (por defecto) | "poweroff". Solo aplica a
+	// ConsistencyMode "shutdown": sin VMware Tools el apagado limpio es
+	// imposible; con poweroff la VM se detiene bruscamente y la consistencia
+	// REAL declarada es crash_consistent (nunca cold_shutdown).
+	OnShutdownFail string `json:"on_shutdown_fail,omitempty"`
+	// ShutdownTimeoutSec acota el apagado limpio (por defecto 180 s).
+	ShutdownTimeoutSec int `json:"shutdown_timeout_sec,omitempty"`
+	// StartAfterRestore (shutdown): nil o true = arrancar la VM tras el
+	// backup; false = dejarla apagada.
+	StartAfterRestore *bool `json:"start_after_restore,omitempty"`
 }
 
 // VMwareBackupJobResult es el resultado de un job BACKUP_VMWARE.
@@ -225,8 +240,13 @@ type VMwareBackupJobResult struct {
 	BytesTotal     int64               `json:"bytes_total"`
 	BytesUploaded  int64               `json:"bytes_uploaded"`
 	DurationMS     int64               `json:"duration_ms"`
-	BackupType     string              `json:"backup_type"`
-	Consistency    string              `json:"consistency"`
+	BackupType  string `json:"backup_type"`
+	Consistency string `json:"consistency"`
+	// Fase 5: snapshot BDR usado (VM encendida) y huérfanos pendientes.
+	SnapshotName      string   `json:"snapshot_name,omitempty"`
+	OrphanedSnapshots []string `json:"orphaned_snapshots,omitempty"`
+	// Modo shutdown: cuándo se apagó la VM.
+	ShutdownAt string `json:"shutdown_at,omitempty"`
 	// Chain: metadatos de cadena incremental (fase 8; vacío en full).
 	Sequence       int    `json:"sequence,omitempty"`
 	BaseManifestID string `json:"base_manifest_id,omitempty"`

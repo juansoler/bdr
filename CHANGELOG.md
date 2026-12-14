@@ -6,7 +6,7 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ### Añadido
 
-- **Proveedores VMware (fases 1-4/10 — ESXi standalone y vCenter vía govmomi)**:
+- **Proveedores VMware (fases 1-5/10 — ESXi standalone y vCenter vía govmomi)**:
   - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
     conexión HTTPS con verificación TLS por defecto y CA privada opcional,
     detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
@@ -88,6 +88,23 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     por entorno, nunca en el repositorio: conexión, inventario, probe NFC y
     **backup E2E real** (GetVM → manifiesto v2 → NFC → segmentación →
     destino filesystem → sello y verificación de blobs).
+  - **Backup de VM en producción (fase 5)** — modos de consistencia explícitos:
+    `cold` (VM apagada), `shutdown` (apagado limpio con VMware Tools →
+    captura → arranque, con política `on_shutdown_fail=poweroff` que
+    declara crash_consistent si no hay Tools), `snapshot` (encendida,
+    snapshot BDR crash-consistent) y `quiesce` (encendida, quiescing →
+    filesystem_consistent, con política `on_quiesce_fail`). Nivel de
+    consistencia REAL estampado en el manifiesto — nunca se presumen.
+  - **Ciclo de vida de snapshots BDR** (`vmware/snapshot.go`): prefijo
+    `bdr-vmware-snap-*`, eliminación garantizada con consolidación,
+    detector de huérfanos de intentos caídos (con margen de gracia para no
+    tocar jobs en curso) y NUNCA se alteran snapshots ajenos. El borrado es
+    por MoRef del snapshot (el nombre puede resolver duplicados).
+  - **Hallazgos de lab incorporados**: `ExportSnapshot` y el export NFC de
+    VMs encendidas no están soportados en ESXi standalone — el flujo hot
+    standalone es el modo `shutdown`; `snapshot`/`quiesce` quedan para
+    vCenter (con fallback documentado). El error de VMware Tools ausente se
+    mapea a `E_VMWARE_QUIESCE`.
 
 ## [0.23.2] — 2026-12-14
 
