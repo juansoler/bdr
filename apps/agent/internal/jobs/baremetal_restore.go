@@ -32,29 +32,67 @@ type DiscoveredManifest struct {
 }
 
 // DiscoverStorageManifests escanea un destino S3, SMB o filesystem local y
-// devuelve los manifiestos de imagen completa (y VM) ordenados del más reciente
-// al más antiguo.
+// devuelve los manifiestos de imagen completa (namespace "image/") y de VMs
+// VMware (namespace "vm/", fases 6-10) ordenados del más reciente al más
+// antiguo. Es la base del Break-Glass sin plano de control.
 func DiscoverStorageManifests(ctx context.Context, creds *contracts.RepositoryCredentials) ([]DiscoveredManifest, error) {
-	dest, err := newUploadDest(ctx, creds, "image", "", "", 0)
-	if err != nil {
+	type scanResult struct {
+		keys []string
+		dest uploadDest
+	}
+	scan := func(ns string) (scanResult, error) {
+		d, err := newUploadDest(ctx, creds, ns, "", "", 0)
+		if err != nil {
+			return scanResult{}, err
+		}
+		keys, err := d.listManifestKeys(ctx)
+		if err != nil {
+			return scanResult{}, fmt.Errorf("list manifests on the target: %w", err)
+		}
+		return scanResult{keys: keys, dest: d}, nil
+	}
+	scans := []scanResult{}
+	if r, err := scan("image"); err == nil {
+		scans = append(scans, r)
+	} else {
 		return nil, err
 	}
-	keys, err := dest.listManifestKeys(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list manifests on the target: %w", err)
+	// Los puntos VMware viven bajo vm/<host>/<fecha>/: sin ellos el Break-Glass
+	// perdería las VMs. Un destino sin puntos VMware no invalida el resto.
+	if r, err := scan("vm"); err == nil {
+		scans = append(scans, r)
+	}
+
+	type candidate struct {
+		key  string
+		dest uploadDest
+	}
+	var keys []candidate
+	seen := map[string]bool{}
+	for _, r := range scans {
+		for _, k := range r.keys {
+			// El listado de S3/SMB barre bajo el prefijo raíz del destino (todos
+			// los namespaces a la vez) y el de filesystem solo su namespace:
+			// sin deduplicación los manifiestos aparecerían por partida doble.
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			keys = append(keys, candidate{key: k, dest: r.dest})
+		}
 	}
 	// Revisar primero las claves con ruta más reciente (backup/<host>/<fecha>/...).
-	sort.Slice(keys, func(i, j int) bool { return keys[i] > keys[j] })
+	sort.Slice(keys, func(i, j int) bool { return keys[i].key > keys[j].key })
 	const maxInspect = 120
 	if len(keys) > maxInspect {
 		keys = keys[:maxInspect]
 	}
 	var out []DiscoveredManifest
-	for _, key := range keys {
+	for _, c := range keys {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		raw, rerr := dest.getManifest(ctx, key)
+		raw, rerr := c.dest.getManifest(ctx, c.key)
 		if rerr != nil {
 			continue
 		}
@@ -65,7 +103,7 @@ func DiscoverStorageManifests(ctx context.Context, creds *contracts.RepositoryCr
 		if perr != nil || (m.Kind != "image" && m.Kind != "vm") {
 			continue
 		}
-		out = append(out, DiscoveredManifest{ManifestKey: key, Manifest: *m})
+		out = append(out, DiscoveredManifest{ManifestKey: c.key, Manifest: *m})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		ti, _ := time.Parse(time.RFC3339, out[i].Manifest.CapturedAt)
