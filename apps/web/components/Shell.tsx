@@ -147,8 +147,9 @@ function useUpdateBanner(): {
 // UpdateBanner es la notificación de versión disponible. «Actualizar ahora»
 // descarga el bundle del release, verifica el SHA-256, sustituye el binario
 // y reinicia el servidor (Unix). En Windows el servidor devuelve la
-// instrucción de ejecutar el instalador.
-function UpdateBanner({ update }: { update: UpdateStatus }) {
+// instrucción de ejecutar el instalador. La variante compact vive dentro
+// del header móvil (sticky): siempre visible incluso con scroll.
+function UpdateBanner({ update, compact = false }: { update: UpdateStatus; compact?: boolean }) {
   const { token } = useAuth();
   const { lang } = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -173,15 +174,23 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200">
+    <div
+      className={
+        compact
+          ? "flex flex-wrap items-center gap-2 border-b border-signal/40 bg-signal/10 px-4 py-1.5 text-[11px] text-slate-200"
+          : "hidden lg:flex flex-wrap items-center gap-3 border-b border-signal/40 bg-signal/10 px-4 py-2 text-xs text-slate-200"
+      }
+    >
       <span className="font-mono uppercase tracking-widest2 text-signal">
         {lang === "es" ? `Actualización ${update.latest} disponible` : `Update ${update.latest} available`}
       </span>
-      <span className="text-slate-400">
-        {lang === "es"
-          ? `versión en ejecución ${update.current} · notificada; nada se instala sin tu confirmación`
-          : `running version ${update.current} · notified; nothing installs without your confirmation`}
-      </span>
+      {!compact && (
+        <span className="text-slate-400">
+          {lang === "es"
+            ? `versión en ejecución ${update.current} · notificada; nada se instala sin tu confirmación`
+            : `running version ${update.current} · notified; nothing installs without your confirmation`}
+        </span>
+      )}
       {update.notes_url && /^https?:\/\//i.test(update.notes_url) ? (
         <a href={update.notes_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-signal">
           {lang === "es" ? "Notas de la versión" : "Release notes"}
@@ -190,7 +199,7 @@ function UpdateBanner({ update }: { update: UpdateStatus }) {
       <span className="ml-auto flex items-center gap-3">
         {error ? <span className="text-danger">{error}</span> : null}
         <Button size="sm" variant="primary" loading={busy} onClick={installNow}>
-          {lang === "es" ? "Actualizar ahora" : "Update now"}
+          {lang === "es" ? (compact ? "Actualizar" : "Actualizar ahora") : compact ? "Update" : "Update now"}
         </Button>
       </span>
     </div>
@@ -336,13 +345,26 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+          {/* Actualización disponible en móvil: fila compacta dentro del
+              header sticky — visible incluso con scroll (el banner de
+              escritorio queda fuera, arriba del sidebar). */}
+          {update?.update_available ? <UpdateBanner update={update} compact /> : null}
         </header>
 
         <main className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-8 sm:py-10">{children}</main>
 
-        <footer className="mx-auto flex w-full max-w-7xl items-center justify-between border-t border-ink-800 px-4 py-5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-600 sm:px-8">
+        <footer className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 border-t border-ink-800 px-4 py-5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-600 sm:px-8">
           <span className="text-slate-500">{t("BDR Console · own use", "BDR Console · uso propio")}</span>
           <span className="hidden sm:inline">{t("Data does not leave your infrastructure", "Los datos no salen de tu infraestructura")}</span>
+          {/* Comprobar actualizaciones accesible en TODAS las vistas: en
+              escritorio ya vive en el sidebar; en móvil solo estaba aquí. */}
+          <div className="flex items-center gap-3">
+            <span className="hidden min-w-0 truncate sm:inline">{updateNote}</span>
+            <span className="truncate sm:hidden">{update?.update_available ? t("update available", "actualización disponible") : updateNote}</span>
+            <Button variant="ghost" size="sm" loading={updateChecking} onClick={() => checkUpdates()}>
+              {lang === "es" ? "Comprobar" : "Check"}
+            </Button>
+          </div>
         </footer>
       </div>
       </div>

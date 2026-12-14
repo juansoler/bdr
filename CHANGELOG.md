@@ -2,6 +2,22 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.21.3] — 2026-12-14
+
+### Añadido
+
+- **Gestión de actualizaciones con paridad en móvil**: hasta ahora, desde
+  un móvil no había forma de ver ni instalar una versión nueva — el
+  banner solo existía arriba (fuera del header sticky móvil) y el botón
+  «Comprobar» vivía en el sidebar de escritorio. Ahora:
+  - el header móvil sticky incluye una **fila compacta de actualización**
+    (versión nueva + botón «Actualizar») visible incluso con scroll;
+  - el **footer** muestra el estado del canal y un botón «Comprobar» en
+    todas las vistas (escritorio lo tiene en el sidebar, que se oculta en
+    móvil);
+  - el banner superior queda solo para escritorio (sin duplicado en
+    móvil).
+
 ## [0.21.2] — 2026-12-14
 
 ### Corregido
