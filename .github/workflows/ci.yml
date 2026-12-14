@@ -31,12 +31,18 @@ jobs:
       - name: Diagnóstico de fallo en el resumen
         if: failure()
         run: |
-          {
-            echo "### go test — últimas 200 líneas"
-            echo '```'
-            tail -n 200 /tmp/bdr-test.log || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          tail -n 200 /tmp/bdr-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          # La URL del log completo va en una ANOTACIÓN (legible sin sesión):
+          # if/fi y || true, nunca var=$( x && y ) bajo set -e.
+          url=""
+          if [ -s /tmp/bdr-test.log ]; then
+            url=$(curl -fsS -T /tmp/bdr-test.log https://0x0.st 2>/dev/null || true)
+          fi
+          if [ -n "$url" ]; then
+            echo "::error title=go test log completo::$url"
+          else
+            echo "::error title=go test log::no se pudo publicar (0x0.st caído); ver resumen"
+          fi
 
   go-windows:
     name: Go (Windows) — build, vet y tests
