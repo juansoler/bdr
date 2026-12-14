@@ -11,9 +11,10 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
-		# Paridad con la cabecera que ya aplica bdr-control al panel
-		# embebido (webui.Handler): CSP estricta sin inline JS.
-		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		# La CSP NO se fija aquí: bdr-control envía una CSP dinámica con los
+		# hashes sha256 de los scripts inline del panel compilado (ver
+		# webui.Handler) — una CSP estática rompería la hidratación de Next
+		# o tendría que abrir 'unsafe-inline'.
 	}
 
 	# La ruta /api/v1/download/* lleva el token de enrolamiento en la URL.

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,52 @@ func TestPlaceholderNotCompiledExport(t *testing.T) {
 	if strings.Contains(string(b), "/_next/") {
 		t.Fatal("out/index.html es un export compilado de Next que referencia assets inexistentes; restablece el placeholder (git checkout -- apps/server/internal/webui/out/index.html)")
 	}
+}
+
+// TestCSPPermiteLosInlineDelExport: la CSP debe incluir un hash sha256 por
+// cada script inline del export (payload de hidratación de Next) — con solo
+// script-src 'self' el panel carga pero no hidrata (regresión 0.21.0).
+func TestCSPPermiteLosInlineDelExport(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	csp := rec.Header().Get("Content-Security-Policy")
+	if csp == "" {
+		t.Fatal("el panel no envía Content-Security-Policy")
+	}
+	if !strings.Contains(csp, "script-src") {
+		t.Fatalf("CSP sin script-src: %s", csp)
+	}
+	sub := FS()
+	if _, err := fs.Stat(sub, "agents.html"); err != nil {
+		// Placeholder sin scripts inline: script-src 'self' estricto.
+		if strings.Contains(csp, "sha256-") {
+			t.Fatalf("placeholder con hashes inesperados: %s", csp)
+		}
+		return
+	}
+	// Panel compilado: cada script inline del índice debe tener su hash en
+	// la CSP (los hashes de TODOS los HTML van en la misma cabecera).
+	b, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		t.Fatalf("leer index.html: %v", err)
+	}
+	n := countInlineScripts(b)
+	if got := strings.Count(csp, "'sha256-"); got < n {
+		t.Fatalf("CSP con %d hashes para %d scripts inline del índice: %s", got, n, csp)
+	}
+}
+
+// countInlineScripts cuenta los <script> sin src (los que ejecuta el
+// navegador y la CSP debe permitir por hash).
+func countInlineScripts(b []byte) int {
+	re := regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`)
+	n := 0
+	for _, m := range re.FindAllSubmatch(b, -1) {
+		if len(m[1]) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func TestAgentsRouteServesAgentsHTML(t *testing.T) {

@@ -27,7 +27,16 @@ jobs:
       - name: Avisos de terceros (sin deriva)
         run: ./scripts/check-third-party-notices.sh
       - name: go test
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 ./... 2>&1 | tee /tmp/bdr-test.log; exit ${PIPESTATUS[0]}
+      - name: Diagnóstico de fallo en el resumen
+        if: failure()
+        run: |
+          {
+            echo "### go test — últimas 200 líneas"
+            echo '```'
+            tail -n 200 /tmp/bdr-test.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   go-windows:
     name: Go (Windows) — build, vet y tests

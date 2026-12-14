@@ -2,6 +2,20 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.21.1] — 2026-12-14
+
+### Corregido
+
+- **El panel no arrancaba con la CSP de 0.21.0 (regresión)**: la directiva
+  `script-src 'self'` bloqueaba los scripts inline de hidratación de
+  Next.js — el HTML cargaba pero la aplicación moría con «Connection
+  closed». La CSP ahora se genera al arranque con un hash `sha256-…` por
+  cada script inline del export compilado (índice y todas las rutas):
+  sigue sin aceptar inline arbitrario ('unsafe-inline' solo en estilos),
+  y con el placeholder sin compilar queda `script-src 'self'` estricto.
+  El Caddyfile ya no fija una CSP estática (pisaba la dinámica del
+  control); el propio binario la envía.
+
 ## [0.21.0] — 2026-12-13
 
 ### Añadido
