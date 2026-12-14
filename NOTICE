@@ -46,3 +46,12 @@ Dependencias Go
 Este producto usa mediante API (no redistribuye código de):
   - Proxmox Backup Server (AGPL-3.0): orquestación por API REST.
   - Proxmox VE (AGPL-3.0): orquestación por API REST.
+  - VMware ESXi / vCenter: orquestación por la API vSphere (SDK govmomi,
+    Apache-2.0, incluido en las dependencias Go de THIRD_PARTY_NOTICES.md).
+
+Marcas registradas
+==================
+«VMware», «vSphere», «ESXi» y «vCenter» son marcas de VMware, Inc. y/o
+Broadcom Inc. BDR Self-Hosted no está afiliado a, ni patrocinado ni avalado
+por ellos; los nombres se usan únicamente de forma descriptiva para indicar
+compatibilidad e interoperabilidad (uso nominal).

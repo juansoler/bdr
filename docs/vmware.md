@@ -264,7 +264,32 @@ restauración (nueva VM o in situ con confirmación destructiva).
   `jobs/vmware_lab_incremental_test.go` (`TestLabVMwareIncrementalBackup`:
   full con ChangeIds → incremental encadenado o degradación declarada).
 
-## 13. Fase 11 (futuro, no implementado)
+## 13. Licencias y marcas
+
+- El proveedor usa **govmomi** (github.com/vmware/govmomi, Apache-2.0): sin
+  VDDK ni binarios propietarios de VMware, así que no hay restricciones de
+  redistribución del SDK (la licencia Apache-2.0 permite uso, modificación y
+  redistribución con conservación de avisos; su §6 no concede derechos de
+  marca). Atribución en `THIRD_PARTY_NOTICES.md` y `NOTICE`, verificada en CI
+  por `scripts/check-third-party-notices.sh`.
+- **Uso de los nombres «VMware», «ESXi», «vSphere» y «vCenter»**: únicamente
+  de forma **descriptiva** (uso nominal) para indicar compatibilidad e
+  interoperabilidad — es la práctica estándar del sector de backup (Veeam,
+  Nakivo, Restic, etc.). Reglas del proyecto:
+  1. Nunca usar los nombres como parte del nombre del producto, dominio o
+     repositorio (es «BDR», no «BDR-VMware»).
+  2. Nunca usar logos ni materiales de marca de VMware/Broadcom.
+  3. Nunca insinuar afiliación, patrocinio o certificación («VMware Ready»
+     exige programa oficial); si un día se requiere el símbolo ®/™, va al
+     pie, no al titular.
+  4. No copiar textos de marketing de VMware; descripciones propias.
+- Con ese uso descriptivo el riesgo legal es bajo: la marca se agota en
+  identificar el producto de su titular, no en impedir que terceros digan
+  «este software funciona con VMware ESXi». Los términos de licencia de ESXi
+  aplican a quien instala ESXi, no a una herramienta externa que habla con su
+  API documentada (la misma que usan vCenter y el resto del ecosistema).
+
+## 14. Fase 11 (futuro, no implementado)
 
 - Retención de cadena completa (extensión de Object Lock por blob heredado).
 - Lectura incremental real del origen (VDDK o disklib alternativo).

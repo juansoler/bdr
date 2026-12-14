@@ -4,6 +4,19 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.24.1] - 2026-12-14
+
+### Añadido
+
+- **Atribución legal del proveedor VMware**: `THIRD_PARTY_NOTICES.md` cubre
+  **govmomi v0.56.2** (Apache-2.0, con la nota de que la licencia no concede
+  derechos de marca) y `NOTICE` lista VMware ESXi/vCenter como software usado
+  mediante API, junto a un aviso de marcas (uso nominal descriptivo, sin
+  afiliación ni aval). `docs/vmware.md` añade la sección «Licencias y marcas»
+  con las reglas de uso de los nombres. Verificado por
+  `scripts/check-third-party-notices.sh` en CI (RNF-12): una dependencia
+  nueva sin aviso no llega a release.
+
 ## [0.24.0] - 2026-12-14
 
 ### Añadido

@@ -87,10 +87,37 @@ Versiones resueltas por `go.mod`, enlazadas en `bdr-control`, `bdr-agent` y/o
 | github.com/minio/crc64nvme | v1.1.1 |
 | github.com/minio/md5-simd | v1.1.2 |
 | github.com/minio/minio-go/v7 | v7.4.1 |
+| github.com/vmware/govmomi | v0.56.2 |
 | gopkg.in/ini.v1 | v1.67.3 |
 
 Texto completo: `LICENSE` (Apache-2.0). Avisos `NOTICE` de los módulos que los
 publican:
+
+**github.com/vmware/govmomi**
+
+```
+govmomi — Go library for the VMware vSphere API (ESXi / vCenter)
+https://github.com/vmware/govmomi
+
+Copyright VMware, Inc. (proyecto mantenido por Broadcom Inc.)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+En virtud de la sección 6 de la Apache-2.0, la licencia **no concede** derechos
+sobre marcas registradas: los nombres «VMware» y «vSphere» son marcas de sus
+titulares y BDR las usa de forma descriptiva (ver el aviso de marcas en
+`docs/vmware.md`).
 
 **github.com/minio/minio-go/v7 — NOTICE**
 

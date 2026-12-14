@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BDR Self-Hosted — Copias de seguridad y recuperación ante desastres</title>
-  <meta name="description" content="Plataforma self-hosted de backup y recuperación ante desastres: imágenes completas con VSS, ISO de rescate, VMs/LXC de Proxmox y P2V, archivos, SQL Server y PostgreSQL. Cifrado en cliente, S3 Object Lock y cero coste por carga de trabajo.">
+  <meta name="description" content="Plataforma self-hosted de backup y recuperación ante desastres: imágenes completas con VSS, ISO de rescate, VMware ESXi/vCenter con CBT, Proxmox y P2V, archivos, SQL Server y PostgreSQL. Cifrado en cliente, S3 Object Lock y cero coste por carga de trabajo.">
   <meta name="theme-color" content="#06090c">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://juansoler.github.io/bdr/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BDR Self-Hosted">
   <meta property="og:title" content="BDR Self-Hosted — Copias de seguridad que se pueden restaurar">
-  <meta property="og:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
+  <meta property="og:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, VMware CBT, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
   <meta property="og:url" content="https://juansoler.github.io/bdr/">
   <meta property="og:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
   <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
   <meta property="og:locale:alternate" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="BDR Self-Hosted — Copias de seguridad que se pueden restaurar">
-  <meta name="twitter:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
+  <meta name="twitter:description" content="Backup self-hosted de imágenes completas con VSS, ISO de rescate, VMware CBT, Proxmox P2V, archivos y bases de datos. Cifrado en cliente, verificación bit a bit y cero coste por carga de trabajo.">
   <meta name="twitter:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
 
   <link rel="preload" href="fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -43,7 +43,7 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Linux, Windows, macOS",
     "softwareVersion": "__BDR_VERSION__",
-    "description": "Plataforma self-hosted de copias de seguridad y recuperación ante desastres: imágenes completas con VSS, ISO de rescate, VMs/LXC de Proxmox y P2V, archivos, SQL Server y PostgreSQL.",
+    "description": "Plataforma self-hosted de copias de seguridad y recuperación ante desastres: imágenes completas con VSS, ISO de rescate, VMware ESXi/vCenter con CBT, Proxmox y P2V, archivos, SQL Server y PostgreSQL.",
     "url": "https://juansoler.github.io/bdr/",
     "codeRepository": "https://github.com/juansoler/bdr",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
@@ -108,8 +108,9 @@
           <h1>Copias de seguridad<br><em>que se restauran</em>.</h1>
           <p class="lead">
             Plataforma de backup y recuperación ante desastres para imágenes completas con VSS,
-            VMs/LXC de Proxmox, migración P2V, archivos, SQL Server y PostgreSQL. Un binario en tu
-            servidor, ISO oficial de rescate y verificación bit a bit en cada restore point.
+            VMs de VMware (ESXi/vCenter) con CBT, VMs/LXC de Proxmox, migración P2V, archivos,
+            SQL Server y PostgreSQL. Un binario en tu servidor, ISO oficial de rescate y
+            verificación bit a bit en cada restore point.
           </p>
           <div class="hero-cta">
             <a class="btn btn-signal" href="#instalacion">Instalar el servidor</a>
@@ -118,7 +119,7 @@
           <ul class="hero-meta">
             <li>Binario único · EN / ES</li>
             <li>Imagen VSS + ISO rescate</li>
-            <li>Proxmox VMs · LXC · P2V</li>
+            <li>VMware · Proxmox · P2V</li>
             <li>S3 Object Lock + reanudación</li>
           </ul>
         </div>
@@ -301,6 +302,11 @@
             <span class="feature-ico" aria-hidden="true">▣</span>
             <h3>Proxmox VMs, LXC y P2V</h3>
             <p>Backup directo vía <code>qemu-nbd</code>/<code>vzdump</code> y creación automática de VMs P2V desde imágenes físicas con OVMF/SeaBIOS y vTPM.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">⛁</span>
+            <h3>VMware ESXi y vCenter</h3>
+            <p>Backup completo e incremental con CBT (VM encendida o apagada), snapshot con quiescing y restauración a VM nueva o in situ — vía API vSphere, sin instalar nada en el host.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">◈</span>
@@ -616,7 +622,7 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
 
     <div class="wrap footer-bottom">
       <span>© <span id="year">2026</span> BDR Self-Hosted · v__BDR_VERSION__</span>
-      <span>Hecho con ❤️ y sin coste por carga de trabajo.</span>
+      <span>VMware, vSphere, ESXi y vCenter son marcas de VMware, Inc. y/o Broadcom Inc. — BDR no está afiliado ni avalado por ellos; los nombres se usan de forma descriptiva para indicar compatibilidad.</span>
     </div>
   </footer>
 

@@ -6,7 +6,7 @@
 
 **Self-hosted backup and disaster recovery platform**
 
-Full images · files · Proxmox VMs · SQL Server · PostgreSQL · P2V · client-side encryption · recoverability verification
+Full images · files · Proxmox VMs · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · client-side encryption · recoverability verification
 
 [![CI](https://github.com/juansoler/bdr/actions/workflows/ci.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/ci.yml)
 [![Release](https://github.com/juansoler/bdr/actions/workflows/release.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/release.yml)
@@ -35,8 +35,9 @@ Full images · files · Proxmox VMs · SQL Server · PostgreSQL · P2V · client
 
 BDR is a data protection platform built on proven open source components —
 **Kopia** for the file repository, **Proxmox Backup Server** for VMs,
-VSS/LVM/Btrfs/ZFS for consistency and QEMU for virtualization — with its own
-control plane that orchestrates them as a single product.
+**govmomi** (Apache-2.0) for the vSphere API, VSS/LVM/Btrfs/ZFS for
+consistency and QEMU for virtualization — with its own control plane that
+orchestrates them as a single product.
 
 The goal is a deliberate subset of a full BDR suite, with three design
 differences: **100 % auditable code**, **open standards** and **zero per-
@@ -71,6 +72,7 @@ workload cost**.
 | **Full image & VSS** | Live Windows VSS disk capture preserving GPT/MBR/ESP/MSR/WinRE, NTFS bitmap folder exclusion (zeroed on upload + pruned on restore), sparse 4/16 MiB SHA-256 streams | ✅ |
 | **Official Rescue ISO** | Single-session BIOS+UEFI hybrid ISO with NetBird VPN, NTP clock sync for S3, interactive TUI (`bdr-agent rescue`), physical SHA-256 verification (skippable with `ESC`), and automatic UEFI/NVRAM boot repair | ✅ |
 | **Proxmox & P2V** | Direct VM (`qemu-nbd`) and LXC (`vzdump` + zstd) backup/restore (`in_place` / `new`) to S3/SMB/local, plus one-click **P2V VM creation** from physical/VSS images with OVMF/SeaBIOS & vTPM | ✅ |
+| **VMware ESXi/vCenter** | Full and **CBT incremental** backup (powered on or off, crash/application-consistent) via the vSphere API with nothing installed on the host; restore to a new VM or atomic **in-place** disk swap with rollback; cross-vCenter restore; scheduled plans with RPO alerts | ✅ |
 | **S3 Object Lock & Resume** | Ceph RGW / Hetzner-compatible multipart uploads, `GOVERNANCE` Object Lock, per-attempt timeouts (no 24h cap), and cross-day resume reusing existing objects by key & SHA-256 | ✅ |
 | **File backup** | Real Kopia: incremental, content-defined dedup, zstd compression, client-side encryption | ✅ |
 | **Restore points** | Bit-for-bit physical verification, file browser, and bare-metal/P2V/in-place restore | ✅ |
@@ -348,6 +350,7 @@ another machine.
 | SQL Server | Native T-SQL via `go-mssqldb` (SSPI), msdb for chains and LSNs |
 | PostgreSQL | `pg_dump`/`pg_restore`/`createdb` (official client, custom format) |
 | Proxmox VMs / LXC | Direct `qemu-nbd` & `vzdump` streaming + PBS API orchestration |
+| VMware VMs | vSphere API via **govmomi** (NFC streaming + datastore HTTP upload, CBT); `vmware.md` for the honest trade-offs |
 | Repository | S3 (with Object Lock GOVERNANCE & cross-day resume), SMB, local path, or Kopia Repository Server |
 | Security | mTLS, TOTP, PBKDF2, hash-chained audit, signed channels |
 
@@ -362,6 +365,7 @@ another machine.
 | [`deploy/PRODUCTION.md`](deploy/PRODUCTION.md) | Production runbook (PostgreSQL, mTLS, KRS, Caddy) |
 | [`docs/19-roadmap.md`](docs/19-roadmap.md) | Phases and exit gates |
 | [`docs/24-motor-sql-server.md`](docs/24-motor-sql-server.md) | SQL Server engine specification (RF-40–46) |
+| [`docs/vmware.md`](docs/vmware.md) | VMware provider: consistency modes, CBT incremental chains, restore, break-glass and trademark note |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to contribute (DCO, tests, style) |
 | [`SECURITY.md`](SECURITY.md) | Security policy and how to report vulnerabilities |
 
@@ -387,8 +391,9 @@ for the smoke tests.
 | 0.5 | PostgreSQL, strict mTLS, Kopia Repository Server | ✅ complete |
 | 2 | Full image, Windows VSS + folder exclusion, Proxmox P2V, hybrid Rescue ISO | ✅ complete |
 | 2b | Database engines: SQL Server (RF-40–46) and PostgreSQL | ✅ core complete — lab and PG-PITR in progress |
+| 2c | VMware provider: inventory, full + CBT incremental backup, restore (new / in place / cross), plans and panel | ✅ complete |
 | 3 | 3-2-1 replication to S3 with Object Lock, boot verification, HA | ⏳ |
-| 4 | CBT, instant restore, multi-tenancy | ⏳ |
+| 4 | Instant restore, multi-tenancy, chain-aware retention (VMware CBT shipped in 0.24.0) | ⏳ |
 
 ## 🤝 Contributing
 
@@ -415,6 +420,11 @@ issue.
   SIL OFL 1.1 (see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
   [`NOTICE`](NOTICE)).
 - **Proxmox VE / PBS**: AGPL-3.0 — used via API, no code redistributed.
+- **govmomi** (github.com/vmware/govmomi): Apache-2.0 — linked Go dependency
+  for the vSphere API. Its license grants no trademark rights (§6): the names
+  VMware, vSphere, ESXi and vCenter are trademarks of VMware, Inc. and/or
+  Broadcom Inc., used descriptively to indicate compatibility. BDR is not
+  affiliated with, sponsored or endorsed by them.
 
 Full details in [`NOTICE`](NOTICE).
 

@@ -6,7 +6,7 @@
 
 **Plataforma self-hosted de copias de seguridad y recuperación ante desastres**
 
-Imágenes completas · archivos · VMs de Proxmox · SQL Server · PostgreSQL · P2V · cifrado en cliente · verificación de recuperabilidad
+Imágenes completas · archivos · VMs de Proxmox · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · cifrado en cliente · verificación de recuperabilidad
 
 [![CI](https://github.com/juansoler/bdr/actions/workflows/ci.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/ci.yml)
 [![Release](https://github.com/juansoler/bdr/actions/workflows/release.yml/badge.svg)](https://github.com/juansoler/bdr/releases)
@@ -35,9 +35,9 @@ Imágenes completas · archivos · VMs de Proxmox · SQL Server · PostgreSQL ·
 
 BDR es una plataforma de protección de datos construida sobre componentes open
 source probados — **Kopia** para el repositorio de archivos, **Proxmox Backup
-Server** para VMs, VSS/LVM/Btrfs/ZFS para consistencia y QEMU para
-virtualización — con un plano de control propio que los orquesta como un solo
-producto.
+Server** para VMs, **govmomi** (Apache-2.0) para la API de vSphere,
+VSS/LVM/Btrfs/ZFS para consistencia y QEMU para virtualización — con un plano
+de control propio que los orquesta como un solo producto.
 
 El objetivo es subconjunto deliberado de una suite completa de BDR, con tres
 diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
@@ -72,6 +72,7 @@ diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
 | **Imagen completa y VSS** | Captura Windows VSS en vivo preservando GPT/MBR/ESP/MSR/WinRE, exclusión de carpetas por bitmap NTFS (ceros en subida + poda al restaurar) y streams dispersos de 4/16 MiB con SHA-256 | ✅ |
 | **ISO oficial de rescate** | ISO híbrida BIOS+UEFI con NetBird VPN, sincronización NTP para S3, asistente interactivo (`bdr-agent rescue`), verificación física SHA-256 (omisible con `ESC`) y reparación automática de arranque UEFI/NVRAM | ✅ |
 | **Proxmox y P2V** | Backup/restauración directa de VMs (`qemu-nbd`) y LXC (`vzdump` + zstd) a S3/SMB/local (`in_place` / `new`), más **creación y restauración P2V** desde imágenes físicas/VSS con OVMF/SeaBIOS y vTPM | ✅ |
+| **VMware ESXi/vCenter** | Backup completo e **incremental por CBT** (VM encendida o apagada, consistencia crash/aplicación) por la API de vSphere sin instalar nada en el host; restauración a VM nueva o **in situ** con intercambio atómico de discos y rollback; restore cross-vCenter; planes programados con alertas de RPO | ✅ |
 | **S3 Object Lock y reanudación** | Subida multipart compatible con Ceph RGW / Hetzner, retención `GOVERNANCE`, sin límite global de 24 h y reanudación entre días reutilizando segmentos por clave y SHA-256 | ✅ |
 | **Backup de archivos** | Kopia real: incremental, dedup por contenido, compresión zstd, cifrado en cliente | ✅ |
 | **Restore points** | Verificación física bit a bit, explorador de archivos y restauración bare-metal/P2V/en sitio | ✅ |
@@ -348,6 +349,7 @@ incluido.
 | SQL Server | T-SQL nativo vía `go-mssqldb` (SSPI), msdb para cadenas y LSNs |
 | PostgreSQL | `pg_dump`/`pg_restore`/`createdb` (cliente oficial, formato custom) |
 | VMs / LXC Proxmox | Streaming directo `qemu-nbd` y `vzdump` + orquestación PBS por API |
+| VMs VMware | API de vSphere vía **govmomi** (streaming NFC + subida por HTTP del datastore, CBT); límites honestos en `vmware.md` |
 | Repositorio | S3 (con Object Lock GOVERNANCE y reanudación entre días), SMB, ruta local o Kopia Repository Server |
 | Seguridad | mTLS, TOTP, PBKDF2, auditoría encadenada, canales firmados |
 
@@ -362,6 +364,7 @@ incluido.
 | [`deploy/PRODUCTION.md`](deploy/PRODUCTION.md) | Runbook de producción (PostgreSQL, mTLS, KRS, Caddy) |
 | [`docs/19-roadmap.md`](docs/19-roadmap.md) | Fases y puertas de salida |
 | [`docs/24-motor-sql-server.md`](docs/24-motor-sql-server.md) | Especificación del motor SQL Server (RF-40–46) |
+| [`docs/vmware.md`](docs/vmware.md) | Proveedor VMware: consistencia, cadenas incrementales CBT, restauración, break-glass y nota de marcas |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Cómo contribuir (DCO, tests, estilo) |
 | [`SECURITY.md`](SECURITY.md) | Política de seguridad y cómo reportar vulnerabilidades |
 
@@ -387,8 +390,9 @@ para los smoke tests.
 | 0.5 | PostgreSQL, mTLS estricto, Kopia Repository Server | ✅ completa |
 | 2 | Imagen completa, Windows VSS + exclusión de carpetas, P2V en Proxmox, ISO híbrida de rescate | ✅ completa |
 | 2b | Motores de bases de datos: SQL Server (RF-40–46) y PostgreSQL | ✅ núcleo completo — lab y PITR-PG en curso |
+| 2c | Proveedor VMware: inventario, backup completo + incremental CBT, restore (nueva / in situ / cross), planes y panel | ✅ completa |
 | 3 | Réplica 3-2-1 a S3 con Object Lock, verificación de arranque, HA | ⏳ |
-| 4 | CBT, instant restore, multitenancia | ⏳ |
+| 4 | Instant restore, multitenancia, retención consciente de cadena (CBT VMware publicado en 0.24.0) | ⏳ |
 
 ## 🤝 Contribuir
 
@@ -414,6 +418,12 @@ privado siguiendo [`SECURITY.md`](SECURITY.md) — no abras un issue público.
   SIL OFL 1.1 (ver [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) y
   [`NOTICE`](NOTICE)).
 - **Proxmox VE / PBS**: AGPL-3.0 — se usan por API, no se redistribuye código.
+- **govmomi** (github.com/vmware/govmomi): Apache-2.0 — dependencia Go
+  enlazada para la API de vSphere. Su licencia no concede derechos de marca
+  (§6): «VMware», «vSphere», «ESXi» y «vCenter» son marcas de VMware, Inc.
+  y/o Broadcom Inc., usadas de forma descriptiva para indicar
+  compatibilidad. BDR no está afiliado a, ni patrocinado ni avalado por
+  ellos.
 
 Los detalles completos están en [`NOTICE`](NOTICE).
 
