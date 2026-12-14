@@ -12,6 +12,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -79,6 +80,9 @@ type Agent struct {
 	UpgradeRequestedAt *time.Time `json:"UpgradeRequestedAt,omitempty"`
 	MaintenanceUntil   *time.Time `json:"MaintenanceUntil,omitempty"`
 	MaintenanceReason  string     `json:"MaintenanceReason,omitempty"`
+	// Capabilities: motores anunciados por el agente en su heartbeat
+	// (p. ej. "vmware:v1"). Vacío en agentes anteriores a la negociación.
+	Capabilities []string `json:"Capabilities,omitempty"`
 }
 
 // Plan es un plan de protección.
@@ -205,6 +209,8 @@ type RestorePoint struct {
 	SQL *SQLBackupMeta `json:"SQL,omitempty"`
 	// PG: metadatos del motor PostgreSQL (Kind "pg"); nil en el resto.
 	PG *PGBackupMeta `json:"PG,omitempty"`
+	// VMware: metadatos del proveedor VMware (Kind "vmware"); nil en el resto.
+	VMware *VMwareBackupMeta `json:"VMware,omitempty"`
 }
 
 // SQLInventorySnapshot es la caché del inventario de bases de una
@@ -269,8 +275,33 @@ type SQLPlan struct {
 	UpdatedAt       time.Time `json:"UpdatedAt"`
 }
 
-// SQLBackupMeta guarda lo propio de un punto de restauración SQL Server:
-// instancia/base, tipo de backup, LSNs (numeric(25,0) como texto) y flags
+// VMwarePlan es un plan programado de backup de una VM VMware (modelo plano
+// como SQLPlan): cron, modo de consistencia, tipo (full|incremental CBT) y
+// destino. El servidor crea el job BACKUP_VMWARE cuando el plan vence.
+type VMwarePlan struct {
+	ID              string    `json:"ID"`
+	InstanceID      string    `json:"InstanceID"` // instancia VMware (worker)
+	VMMoRef         string    `json:"VMMoRef"`
+	VMInstanceUUID  string    `json:"VMInstanceUUID,omitempty"` // identity drift guard
+	VMName          string    `json:"VMName,omitempty"`
+	BackupType      string    `json:"BackupType,omitempty"` // full | incremental
+	ConsistencyMode string    `json:"ConsistencyMode,omitempty"`
+	EnableCBT       bool      `json:"EnableCBT,omitempty"`
+	Schedule        string    `json:"Schedule"` // cron
+	Timezone        string    `json:"Timezone,omitempty"`
+	Window          string    `json:"Window,omitempty"` // "HH:MM-HH:MM" opcional
+	StorageTargetID string    `json:"StorageTargetID"`
+	RetentionDays   int       `json:"RetentionDays,omitempty"` // 0 = el del destino
+	Enabled         bool      `json:"Enabled"`
+	RPOHours        int       `json:"RPOHours,omitempty"`
+	LastJobID       string    `json:"LastJobID,omitempty"`
+	LastJobState    string    `json:"LastJobState,omitempty"`
+	NextRunAt       time.Time `json:"NextRunAt,omitempty"`
+	CreatedAt       time.Time `json:"CreatedAt"`
+	UpdatedAt       time.Time `json:"UpdatedAt"`
+}
+
+// SQLBackupMeta guarda lo propio de un punto de restauración SQL Server:// instancia/base, tipo de backup, LSNs (numeric(25,0) como texto) y flags
 // de integridad. Los LSN permiten seleccionar la cadena para PITR.
 type SQLBackupMeta struct {
 	Instance    string `json:"Instance"` // host o host\instancia consultada
@@ -466,6 +497,69 @@ type PVEInstance struct {
 	AgentID string `json:"AgentID,omitempty"`
 }
 
+// VMwareBackupMeta guarda lo propio de un punto de restauración VMware
+// (Kind "vmware"): identidad de la VM, tipo de backup y cadena incremental.
+type VMwareBackupMeta struct {
+	InstanceID    string `json:"InstanceID"`
+	VMMoRef       string `json:"VMMoRef"`
+	VMInstanceUUID string `json:"VMInstanceUUID,omitempty"`
+	VMBiosUUID    string `json:"VMBiosUUID,omitempty"`
+	Name          string `json:"Name,omitempty"`
+	BackupType    string `json:"BackupType,omitempty"` // full | incremental
+	Consistency   string `json:"Consistency,omitempty"`
+	// ManifestID: manifest_id del punto (no solo la clave). La protección de
+	// cadena compara este id con los parent/base de los descendientes.
+	ManifestID string `json:"ManifestID,omitempty"`
+	// Cadena incremental (fase 8): secuencia y referencias base/padre.
+	Sequence          int    `json:"Sequence,omitempty"`
+	BaseManifestID    string `json:"BaseManifestID,omitempty"`
+	BaseManifestKey   string `json:"BaseManifestKey,omitempty"`
+	ParentManifestID  string `json:"ParentManifestID,omitempty"`
+	ParentManifestKey string `json:"ParentManifestKey,omitempty"`
+}
+
+// VMwareInventorySnapshot es la caché del inventario de una instancia
+// VMware en el plano de control, actualizada cuando un job VMWARE_INVENTORY
+// termina bien. La usa el panel para poblar la vista de inventario.
+type VMwareInventorySnapshot struct {
+	InstanceID  string          `json:"InstanceID"`
+	CollectedAt time.Time       `json:"CollectedAt"`
+	Type        string          `json:"Type,omitempty"`
+	Data        json.RawMessage `json:"Data"` // contracts.VMwareInventory serializado
+}
+
+// VMwareInstance es una conexión a ESXi standalone o vCenter registrada para
+// inventario y operación desde el panel (proveedor VMware vía govmomi). La
+// contraseña viaja cifrada (PasswordEnc, secrets.Box). Las credenciales NO
+// viajan en los payloads de job: el agente las solicita vinculadas al job
+// activo por GET /agent/jobs/{id}/vmware-credentials.
+type VMwareInstance struct {
+	ID        string `json:"ID"`
+	Name      string `json:"Name"`
+	// Type: esxi | vcenter. Vacío hasta la primera prueba de conexión.
+	Type   string `json:"Type,omitempty"`
+	URL    string `json:"URL"`
+	Username string `json:"Username"`
+	PasswordEnc string `json:"PasswordEnc"`
+	// VerifyTLS: validación del certificado del servidor (true recomendado;
+	// CAPEM aporta la CA privada cuando no es de confianza pública).
+	VerifyTLS bool   `json:"VerifyTLS"`
+	CAPEM     string `json:"CAPEM,omitempty"`
+	// AgentID del agente/worker con conectividad hacia este endpoint: el
+	// agente NO necesita correr en el hipervisor. Vacío = sin agente.
+	AgentID string `json:"AgentID,omitempty"`
+	// MaxConcurrentNFC acota transferencias NFC simultáneas por host
+	// (hostd admite pocas sesiones NFC). 0 = defecto (2).
+	MaxConcurrentNFC int `json:"MaxConcurrentNFC,omitempty"`
+	CreatedAt        time.Time `json:"CreatedAt"`
+	UpdatedAt        time.Time `json:"UpdatedAt"`
+	// Resultado de la última prueba de conexión (VMWARE_TEST).
+	LastVerifiedAt *time.Time `json:"LastVerifiedAt,omitempty"`
+	LastCheck      string     `json:"LastCheck,omitempty"`
+	LastType       string     `json:"LastType,omitempty"`
+	LastVersion    string     `json:"LastVersion,omitempty"`
+}
+
 // StorageTarget es un destino de réplica/remoto para los backups del plano
 // de control: S3-compatible (MinIO, AWS, Wasabi…), ruta física local/NFS o
 // compartida SMB (//servidor/recurso). El secreto viaja cifrado. ObjectLock
@@ -627,6 +721,9 @@ type State struct {
 	RepoCreds        map[string]*RepoCredential       `json:"repository_credentials"`
 	Schedule         map[string]*ScheduleEntry        `json:"schedule"`
 	PVE              map[string]*PVEInstance          `json:"proxmox_instances"`
+	VMware           map[string]*VMwareInstance       `json:"vmware_instances,omitempty"`
+	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
+	VMwarePlans      map[string]*VMwarePlan           `json:"vmware_plans,omitempty"`
 	Storage          map[string]*StorageTarget        `json:"storage_targets"`
 	TerminalSessions map[string]*TerminalSession      `json:"terminal_sessions,omitempty"`
 	ScreenSessions   map[string]*ScreenSession        `json:"screen_sessions,omitempty"`
@@ -697,6 +794,15 @@ func (s *State) ensureMaps() {
 	}
 	if s.PVE == nil {
 		s.PVE = map[string]*PVEInstance{}
+	}
+	if s.VMware == nil {
+		s.VMware = map[string]*VMwareInstance{}
+	}
+	if s.VMwareInventories == nil {
+		s.VMwareInventories = map[string]*VMwareInventorySnapshot{}
+	}
+	if s.VMwarePlans == nil {
+		s.VMwarePlans = map[string]*VMwarePlan{}
 	}
 	if s.Storage == nil {
 		s.Storage = map[string]*StorageTarget{}

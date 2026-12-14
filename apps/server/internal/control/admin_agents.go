@@ -91,6 +91,7 @@ func (s *Server) agentView(st *store.State, a *store.Agent, now time.Time) contr
 		RevokedReason:      a.RevokedReason,
 		CertExpiresAt:      a.CertNotAfter,
 		UpgradeRequestedAt: a.UpgradeRequestedAt,
+		Capabilities:       a.Capabilities,
 	}
 	if inMaint, until, reason := s.agentInMaintenance(st, a.ID, now); inMaint {
 		v.InMaintenance = true

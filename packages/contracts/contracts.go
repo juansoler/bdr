@@ -117,6 +117,11 @@ type HeartbeatRequest struct {
 	State        string         `json:"state"`
 	CurrentJobID string         `json:"current_job_id,omitempty"`
 	Metrics      map[string]any `json:"metrics,omitempty"`
+	// Capabilities anuncia los motores que soporta el agente
+	// (negociación servidor↔agente: el servidor no asigna trabajos a
+	// agentes sin la capacidad correspondiente). Los agentes antiguos no
+	// lo envían (decodificador JSON tolerante) y quedan sin capacidades.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // HeartbeatResponse indica al agente qué hacer a continuación.
@@ -186,6 +191,9 @@ type AgentView struct {
 	MaintenanceReason  string     `json:"maintenance_reason,omitempty"`
 	InMaintenance      bool       `json:"in_maintenance,omitempty"`
 	RPOBreached        bool       `json:"rpo_breached,omitempty"`
+	// Capabilities: motores anunciados por el agente en el heartbeat
+	// (p. ej. "vmware:v1"). Vacío en agentes antiguos.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // AgentList es la respuesta de GET /api/v1/admin/agents.
@@ -1044,6 +1052,54 @@ type SQLPlanView struct {
 	NextVerifyAt    *time.Time `json:"next_verify_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// VMwarePlanRequest es el cuerpo de creación/actualización de un plan
+// programado de backup VMware (POST/PATCH /api/v1/admin/vmware/plans).
+type VMwarePlanRequest struct {
+	InstanceID      string `json:"instance_id"`
+	VMMoRef         string `json:"vm_moref"`
+	VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
+	VMName          string `json:"vm_name,omitempty"`
+	BackupType      string `json:"backup_type,omitempty"` // full | incremental
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
+	EnableCBT       *bool  `json:"enable_cbt,omitempty"` // nil = true
+	Schedule        string `json:"schedule"`             // cron
+	Timezone        string `json:"timezone,omitempty"`
+	Window          string `json:"window,omitempty"`
+	StorageTargetID string `json:"storage_target_id"`
+	RetentionDays   int    `json:"retention_days,omitempty"`
+	Enabled         *bool  `json:"enabled,omitempty"` // nil = true
+	RPOHours        int    `json:"rpo_hours,omitempty"`
+}
+
+// VMwarePlanView es la vista de un plan VMware para la API y el panel.
+type VMwarePlanView struct {
+	ID              string     `json:"id"`
+	InstanceID      string     `json:"instance_id"`
+	InstanceName    string     `json:"instance_name,omitempty"`
+	VMMoRef         string     `json:"vm_moref"`
+	VMName          string     `json:"vm_name,omitempty"`
+	BackupType      string     `json:"backup_type,omitempty"`
+	ConsistencyMode string     `json:"consistency_mode,omitempty"`
+	EnableCBT       bool       `json:"enable_cbt"`
+	Schedule        string     `json:"schedule"`
+	Timezone        string     `json:"timezone,omitempty"`
+	Window          string     `json:"window,omitempty"`
+	StorageTargetID string     `json:"storage_target_id"`
+	RetentionDays   int        `json:"retention_days,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	RPOHours        int        `json:"rpo_hours,omitempty"`
+	LastJobID       string     `json:"last_job_id,omitempty"`
+	LastJobState    string     `json:"last_job_state,omitempty"`
+	NextRunAt       *time.Time `json:"next_run_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// VMwarePlanList es la respuesta de GET /api/v1/admin/vmware/plans.
+type VMwarePlanList struct {
+	Items []VMwarePlanView `json:"items"`
 }
 
 // ImageJobResult es el resultado de un job BACKUP_IMAGE.

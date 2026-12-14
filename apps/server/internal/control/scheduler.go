@@ -52,6 +52,7 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	var due []launch
 	var sqlDue []string
 	var sqlVerifyDue []string
+	var vmwareDue []string
 	var offlineAlerts []notifPayload
 	var expiredJobs []string
 
@@ -185,6 +186,27 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 			}
 			sqlVerifyDue = append(sqlVerifyDue, p.ID)
 		}
+
+		// 6. Planes VMware vencidos (fase 9): modelo plano como SQL.
+		for _, p := range st.VMwarePlans {
+			if !p.Enabled || p.NextRunAt.IsZero() || p.NextRunAt.After(now) {
+				continue
+			}
+			inst := st.VMware[p.InstanceID]
+			if inst == nil || inst.AgentID == "" || !agentActive(st, inst.AgentID) {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, inst.AgentID, now); inMaint {
+				continue
+			}
+			if tg := st.Storage[p.StorageTargetID]; tg == nil || !tg.Enabled {
+				continue // destino inválido: no lanzar ni avanzar
+			}
+			if _, busy := vmwareVMBusy(st, p.InstanceID, p.VMMoRef); busy || agentBusy(st, inst.AgentID) {
+				continue // reintenta en el próximo tick sin avanzar
+			}
+			vmwareDue = append(vmwareDue, p.ID)
+		}
 		return nil
 	})
 	if err != nil {
@@ -250,6 +272,11 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	// Verificaciones programadas de planes SQL.
 	for _, id := range sqlVerifyDue {
 		s.launchSQLVerifyScheduled(ctx, id, now)
+	}
+
+	// Planes VMware vencidos.
+	for _, id := range vmwareDue {
+		s.launchVMwareScheduled(ctx, id, now)
 	}
 
 	// Alertas de offline.
@@ -391,6 +418,72 @@ func (s *Server) launchSQLScheduled(ctx context.Context, planID string, now time
 	})
 	if err == nil {
 		s.Logger.Info("job SQL programado creado", "plan_id", planID)
+	}
+}
+
+// launchVMwareScheduled crea el job BACKUP_VMWARE de un plan VMware vencido
+// y avanza su NextRunAt. El incremental encadena con el último punto de la
+// VM en el MISMO destino (buildVMwareBackupPayload); si CBT no es posible el
+// agente degrada a full y lo declara en el resultado.
+func (s *Server) launchVMwareScheduled(ctx context.Context, planID string, now time.Time) {
+	err := s.Store.Update(ctx, func(st *store.State) error {
+		p := st.VMwarePlans[planID]
+		if p == nil || !p.Enabled {
+			return errAbort
+		}
+		inst := st.VMware[p.InstanceID]
+		if inst == nil || inst.AgentID == "" || !agentActive(st, inst.AgentID) {
+			return errAbort
+		}
+		agent := st.Agents[inst.AgentID]
+		if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+			return errAbort
+		}
+		if p.BackupType == "incremental" && !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMwareCBT) {
+			return errAbort
+		}
+		if _, busy := vmwareVMBusy(st, p.InstanceID, p.VMMoRef); busy || agentBusy(st, inst.AgentID) {
+			// Reintenta en el próximo tick; no avanza la programación.
+			return errAbort
+		}
+		tg := st.Storage[p.StorageTargetID]
+		if tg == nil || !tg.Enabled {
+			return errAbort
+		}
+		retentionDays := p.RetentionDays
+		if retentionDays == 0 {
+			retentionDays = tg.RetentionDays
+		}
+		payload, perr := buildVMwareBackupPayload(st, p.InstanceID, p.VMMoRef, buildVMwareBackupOpts{
+			name:            p.VMName,
+			vmInstanceUUID:  p.VMInstanceUUID,
+			storageTargetID: p.StorageTargetID,
+			retentionDays:   retentionDays,
+			consistency:     p.ConsistencyMode,
+			backupType:      p.BackupType,
+			enableCBT:       p.EnableCBT,
+		})
+		if perr != nil {
+			return perr
+		}
+		id, _ := newID()
+		pj, _ := json.Marshal(payload)
+		st.Jobs[id] = &store.Job{
+			ID: id, Type: contracts.JobTypeVMwareBackup, State: store.JobPending,
+			AgentID: inst.AgentID, PlanID: p.ID, Trigger: "schedule",
+			Payload: pj, MaxAttempts: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: id, Kind: "state", State: store.JobPending, At: now})
+		p.LastJobID = id
+		p.LastJobState = store.JobPending
+		p.UpdatedAt = now
+		if sch, err := cron.Parse(p.Schedule); err == nil {
+			p.NextRunAt = sch.Next(now.In(timeZone(p.Timezone)))
+		}
+		return nil
+	})
+	if err == nil {
+		s.Logger.Info("job VMware programado creado", "plan_id", planID)
 	}
 }
 

@@ -86,7 +86,7 @@ func (s *Server) restorePointVerify(w http.ResponseWriter, r *http.Request, id s
 				"Los destinos SMB no admiten verificación directa de Kopia")
 			return
 		}
-	case "image", "vm", "lxc":
+	case "image", "vm", "lxc", "vmware":
 		if target == nil {
 			s.problem(w, r, http.StatusConflict, "E_REPO_UNCONFIGURED",
 				"El punto no tiene un destino de almacenamiento accesible")
@@ -119,7 +119,7 @@ func (s *Server) verifyRestorePoint(rp *store.RestorePoint, target *store.Storag
 	switch rp.Kind {
 	case "file":
 		detail, err = s.verifyFileRestorePoint(ctx, rp, target, filesPercent)
-	case "image", "vm", "lxc":
+	case "image", "vm", "lxc", "vmware":
 		detail, err = s.verifyObjectRestorePoint(ctx, rp, target, filesPercent)
 	}
 

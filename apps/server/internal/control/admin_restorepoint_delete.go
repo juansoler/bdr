@@ -8,6 +8,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,17 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
+
+// chainProtectedError rechaza el borrado de un punto del que dependen otros
+// puntos de la cadena incremental (su restauración hereda blobs y ChangeIds).
+type chainProtectedError struct {
+	dependents []string
+}
+
+func (e *chainProtectedError) Error() string {
+	return fmt.Sprintf("el punto es base/padre de la cadena incremental de %s: borra primero los incrementales dependientes",
+		strings.Join(e.dependents, ", "))
+}
 
 // restorePointDelete procesa DELETE /api/v1/admin/restore-points/{id}.
 // Requiere rol admin: borra datos de backup de forma irreversible.
@@ -43,6 +55,13 @@ func (s *Server) restorePointDelete(w http.ResponseWriter, r *http.Request, id s
 		if x == nil {
 			return store.ErrNotFound
 		}
+		// Protección de cadena incremental VMware: borrar la base o el padre
+		// deja incrementales irrecuperables (heredan sus blobs/ChangeIds).
+		if x.Kind == "vmware" {
+			if deps := vmwareChainDependents(st, x); len(deps) > 0 {
+				return &chainProtectedError{dependents: deps}
+			}
+		}
 		rp = *x
 		if rp.TargetID != "" {
 			t := st.Storage[rp.TargetID]
@@ -55,6 +74,11 @@ func (s *Server) restorePointDelete(w http.ResponseWriter, r *http.Request, id s
 		return nil
 	})
 	if err != nil {
+		var cpe *chainProtectedError
+		if errors.As(err, &cpe) {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", cpe.Error())
+			return
+		}
 		if err == store.ErrNotFound {
 			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Punto de restauración no encontrado")
 		} else {
@@ -67,8 +91,8 @@ func (s *Server) restorePointDelete(w http.ResponseWriter, r *http.Request, id s
 	switch rp.Kind {
 	case "file":
 		detail, err = s.deleteFileRestorePoint(r.Context(), &rp, target)
-	case "image", "vm", "lxc":
-		detail, err = s.deleteObjectsRestorePoint(r.Context(), target, rp.SnapshotID)
+	case "image", "vm", "lxc", "vmware":
+		detail, err = s.deleteObjectsRestorePoint(r.Context(), target, &rp)
 	default:
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
 			"tipo de punto de restauración no soportado: "+rp.Kind)
@@ -124,7 +148,13 @@ func (s *Server) deleteFileRestorePoint(ctx context.Context, rp *store.RestorePo
 // deleteObjectsRestorePoint borra los objetos (manifiesto + segmentos) de un
 // punto image/vm/lxc en el destino S3, filesystem o SMB. Los objetos bajo
 // Object Lock GOVERNANCE se borran con bypass si las credenciales lo permiten.
-func (s *Server) deleteObjectsRestorePoint(ctx context.Context, target *store.StorageTarget, manifestKey string) (string, error) {
+//
+// En un incremental VMware solo son EXCLUSIVOS de este punto los blobs de
+// changed_ranges: el resto de streams los hereda del padre y borrarlos
+// rompería la cadena. Además se excluyen los blobs aún referenciados por
+// otros manifiestos del mismo destino.
+func (s *Server) deleteObjectsRestorePoint(ctx context.Context, target *store.StorageTarget, rp *store.RestorePoint) (string, error) {
+	manifestKey := rp.SnapshotID
 	if target == nil {
 		return "", fmt.Errorf("el punto no tiene destino de almacenamiento asociado")
 	}
@@ -132,19 +162,47 @@ func (s *Server) deleteObjectsRestorePoint(ctx context.Context, target *store.St
 		return "", fmt.Errorf("clave del manifiesto inválida: %q", manifestKey)
 	}
 	keys := []string{manifestKey}
+	var m pkgimg.Manifest
 	// Segmentos referenciados por el manifiesto (best-effort: si el
 	// manifiesto no se puede leer, se borra solo el propio manifiesto).
 	if data, err := s.readTargetObject(ctx, target, manifestKey); err == nil {
-		var m pkgimg.Manifest
 		if json.Unmarshal(data, &m) == nil {
-			for _, st := range m.Streams {
-				if validObjectKey(st.Blob) && st.Blob != manifestKey {
-					keys = append(keys, st.Blob)
+			if m.BackupType == pkgimg.BackupTypeIncremental {
+				// Solo los blobs propios (rangos nuevos), excluyendo los que
+				// otros puntos siguen referenciando (incluido el padre).
+				inUse, complete := s.vmwareBlobsInUse(ctx, target, rp.ID)
+				if !complete {
+					// Sin certeza de qué blobs están en uso, no se toca ninguno:
+					// el manifiesto se borra y los blobs quedan (huérfanos
+					// seguros) antes que romper otra cadena.
+					return s.deleteObjectsOnly(ctx, target, keys)
+				}
+				own := map[string]bool{}
+				for _, r := range m.ChangedRanges {
+					if validObjectKey(r.Blob) {
+						own[r.Blob] = true
+					}
+				}
+				keys = []string{manifestKey}
+				for b := range own {
+					if !inUse[b] && b != manifestKey {
+						keys = append(keys, b)
+					}
+				}
+			} else {
+				for _, st := range m.Streams {
+					if validObjectKey(st.Blob) && st.Blob != manifestKey {
+						keys = append(keys, st.Blob)
+					}
 				}
 			}
 		}
 	}
+	return s.deleteObjectsOnly(ctx, target, keys)
+}
 
+// deleteObjectsOnly ejecuta el borrado físico de las claves indicadas.
+func (s *Server) deleteObjectsOnly(ctx context.Context, target *store.StorageTarget, keys []string) (string, error) {
 	var deleted int
 	var failures []string
 	switch {
@@ -185,6 +243,50 @@ func (s *Server) deleteObjectsRestorePoint(ctx context.Context, target *store.St
 			len(failures), len(keys), target.Name, lockHint(failures))
 	}
 	return fmt.Sprintf("%d objetos borrados del destino %s", deleted, target.Name), nil
+}
+
+// vmwareBlobsInUse devuelve el conjunto de blobs referenciados por otros
+// manifiestos VMware del mismo destino (padre, hermanos, descendientes) y
+// complete=false si algún manifiesto no se pudo leer (borrado conservador).
+func (s *Server) vmwareBlobsInUse(ctx context.Context, target *store.StorageTarget, excludeID string) (map[string]bool, bool) {
+	out := map[string]bool{}
+	var keys []string
+	err := s.Store.View(ctx, func(st *store.State) error {
+		for _, rp := range st.RestorePoints {
+			if rp == nil || rp.ID == excludeID || rp.Kind != "vmware" {
+				continue
+			}
+			if target != nil && rp.TargetID != target.ID {
+				continue
+			}
+			if rp.SnapshotID != "" {
+				keys = append(keys, rp.SnapshotID)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return out, false
+	}
+	for _, k := range keys {
+		if !validObjectKey(k) {
+			continue
+		}
+		data, rerr := s.readTargetObject(ctx, target, k)
+		if rerr != nil {
+			return out, false
+		}
+		var m pkgimg.Manifest
+		if json.Unmarshal(data, &m) != nil {
+			return out, false
+		}
+		for _, st := range m.Streams {
+			if validObjectKey(st.Blob) {
+				out[st.Blob] = true
+			}
+		}
+	}
+	return out, true
 }
 
 // readTargetObject lee un objeto del destino (S3, filesystem o SMB).

@@ -5,6 +5,8 @@
 // El esquema JSON de referencia es docs/esquemas/manifest-v1.schema.json.
 // Los tipos siguen exactamente el esquema para que la serialización JSON
 // sea compatible con el restaurador y con cualquier herramienta externa.
+// La v2 (docs/esquemas/manifest-v2.schema.json, manifest_v2.go) amplía el
+// manifiesto con el proveedor VMware sin alterar la v1.
 package image
 
 import (
@@ -188,6 +190,20 @@ type Manifest struct {
 	// LXC se rellena cuando la captura es de un contenedor (Kind "lxc"):
 	// un único stream con el archivo vzdump (tar.zst) por segmentos.
 	LXC *LXC `json:"lxc,omitempty"`
+
+	// --- v2 (schema_version 2, proveedor VMware): campos opcionales que
+	// los lectores v1 antiguos rechazan por schema_version y que los JSON
+	// decodificadores de esta versión ignoran si están ausentes. ---
+	// Provider identifica el proveedor de virtualización (v2: "vmware").
+	Provider string `json:"provider,omitempty"`
+	// BackupType: full | incremental (v2).
+	BackupType string `json:"backup_type,omitempty"`
+	// Chain referencia la cadena incremental (solo incremental).
+	Chain *BackupChain `json:"chain,omitempty"`
+	// ChangedRanges: rangos modificados con sus blobs (solo incremental).
+	ChangedRanges []ChangedRange `json:"changed_ranges,omitempty"`
+	// VMware contiene los metadatos de la VM capturada (solo v2).
+	VMware *VMwareVMInfo `json:"vmware,omitempty"`
 }
 
 // Validate comprueba los invariantes básicos del manifiesto.
@@ -200,14 +216,36 @@ func (m *Manifest) Validate() error { return m.validate(true) }
 func (m *Manifest) ValidateForRestore() error { return m.validate(false) }
 
 func (m *Manifest) validate(requireAgentID bool) error {
-	if m.SchemaVersion != SchemaVersion {
-		return fmt.Errorf("schema_version %d ≠ %d", m.SchemaVersion, SchemaVersion)
+	switch m.SchemaVersion {
+	case SchemaVersion:
+		return m.validateV1(requireAgentID)
+	case SchemaVersionV2:
+		// v2 comparte los invariantes comunes y añade los suyos.
+		if err := m.validateCommon(requireAgentID); err != nil {
+			return err
+		}
+		return m.validateV2()
+	default:
+		return fmt.Errorf("schema_version %d ≠ %d (o %d)", m.SchemaVersion, SchemaVersion, SchemaVersionV2)
+	}
+}
+
+// validateV1 son los invariantes históricos del manifiesto v1 (sin cambios).
+func (m *Manifest) validateV1(requireAgentID bool) error {
+	if err := m.validateCommon(requireAgentID); err != nil {
+		return err
 	}
 	switch m.Kind {
 	case "image", "vm", "lxc":
 	default:
 		return fmt.Errorf("kind debe ser \"image\", \"vm\" o \"lxc\", got %q", m.Kind)
 	}
+	return nil
+}
+
+// validateCommon son los invariantes compartidos por v1 y v2 (el bloque de
+// validación original de la v1, sin el switch de kind).
+func (m *Manifest) validateCommon(requireAgentID bool) error {
 	var missing []string
 	if m.ManifestID == "" {
 		missing = append(missing, "manifest_id")

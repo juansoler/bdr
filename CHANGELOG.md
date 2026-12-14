@@ -2,6 +2,204 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [Sin publicar]
+
+## [0.24.0] - 2026-12-14
+
+### Añadido
+
+- **Proveedores VMware (fases 1-7/10 - ESXi standalone y vCenter vía govmomi)**:
+  - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
+    conexión HTTPS con verificación TLS por defecto y CA privada opcional,
+    detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
+    garantizado, semáforo NFC por host (`max_concurrent_nfc`, defecto 2) y
+    catálogo de errores `E_VMWARE_*` con detección explícita del ESXi
+    gratuito (`E_VMWARE_LICENSE_RESTRICTED`).
+  - Nuevos tipos de job `VMWARE_TEST` / `VMWARE_INVENTORY` /
+    `BACKUP_VMWARE` / `RESTORE_VMWARE` (los agentes sin el proveedor
+    responden `E_JOB_TYPE` como el resto de motores). Fase 1 cablea
+    `VMWARE_TEST` de punta a punta.
+  - **Negociación de capacidades**: el agente anuncia sus motores en el
+    heartbeat (`capabilities`, p. ej. `vmware:v1`); el servidor rechaza
+    asignar jobs VMware a agentes sin la capacidad (y consume con
+    `E_AGENT_CAPABILITY` el job ya encolado, como red de seguridad).
+  - **Credenciales efímeras**: las contraseñas de VMware no viajan en los
+    payloads (se persisten selladas con secrets.Box); el agente las obtiene
+    por `GET /agent/jobs/{job_id}/vmware-credentials?role=source|target`,
+    vinculado al job activo del agente autenticado (rol `target` solo para
+    el restore, preparación cross-vCenter).
+  - **API de administración** `/api/v1/admin/vmware/instances`: CRUD de
+    conexiones (HTTPS obligatorio salvo loopback, CA PEM opcional,
+    `verify_tls`, agente vinculado) y disparo de la prueba de conexión;
+    el resultado del `VMWARE_TEST` actualiza el estado y la ficha del
+    producto de la instancia.
+  - **Inventario completo (fase 2)**: job `VMWARE_INVENTORY` vía
+    PropertyCollector — datacenters, clústeres (HA/DRS), hosts, VMs
+    (MoRef/UUIDs, hardware, firmware, Secure Boot, vTPM, CBT, VMware Tools,
+    discos con backing/thin/RDM/mode, controladoras, NICs con dvpg resuelto
+    por UUID de switch, snapshots existentes), datastores y redes. El
+    inventario viaja gzip+base64 en el resultado del job y queda cacheado
+    por instancia (`GET /admin/vmware/instances/{id}/inventory`). Los
+    discos no respaldables (RDM, raw) se marcan `supported=false` con su
+    motivo: nunca se ignoran en silencio.
+  - **Manifiesto v2 (fase 3)**: `schema_version: 2` con `provider: vmware`,
+    metadatos completos de la VM (identidad MoRef/UUIDs, hardware,
+    firmware/Secure Boot/vTPM/cifrado, origen, controladoras, redes, discos
+    con su backing) y estructura de cadena incremental CBT (`backup_type`,
+    `chain`, `changed_ranges`, `change_ids`). La v1 queda inmutable: sigue
+    validando igual y los lectores antiguos rechazan la v2 por
+    `schema_version`. Esquema JSON `docs/esquemas/manifest-v2.schema.json`
+    con test de cobertura de campos.
+  - **Mapeo inventario→manifiesto** (`vmware/mapping.go`): conversión pura
+    de `VMwareVM` a manifiesto v2, con discos respaldables índice a índice y
+    exclusión explícita de los no respaldados.
+  - **Backup completo de VM apagada (fase 4)**: job `BACKUP_VMWARE` vía
+    lease NFC de exportación (`ExportVm`) con semáforo por host
+    (`max_concurrent_nfc`), renovación periódica del lease, liberación
+    garantizada (Complete/Abort) y flujo streaming de punta a punta:
+    NFC → decodificador VMDK `streamOptimized` (grains zlib con memoria
+    acotada y huecos rellenados a cero) o raw → motor común de segmentación
+    (runs dispersos, ceros, SHA-256) → destino S3/filesystem/SMB →
+    manifiesto v2 sellado. Reanudación incremental y prefijo de limpieza en
+    fallo heredados del motor. La VM debe estar apagada (el backup en
+    caliente llega en fase 5) y la identidad se valida contra el
+    `instance_uuid` del payload. El resultado registra el restore point
+    kind `vmware` con sus metadatos (borrado y verificación en reposo
+    soportados). Los tests E2E usan fixtures `streamOptimized` reales
+    (writer oficial de govmomi); el checkpoint en laboratorio ESXi real
+    queda pendiente antes de dar por validada la ruta NFC (Fase 0).
+- **Checkpoint de laboratorio ESXi real (Fase 0/4, validado contra ESXi
+  9.1.0 standalone)** con hallazgos que ya están corregidos en el producto:
+  - `SessionIsActive` de govmomi no funciona contra ESXi standalone
+    (solo vCenter): el reuso de conexión usaba `currentSession` (fiable en
+    ambos) — antes, un segundo `Connect` cerraba y reconectaba la sesión
+    invalidando los objetos govmomi capturados (`NotAuthenticated`).
+  - Certificados autofirmados de ESXi sin IP SANs: la conexión por IP
+    verifica TLS por **pinning de huella** (`thumbprint` en la instancia y
+    en las credenciales efímeras, SHA-1/SHA-256, sin desactivar la
+    verificación).
+  - El lease NFC en ESXi standalone no expone el device key numérico (usa
+    rutas tipo `/5/ParaVirtualSCSIController0:0`): el mapeo disco↔dispositivo
+    se hace por orden de device keys de la VM.
+  - Las URLs NFC traen host comodín (`https://*/ha-nfc/…`): se sustituye por
+    el host real antes de descargar.
+  - **Confirmado**: ESXi sirve el disco de una VM apagada por NFC en formato
+    **raw** (tamaño virtual exacto); el decodificador `streamOptimized`
+    cubre el caso con snapshots (validado con roundtrip).
+  - Tests de laboratorio opt-in (`BDR_VMWARE_LAB_*`) con credenciales solo
+    por entorno, nunca en el repositorio: conexión, inventario, probe NFC y
+    **backup E2E real** (GetVM → manifiesto v2 → NFC → segmentación →
+    destino filesystem → sello y verificación de blobs).
+  - **Backup de VM en producción (fase 5)** — modos de consistencia explícitos:
+    `cold` (VM apagada), `shutdown` (apagado limpio con VMware Tools →
+    captura → arranque, con política `on_shutdown_fail=poweroff` que
+    declara crash_consistent si no hay Tools), `snapshot` (encendida,
+    snapshot BDR crash-consistent) y `quiesce` (encendida, quiescing →
+    filesystem_consistent, con política `on_quiesce_fail`). Nivel de
+    consistencia REAL estampado en el manifiesto — nunca se presumen.
+  - **Ciclo de vida de snapshots BDR** (`vmware/snapshot.go`): prefijo
+    `bdr-vmware-snap-*`, eliminación garantizada con consolidación,
+    detector de huérfanos de intentos caídos (con margen de gracia para no
+    tocar jobs en curso) y NUNCA se alteran snapshots ajenos. El borrado es
+    por MoRef del snapshot (el nombre puede resolver duplicados).
+  - **Hallazgos de lab incorporados**: `ExportSnapshot` y el export NFC de
+    VMs encendidas no están soportados en ESXi standalone — el flujo hot
+    standalone es el modo `shutdown`; `snapshot`/`quiesce` quedan para
+    vCenter (con fallback documentado). El error de VMware Tools ausente se
+    mapea a `E_VMWARE_QUIESCE`.
+  - **Restore new (fase 6, validado E2E contra ESXi real)**: job
+    `RESTORE_VMWARE` modo `new` — los discos se suben al datastore por la
+    **API HTTP del datastore** (descriptor vmfs + flat en streaming directo
+    desde los blobs del destino, sin OvfManager — degradado en standalone —
+    y sin ficheros temporales locales) y la VM se crea con `CreateVM_Task`
+    aplicando la topología REAL del manifiesto en un solo spec: controladoras
+    originales con sus buses, discos en su unidad, CPU/RAM, firmware y NICs
+    con MAC nuevas y desconectadas por defecto. Verificación post-restore
+    opcional (relectura por NFC, duplica el RTO) y limpieza garantizada:
+    restore idempotente por nombre (destruye VM y directorio del datastore
+    de un restore anterior), fallo → destruye la VM parcial. Confirmado en
+    lab: ciclo completo backup 2 GiB → restore → VM verificada (4 min).
+  - **Restore in_place (fase 7)**: `RESTORE_VMWARE` modo `in_place`
+    sobrescribe los discos de una VM **existente** conservando su identidad
+    (MoRef, hardware, NICs, MAC). Los VMDK restaurados se suben en streaming
+    al mismo datastore y directorio de cada disco original (nombres
+    `bdr-restore-*`) y se aplican en **una única `ReconfigVM_Task` atómica**:
+    detach de los discos actuales conservando sus ficheros + attach de los
+    nuevos con la misma controladora y unidad. Si la reconfiguración falla,
+    la VM queda intacta (rollback verificado) y se limpian los ficheros
+    nuevos; al éxito se borran los VMDK antiguos (descriptor + `-flat`) y,
+    opcionalmente, se verifica y se enciende. Requisitos explícitos:
+    `confirm_destructive=true`, misma topología de discos, `target_vmid`
+    válido y **sin snapshots** (una cadena referenciada no se puede
+    sustituir sin corromperla: se pide consolidar). Los discos no
+    respaldables (RDM/raw) no se tocan. Reintento idempotente por disco
+    (limpia restos previos). Además, **bloqueo anti-concurrencia**: el
+    servidor rechaza con `E_VALIDATION` un backup/restore mientras otro job
+    VMware opera sobre la misma VM.
+  - **Backup incremental CBT (fase 8)**: job `BACKUP_VMWARE` con
+    `backup_type=incremental` encadenado al último punto de la VM en el
+    MISMO destino.
+    - `QueryChangedDiskAreas` con el ChangeId persistido en el manifiesto
+      padre (vía `methods.QueryChangedDiskAreas`, sin exigir un snapshot
+      base vivo) y rangos alineados a frontera de segmento (16 MiB).
+    - El incremental **cubre cada disco completo**: los segmentos no
+      modificados heredan stream y blob del padre; los modificados se
+      re-capturan. `VerifyStructure` y el restore funcionan por punto sin
+      reconstruir cadenas; `changed_ranges` documenta los rangos nuevos y
+      `chain` declara base/padre/secuencia (profundidad máx. 64, sin ciclos).
+    - ChangeIds del nuevo punto leídos de la config congelada del snapshot
+      BDR activo; con VM apagada, snapshot temporal solo-lectura si hace
+      falta. Guardas de identidad (instance/bios UUID), topología (device
+      keys y tamaños) y ChangeIds del padre.
+    - **Degradaciones declaradas, nunca silenciosas**: sin CBT posible
+      (licencia, hardware, snapshots ajenos), sin snapshot de referencia,
+      padre sin ChangeIds o con ChangeId reseteado → backup full con
+      `cbt_fallback=<motivo>` en el resultado y el panel. Los errores de
+      conexión/auth abortan; un fallo CBT degrada.
+    - Ahorro honesto y documentado: solo subida/espacio (por NFC el disco
+      se lee entero; el SHA-256 lineal por disco se recalcula siempre).
+    - **Protección de cadena**: borrar un punto base/padre con
+      descendientes se rechaza (`E_VALIDATION`); borrar un incremental solo
+      libera sus blobs exclusivos (los de `changed_ranges` no referenciados
+      por otros puntos), y sin certeza se borra solo el manifiesto (los
+      blobs quedan como huérfanos seguros antes que romper otra cadena).
+  - **Clasificación de faults tipados (fase 8)**: el detalle SOAP de ESXi
+    trae el fault como valor (no puntero) y el switch de tipos de govmomi no
+    estrecha la variable — la clasificación se normaliza con reflect:
+    `ManagedObjectNotFound` → `E_VMWARE_VM_NOT_FOUND` (un moref borrado no
+    es un problema de conexión), `InvalidLogin` → auth, `RestrictedVersion`
+    → licencia. Antes caían en `E_VMWARE_CONNECTION` por texto.
+  - **Endpoint de backup VMware reparado (fase 9)**: la ruta
+    `POST /admin/vmware/instances/{id}/vms/{moref}/backup` existía con una
+    discrepancia router/handler (4 vs 3 segmentos) que la dejaba en 404
+    desde la fase 4; ahora el moref llega por ruta (con soporte de barras
+    para vCenter) o por cuerpo (`vm_moref`). Cubierto con test E2E.
+  - **Planes programados y RPO (fase 9)**: `VMwarePlan` (modelo plano como
+    SQL: cron, timezone, ventana, `backup_type` full/incremental,
+    consistencia, retención, `rpo_hours`) con API
+    `/admin/vmware/plans` (CRUD + run now), lanzamiento por el programador
+    con bloqueo anti-concurrencia y alertas `rpo_breached` por VM con
+    auto-resolución. `buildVMwareBackupPayload` comparte la resolución de la
+    cadena incremental entre el disparo manual y el programado.
+  - **Panel VMware (fase 9)**: página `/vmware` — instancias (alta, prueba,
+    inventario), VMs con estado/discos/CBT, backup manual (full/incremental,
+    consistencia, retención), planes programados (run now, borrado), puntos
+    de restauración VMware con badges de cadena (full/incremental #n,
+    consistencia, verificación) y asistente de restauración (VM nueva o
+    in situ con confirmación destructiva).
+  - **Cross-vCenter y Break-Glass (fase 10)**: restore cross-instancia
+    documentado y validado en contrato; `DiscoverStorageManifests` incluye
+    el namespace `vm/` (los puntos VMware ya son descubribles por la ISO de
+    rescate sin plano de control, con deduplicación entre namespaces).
+    Nueva documentación `docs/vmware.md` (alcance, consistencia, CBT y sus
+    límites honestos, restore, retención de cadena, break-glass,
+    limitaciones y fase 11 futura).
+  - **Suite de laboratorio opt-in (fase 10)**:
+    `TestLabVMwareIncrementalBackup` (full con ChangeIds → incremental
+    encadenado o degradación declarada), `TestLabCBTEnable`,
+    `TestLabCBTQueryChangedAreas` — se activan solo con
+    `BDR_VMWARE_LAB_*` y se saltan en CI.
+
 ## [0.23.2] — 2026-12-14
 
 ### Corregido

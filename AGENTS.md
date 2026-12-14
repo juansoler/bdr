@@ -80,6 +80,12 @@ para que cualquier corrección o feature llegue publicada.
   **antivirus en tiempo real**, no el repo ni Docker. Espera unos
   segundos y reintenta el `git add` (con backoff); no persigas causas
   fantasma (ACLs, locks de Docker).
+  Si el bloqueo **persiste** (minutos, no segundos), hay dos workarounds
+  que funcionan sin tocar el AV: git -c core.createObject=link para los
+  objetos (el modo rename es lo que falla) y GIT_INDEX_FILE=<ruta fuera
+  de .git> para construir el índice y copiarlo a .git/index con
+  PowerShell; solo los renombres de git.exe quedan bloqueados. Al
+  desaparecer el AV, retira core.createObject del .git/config.
 - Un test que falla **solo a veces** en CI Linux (`-race`, runners de
   4 vCPU) y nunca en local se reproduce en contenedor limitando CPU:
   `docker run --cpus=2 golang:1.26.12-bookworm go test -race -count=1

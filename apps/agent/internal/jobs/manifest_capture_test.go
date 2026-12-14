@@ -1,8 +1,11 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,5 +114,72 @@ func TestDiscoverStorageManifestsAcceptsLegacyManifest(t *testing.T) {
 	}
 	if len(found) != 1 {
 		t.Fatalf("un manifiesto sin manifest_id/run_id no debe descubrirse: %+v", found)
+	}
+}
+
+// TestDiscoverStorageManifestsVM comprueba que el Break-Glass encuentra los
+// puntos VMware del namespace vm/ (full e incremental de una cadena): son la
+// materia prima para restaurar sin plano de control.
+func TestDiscoverStorageManifestsVM(t *testing.T) {
+	repoRoot := t.TempDir()
+	seg, run := imageSegmentSize, captureRunSize
+	imageSegmentSize, captureRunSize = 2<<20, 256<<10
+	t.Cleanup(func() { imageSegmentSize, captureRunSize = seg, run })
+	const size = 4 << 20
+
+	vmDir := filepath.Join(repoRoot, "vm", "srv-vmw", "2026-12-14")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	dest := newMemDest("vm/srv-vmw/2026-12-14/")
+	runnr := NewVMwareRunner("", newDiscardLogger(t))
+	runnr.AgentID = "ag-vmw"
+
+	full := buildVMwareTestManifest(t, size)
+	mem := bytes.Repeat([]byte{7}, int(size))
+	open := func(_ int, deviceKey int32) (io.Reader, int64, error) {
+		if deviceKey != 2000 {
+			return nil, 0, fmt.Errorf("device %d inesperado", deviceKey)
+		}
+		return bytes.NewReader(mem), int64(len(mem)), nil
+	}
+	if _, err := runnr.captureVMDisks(ctx, dest, full, full.VMware, open, func(int, string, int64) {}); err != nil {
+		t.Fatalf("captureVMDisks: %v", err)
+	}
+	full.VMware.ChangeIDs = []pkgimg.VMwareChangeID{{DiskIndex: 0, DeviceKey: 2000, ChangeID: "chid-break"}}
+	out, err := finishCapture(ctx, dest, full, "vm", func(int, string, int64) {}, size)
+	if err != nil {
+		t.Fatalf("finishCapture: %v", err)
+	}
+
+	// El destino memDest vive en memoria: escribir el manifiesto también en
+	// el filesystem del test para el descubrimiento real.
+	parent, err := loadParentManifest(ctx, dest, out.manifestKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentRaw, err := parent.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, "manifest-"+parent.ManifestID+".json"), parentRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := DiscoverStorageManifests(ctx, &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem, Path: repoRoot,
+	})
+	if err != nil {
+		t.Fatalf("DiscoverStorageManifests: %v", err)
+	}
+	var vmFound bool
+	for _, d := range found {
+		if d.Manifest.Kind == "vm" && d.Manifest.Provider == pkgimg.ProviderVMware && d.Manifest.ManifestID == parent.ManifestID {
+			vmFound = true
+		}
+	}
+	if !vmFound {
+		t.Fatalf("el punto VMware no se descubre en Break-Glass: %+v", found)
 	}
 }

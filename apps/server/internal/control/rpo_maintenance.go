@@ -165,6 +165,52 @@ func (s *Server) evaluateRPOAlerts(ctx context.Context, now time.Time) {
 				})
 			}
 		}
+		for _, p := range st.VMwarePlans {
+			if !p.Enabled || p.RPOHours <= 0 {
+				continue
+			}
+			inst := st.VMware[p.InstanceID]
+			if inst == nil || inst.AgentID == "" {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, inst.AgentID, now); inMaint {
+				continue
+			}
+			var last *store.RestorePoint
+			for _, rp := range st.RestorePoints {
+				if rp.Kind != "vmware" || rp.VMware == nil || rp.ExpiredAt != nil || rp.ErrorCount != 0 {
+					continue
+				}
+				if rp.VMware.InstanceID != p.InstanceID || rp.VMware.VMMoRef != p.VMMoRef {
+					continue
+				}
+				if last == nil || rpRefTime(rp).After(rpRefTime(last)) {
+					last = rp
+				}
+			}
+			limit := time.Duration(p.RPOHours) * time.Hour
+			if last != nil && now.Sub(rpRefTime(last)) <= limit {
+				continue
+			}
+			grace := p.CreatedAt
+			if last == nil && now.Sub(grace) <= limit {
+				continue // aún en periodo de gracia
+			}
+			key := "rpo-breached:vmw:" + p.ID
+			activeBreachKeys[key] = true
+			agentID := ""
+			if a := st.Agents[inst.AgentID]; a != nil {
+				agentID = a.ID
+			}
+			toRaise = append(toRaise, notifPayload{
+				Key:      key,
+				Kind:     "rpo_breached",
+				Severity: contracts.SeverityHigh,
+				Title:    fmt.Sprintf("RPO incumplido en VM %s (%s)", p.VMName, inst.Name),
+				Detail:   fmt.Sprintf("Sin copia VMware válida dentro del objetivo RPO de %d h", p.RPOHours),
+				AgentID:  agentID,
+			})
+		}
 		for _, al := range st.Alerts {
 			if al.Kind != "rpo_breached" || al.State == contracts.AlertResolved {
 				continue
