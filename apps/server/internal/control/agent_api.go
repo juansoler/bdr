@@ -739,6 +739,10 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 				// El test actualiza el estado de la instancia (ok o fallo).
 				s.recordVMwareTestResult(st, j, now)
 			}
+			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeVMwareInventory {
+				// El inventario exitoso se cachea por instancia.
+				s.recordVMwareInventory(st, j, now)
+			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupLXC {
 				s.recordLXCRestorePoint(st, j, now)
 			}

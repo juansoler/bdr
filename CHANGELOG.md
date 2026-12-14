@@ -6,7 +6,7 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ### Añadido
 
-- **Proveedores VMware (fase 1/10 — ESXi standalone y vCenter vía govmomi)**:
+- **Proveedores VMware (fases 1-2/10 — ESXi standalone y vCenter vía govmomi)**:
   - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
     conexión HTTPS con verificación TLS por defecto y CA privada opcional,
     detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
@@ -31,6 +31,15 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     `verify_tls`, agente vinculado) y disparo de la prueba de conexión;
     el resultado del `VMWARE_TEST` actualiza el estado y la ficha del
     producto de la instancia.
+  - **Inventario completo (fase 2)**: job `VMWARE_INVENTORY` vía
+    PropertyCollector — datacenters, clústeres (HA/DRS), hosts, VMs
+    (MoRef/UUIDs, hardware, firmware, Secure Boot, vTPM, CBT, VMware Tools,
+    discos con backing/thin/RDM/mode, controladoras, NICs con dvpg resuelto
+    por UUID de switch, snapshots existentes), datastores y redes. El
+    inventario viaja gzip+base64 en el resultado del job y queda cacheado
+    por instancia (`GET /admin/vmware/instances/{id}/inventory`). Los
+    discos no respaldables (RDM, raw) se marcan `supported=false` con su
+    motivo: nunca se ignoran en silencio.
 
 ## [0.23.2] — 2026-12-14
 

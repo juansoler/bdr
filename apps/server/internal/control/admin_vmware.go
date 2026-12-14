@@ -8,8 +8,12 @@
 package control
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -91,6 +95,12 @@ func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
 			}
 		case len(parts) == 2 && parts[1] == "test":
 			s.vmwareInstanceTest(w, r, id)
+		case len(parts) == 2 && parts[1] == "inventory":
+			if r.Method == http.MethodPost {
+				s.vmwareInstanceInventory(w, r, id)
+			} else {
+				s.vmwareInstanceInventoryGet(w, r, id)
+			}
 		default:
 			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
 		}
@@ -408,6 +418,95 @@ func (s *Server) vmwareInstanceTest(w http.ResponseWriter, r *http.Request, id s
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
 }
 
+// vmwareInstanceInventory dispara un job VMWARE_INVENTORY en el agente
+// vinculado. POST /api/v1/admin/vmware/instances/{id}/inventory
+func (s *Server) vmwareInstanceInventory(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "operate")
+	if !ok {
+		return
+	}
+	var jobID string
+	var agentID string
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		p := st.VMware[id]
+		if p == nil {
+			return store.ErrNotFound
+		}
+		if p.AgentID == "" {
+			return fmt.Errorf("la instancia no tiene un agente vinculado")
+		}
+		agent := st.Agents[p.AgentID]
+		if agent == nil || agent.RevokedAt != nil {
+			return fmt.Errorf("el agente vinculado a la instancia no existe o está revocado")
+		}
+		if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+			return fmt.Errorf("el agente %s no soporta VMware (actualízalo a una versión con proveedor VMware)", agent.Hostname)
+		}
+		now := s.Now().UTC()
+		payload, _ := json.Marshal(contracts.VMwareInventoryJobPayload{
+			InstanceID: p.ID, Name: p.Name,
+		})
+		jid, _ := newID()
+		st.Jobs[jid] = &store.Job{
+			ID: jid, Type: contracts.JobTypeVMwareInventory, State: store.JobPending,
+			AgentID: agent.ID, Trigger: "manual",
+			Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: jid, Kind: "state", State: store.JobPending, At: now})
+		jobID = jid
+		agentID = agent.ID
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		}
+		return
+	}
+	s.audit(r, a, "vmware.instance.inventory", "vmware_instance", id, "ok",
+		map[string]string{"job": jobID, "agent": agentID})
+	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// vmwareInstanceInventoryGet devuelve el inventario cacheado de la instancia.
+// GET /api/v1/admin/vmware/instances/{id}/inventory
+func (s *Server) vmwareInstanceInventoryGet(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodGet) {
+		return
+	}
+	if _, _, ok := s.authorize(w, r, "operate"); !ok {
+		return
+	}
+	var out *store.VMwareInventorySnapshot
+	err := s.Store.View(r.Context(), func(st *store.State) error {
+		if st.VMware[id] == nil {
+			return store.ErrNotFound
+		}
+		out = st.VMwareInventories[id]
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.internalError(w, r, err)
+		}
+		return
+	}
+	if out == nil {
+		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND",
+			"Sin inventario: refresca el inventario de la instancia")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // recordVMwareTestResult aplica el resultado de un VMWARE_TEST a la
 // instancia (estado y ficha del producto). Se llama al completar el job.
 func (s *Server) recordVMwareTestResult(st *store.State, j *store.Job, now time.Time) {
@@ -439,4 +538,50 @@ func (s *Server) recordVMwareTestResult(st *store.State, j *store.Job, now time.
 		p.LastCheck = "fallo: " + j.ErrorMessage
 	}
 	p.UpdatedAt = now
+}
+
+// recordVMwareInventory decodifica el resultado comprimido de un
+// VMWARE_INVENTORY exitoso y cachea el inventario por instancia.
+func (s *Server) recordVMwareInventory(st *store.State, j *store.Job, now time.Time) {
+	var result contracts.VMwareInventoryJobResult
+	if err := json.Unmarshal(j.Result, &result); err != nil {
+		s.Logger.Warn("resultado de VMWARE_INVENTORY no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	if result.InventoryGzipB64 == "" || result.InstanceID == "" {
+		s.Logger.Warn("VMWARE_INVENTORY sin inventario", "job_id", j.ID)
+		return
+	}
+	gz, err := base64.StdEncoding.DecodeString(result.InventoryGzipB64)
+	if err != nil {
+		s.Logger.Warn("inventario VMware con base64 inválido", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		s.Logger.Warn("inventario VMware con gzip inválido", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(zr, 64<<20))
+	_ = zr.Close()
+	if err != nil {
+		s.Logger.Warn("inventario VMware ilegible", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	// Sanity-check: debe ser el JSON de un inventario válido.
+	var inv contracts.VMwareInventory
+	if err := json.Unmarshal(raw, &inv); err != nil {
+		s.Logger.Warn("inventario VMware con JSON inválido", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	collectedAt := result.CollectedAt
+	if collectedAt.IsZero() {
+		collectedAt = now
+	}
+	st.VMwareInventories[result.InstanceID] = &store.VMwareInventorySnapshot{
+		InstanceID:  result.InstanceID,
+		CollectedAt: collectedAt,
+		Type:        result.Type,
+		Data:        json.RawMessage(raw),
+	}
 }

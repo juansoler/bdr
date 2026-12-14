@@ -4,6 +4,9 @@
 package control_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -278,6 +281,85 @@ func TestVMwareTestWithoutAgent(t *testing.T) {
 	}
 }
 
+// TestVMwareInventoryCycle: disparo de inventario, leasing, completado con
+// resultado gzip+base64 y lectura del inventario cacheado.
+func TestVMwareInventoryCycle(t *testing.T) {
+	ts, st := newVMwareTestAPI(t)
+
+	const agentID = "ag-vmw-inv"
+	const apiKey = "vmw-agent-inv-key"
+	seedAgentKey(t, st, agentID, apiKey, []string{contracts.CapabilityVMware})
+	inst := createVMwareInstance(t, ts, "vc-inv", "http://127.0.0.1:8994/sdk", agentID)
+
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances/"+inst.ID+"/inventory", adminToken, nil)
+	if status != http.StatusAccepted {
+		t.Fatalf("inventory: %d %s", status, body)
+	}
+	var resp contracts.BackupResponse
+	_ = json.Unmarshal(body, &resp)
+
+	lease := leaseJobAsAgent(t, ts, apiKey)
+	if lease == nil || lease.Type != contracts.JobTypeVMwareInventory {
+		t.Fatalf("leasing inesperado: %+v", lease)
+	}
+
+	// Sin inventario aún → 404.
+	status, _ = doJSON(t, http.MethodGet, ts.URL+"/api/v1/admin/vmware/instances/"+inst.ID+"/inventory", adminToken, nil)
+	if status != http.StatusNotFound {
+		t.Fatalf("inventario sin caché: esperaba 404, got %d", status)
+	}
+
+	// El agente completa con un inventario válido (gzip+base64).
+	inv := contracts.VMwareInventory{
+		InstanceID: inst.ID, Type: contracts.VMwareTypeVCenter,
+		ProductName: "VMware vCenter Server", Version: "8.0.3",
+		CollectedAt: time.Now().UTC(),
+		Datacenters: []contracts.VMwareDatacenter{{MoRefID: "datacenter-1", Name: "DC0"}},
+		Hosts:       []contracts.VMwareHost{{MoRefID: "host-1", Name: "esxi01", DatacenterID: "datacenter-1"}},
+		VMs: []contracts.VMwareVM{{
+			MoRefID: "vm-1", Name: "srv-dc01", BiosUUID: "u-1", InstanceUUID: "iu-1",
+			HostID: "host-1", HostName: "esxi01", DatacenterID: "datacenter-1",
+			NumCPU: 4, MemoryMB: 8192, Firmware: "efi",
+		}},
+		Datastores: []contracts.VMwareDatastore{{MoRefID: "ds-1", Name: "vsanDatastore", Type: "vSAN"}},
+	}
+	raw, _ := json.Marshal(inv)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(raw)
+	_ = zw.Close()
+	result := contracts.VMwareInventoryJobResult{InstanceID: inst.ID, Type: inv.Type, CollectedAt: inv.CollectedAt}
+	result.Counts.Datacenters = 1
+	result.Counts.Hosts = 1
+	result.Counts.VMs = 1
+	result.Counts.Datastores = 1
+	result.InventoryGzipB64 = base64.StdEncoding.EncodeToString(buf.Bytes())
+	completeJobAsAgent(t, ts, apiKey, resp.JobID, store.JobSucceeded, result)
+
+	// El inventario cacheado es legible desde el panel.
+	status, body = doJSON(t, http.MethodGet, ts.URL+"/api/v1/admin/vmware/instances/"+inst.ID+"/inventory", adminToken, nil)
+	if status != http.StatusOK {
+		t.Fatalf("inventario cacheado: %d %s", status, body)
+	}
+	var snap struct {
+		InstanceID  string          `json:"InstanceID"`
+		CollectedAt time.Time       `json:"CollectedAt"`
+		Data        json.RawMessage `json:"Data"`
+	}
+	if err := json.Unmarshal(body, &snap); err != nil {
+		t.Fatalf("snapshot no interpretable: %v", err)
+	}
+	if snap.InstanceID != inst.ID || len(snap.Data) == 0 {
+		t.Fatalf("snapshot incompleto: %+v", snap)
+	}
+	var cached contracts.VMwareInventory
+	if err := json.Unmarshal(snap.Data, &cached); err != nil {
+		t.Fatalf("inventario cacheado corrupto: %v", err)
+	}
+	if cached.Type != contracts.VMwareTypeVCenter || len(cached.VMs) != 1 || cached.VMs[0].Name != "srv-dc01" {
+		t.Fatalf("inventario cacheado incorrecto: %+v", cached)
+	}
+}
 // leaseJobAsAgent pide un job como agente (Bearer API key). nil si 204.
 func leaseJobAsAgent(t *testing.T, ts *httptest.Server, apiKey string) *contracts.JobView {
 	t.Helper()

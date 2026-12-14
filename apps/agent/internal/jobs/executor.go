@@ -166,6 +166,8 @@ func (e *Executor) Execute(ctx context.Context, job contracts.JobView, opts RunO
 		return e.executeRestoreVM(ctx, job, opts)
 	case contracts.JobTypeVMwareTest:
 		return e.executeVMwareTest(ctx, job, opts)
+	case contracts.JobTypeVMwareInventory:
+		return e.executeVMwareInventory(ctx, job, opts)
 	case contracts.JobTypeBackupLXC:
 		return e.executeBackupLXC(ctx, job, opts)
 	case contracts.JobTypeRestoreLXC:
@@ -227,6 +229,8 @@ func (e *Executor) SetVMRunner(r VMOperator) { e.vmRunner = r }
 type VMwareOperator interface {
 	Test(ctx context.Context, creds *contracts.VMwareCredentials,
 		payload contracts.VMwareTestJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	Inventory(ctx context.Context, creds *contracts.VMwareCredentials,
+		payload contracts.VMwareInventoryJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
 }
 
 // SetVMwareRunner inyecta el runner VMware.
@@ -486,6 +490,26 @@ func (e *Executor) executeVMwareTest(ctx context.Context, job contracts.JobView,
 			Message: "the server did not deliver VMware credentials for this job"}
 	}
 	return e.vmwareRunner.Test(ctx, opts.VMware, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+// executeVMwareInventory ejecuta el job VMWARE_INVENTORY del proveedor VMware.
+func (e *Executor) executeVMwareInventory(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	if e.vmwareRunner == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE",
+			Message: "this agent does not support VMware jobs (update the agent, version >= 0.24.0)"}
+	}
+	var payload contracts.VMwareInventoryJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	if opts.VMware == nil {
+		return nil, &CodeError{Code: "E_VMWARE_CREDENTIALS",
+			Message: "the server did not deliver VMware credentials for this job"}
+	}
+	return e.vmwareRunner.Inventory(ctx, opts.VMware, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
 	})

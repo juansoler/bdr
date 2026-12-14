@@ -12,6 +12,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -469,6 +470,16 @@ type PVEInstance struct {
 	AgentID string `json:"AgentID,omitempty"`
 }
 
+// VMwareInventorySnapshot es la caché del inventario de una instancia
+// VMware en el plano de control, actualizada cuando un job VMWARE_INVENTORY
+// termina bien. La usa el panel para poblar la vista de inventario.
+type VMwareInventorySnapshot struct {
+	InstanceID  string          `json:"InstanceID"`
+	CollectedAt time.Time       `json:"CollectedAt"`
+	Type        string          `json:"Type,omitempty"`
+	Data        json.RawMessage `json:"Data"` // contracts.VMwareInventory serializado
+}
+
 // VMwareInstance es una conexión a ESXi standalone o vCenter registrada para
 // inventario y operación desde el panel (proveedor VMware vía govmomi). La
 // contraseña viaja cifrada (PasswordEnc, secrets.Box). Las credenciales NO
@@ -663,6 +674,7 @@ type State struct {
 	Schedule         map[string]*ScheduleEntry        `json:"schedule"`
 	PVE              map[string]*PVEInstance          `json:"proxmox_instances"`
 	VMware           map[string]*VMwareInstance       `json:"vmware_instances,omitempty"`
+	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
 	Storage          map[string]*StorageTarget        `json:"storage_targets"`
 	TerminalSessions map[string]*TerminalSession      `json:"terminal_sessions,omitempty"`
 	ScreenSessions   map[string]*ScreenSession        `json:"screen_sessions,omitempty"`
@@ -736,6 +748,9 @@ func (s *State) ensureMaps() {
 	}
 	if s.VMware == nil {
 		s.VMware = map[string]*VMwareInstance{}
+	}
+	if s.VMwareInventories == nil {
+		s.VMwareInventories = map[string]*VMwareInventorySnapshot{}
 	}
 	if s.Storage == nil {
 		s.Storage = map[string]*StorageTarget{}

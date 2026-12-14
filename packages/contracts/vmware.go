@@ -185,3 +185,211 @@ type VMwareInstanceView struct {
 type VMwareInstanceList struct {
 	Items []VMwareInstanceView `json:"items"`
 }
+
+// --- Inventario (VMWARE_INVENTORY) ---
+
+// VMwareInventoryJobPayload es el payload de un job VMWARE_INVENTORY:
+// refresco del inventario de la instancia vía PropertyCollector.
+type VMwareInventoryJobPayload struct {
+	InstanceID string `json:"instance_id"`
+	Name       string `json:"name,omitempty"`
+}
+
+// VMwareInventory es el inventario completo de una instancia VMware.
+// Los identificadores son estables (MoRef + UUID), nunca solo nombres.
+type VMwareInventory struct {
+	InstanceID  string              `json:"instance_id"`
+	Type        string              `json:"type"` // esxi | vcenter
+	ProductName string              `json:"product_name,omitempty"`
+	Version     string              `json:"version,omitempty"`
+	CollectedAt time.Time           `json:"collected_at"`
+	Datacenters []VMwareDatacenter  `json:"datacenters"`
+	Clusters    []VMwareCluster     `json:"clusters"`
+	Hosts       []VMwareHost        `json:"hosts"`
+	VMs         []VMwareVM          `json:"vms"`
+	Datastores  []VMwareDatastore   `json:"datastores"`
+	Networks    []VMwareNetwork     `json:"networks"`
+}
+
+// VMwareDatacenter describe un datacenter.
+type VMwareDatacenter struct {
+	MoRefID string `json:"moref_id"`
+	Name    string `json:"name"`
+}
+
+// VMwareCluster describe un clúster con su configuración HA/DRS accesible.
+type VMwareCluster struct {
+	MoRefID      string `json:"moref_id"`
+	Name         string `json:"name"`
+	DatacenterID string `json:"datacenter_id,omitempty"`
+	HostIDs      []string `json:"host_ids,omitempty"`
+	// HA y DRS habilitados (informativo; pueden no ser accesibles).
+	HAEnabled  bool `json:"ha_enabled,omitempty"`
+	DRSEnabled bool `json:"drs_enabled,omitempty"`
+}
+
+// VMwareHost describe un host ESXi.
+type VMwareHost struct {
+	MoRefID      string `json:"moref_id"`
+	Name         string `json:"name"`
+	DatacenterID string `json:"datacenter_id,omitempty"`
+	// ClusterID vacío en hosts standalone.
+	ClusterID string `json:"cluster_id,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Build     string `json:"build,omitempty"`
+	// Estado de conexión: connected | disconnected | notResponding…
+	ConnectionState string `json:"connection_state,omitempty"`
+	PowerState      string `json:"power_state,omitempty"`
+	InMaintenance   bool   `json:"in_maintenance,omitempty"`
+	NumCPUCores     int    `json:"num_cpu_cores,omitempty"`
+	CPUModel        string `json:"cpu_model,omitempty"`
+	CPUMhz          int64  `json:"cpu_mhz,omitempty"`
+	MemoryMB        int64  `json:"memory_mb,omitempty"`
+	Vendor          string `json:"vendor,omitempty"`
+	Model           string `json:"model,omitempty"`
+	HostUUID        string `json:"host_uuid,omitempty"`
+}
+
+// VMwareVM describe una máquina virtual del inventario con los metadatos
+// necesarios para backup (fases 4-8) y restore (fases 6-7).
+type VMwareVM struct {
+	MoRefID      string `json:"moref_id"`
+	InstanceUUID string `json:"instance_uuid,omitempty"`
+	BiosUUID     string `json:"bios_uuid,omitempty"`
+	Name         string `json:"name"`
+	PowerState   string `json:"power_state,omitempty"` // poweredOn | poweredOff | suspended
+	// Guest: familia y nombre del SO declarado + estado de VMware Tools.
+	GuestFamily    string `json:"guest_family,omitempty"` // windowsGuest | linuxGuest | otherGuest
+	GuestFullName  string `json:"guest_full_name,omitempty"`
+	GuestState     string `json:"guest_state,omitempty"` // running | notRunning | suspended
+	ToolsStatus    string `json:"tools_status,omitempty"`
+	ToolsRunning   string `json:"tools_running,omitempty"`
+	ToolsVersion   string `json:"tools_version,omitempty"`
+	HostID         string `json:"host_id,omitempty"`
+	HostName       string `json:"host_name,omitempty"`
+	DatacenterID   string `json:"datacenter_id,omitempty"`
+	ClusterID      string `json:"cluster_id,omitempty"`
+	NumCPU         int    `json:"num_cpu,omitempty"`
+	MemoryMB       int64  `json:"memory_mb,omitempty"`
+	Firmware       string `json:"firmware,omitempty"` // bios | efi
+	SecureBoot     bool   `json:"secure_boot,omitempty"`
+	HardwareVersion string `json:"hardware_version,omitempty"` // vmx-19…
+	Template       bool   `json:"template,omitempty"`
+	// CBT habilitado (config.changeTrackingEnabled): nil = desconocido.
+	CBTEnabled *bool `json:"cbt_enabled,omitempty"`
+	// Encryption indica que la VM tiene configuración criptográfica
+	// (encrypted VM / keys asignadas): backup con restricciones.
+	Encrypted bool `json:"encrypted,omitempty"`
+	// TPM: máquina con dispositivo vTPM virtual (recuperación limitada).
+	TPM bool `json:"tpm,omitempty"`
+	// Discos, controladoras y NICs con sus claves de dispositivo.
+	Disks      []VMwareDiskMeta `json:"disks,omitempty"`
+	Controllers []VMwareControllerMeta `json:"controllers,omitempty"`
+	NICs       []VMwareNICMeta `json:"nics,omitempty"`
+	// Snapshots existentes (informativo): BDR nunca altera la cadena ajena.
+	Snapshots []VMwareSnapshotInfo `json:"snapshots,omitempty"`
+}
+
+// VMwareControllerMeta describe una controladora virtual (dispositivo clave
+// para preservar el orden de discos en el restore).
+type VMwareControllerMeta struct {
+	DeviceKey int32  `json:"device_key"`
+	Type      string `json:"type"` // scsi | sata | nvme | ide
+	Variant   string `json:"variant,omitempty"` // lsilogic | lsilogicsas | buslogic | paravirtual
+	BusNumber int32  `json:"bus_number,omitempty"`
+	SharedBus string `json:"shared_bus,omitempty"` // noSharing | virtualSharing | physicalSharing
+}
+
+// VMwareDiskMeta describe un disco virtual con su backing.
+type VMwareDiskMeta struct {
+	DeviceKey     int32  `json:"device_key"`
+	ControllerKey int32  `json:"controller_key"`
+	UnitNumber    int32  `json:"unit_number,omitempty"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Label         string `json:"label,omitempty"`
+	// FileName del backing ([datastore] carpeta/disco.vmdk).
+	FileName string `json:"file_name,omitempty"`
+	// Datastore del backing (MoRef y nombre resueltos).
+	DatastoreID   string `json:"datastore_id,omitempty"`
+	DatastoreName string `json:"datastore_name,omitempty"`
+	UUID          string `json:"uuid,omitempty"`
+	// Aprovisionamiento y modo.
+	Thin         bool   `json:"thin,omitempty"`
+	EagerlyScrub bool   `json:"eagerly_scrub,omitempty"`
+	DiskMode     string `json:"disk_mode,omitempty"` // persistent | independent_persistent | …
+	// Controladora resuelta (tipo y bus) para el orden de discos.
+	ControllerType string `json:"controller_type,omitempty"`
+	ControllerBus  int32  `json:"controller_bus,omitempty"`
+	// RDM: disco mapeado a LUN físico (NO es un VMDK normal).
+	IsRDM                bool   `json:"is_rdm,omitempty"`
+	RDMCompatibilityMode string `json:"rdm_compatibility_mode,omitempty"` // physical | virtual
+	// Independent: excluido de snapshots de VM (semántica especial).
+	Independent bool `json:"independent,omitempty"`
+	// Supported=false con ExcludeReason: no respaldable con seguridad.
+	Supported     bool   `json:"supported"`
+	ExcludeReason string `json:"exclude_reason,omitempty"`
+}
+
+// VMwareNICMeta describe un adaptador de red virtual.
+type VMwareNICMeta struct {
+	DeviceKey int32  `json:"device_key"`
+	Label     string `json:"label,omitempty"`
+	// Network: nombre resuelto del portgroup/dvpg/opaque.
+	NetworkName string `json:"network_name,omitempty"`
+	NetworkID   string `json:"network_id,omitempty"` // MoRef
+	NetworkType string `json:"network_type,omitempty"` // standard | distributed | opaque
+	MACAddress  string `json:"mac_address,omitempty"`
+	Connected   bool   `json:"connected,omitempty"`
+	StartConnected bool `json:"start_connected,omitempty"`
+}
+
+// VMwareSnapshotInfo describe un snapshot EXISTENTE de la VM (no de BDR).
+type VMwareSnapshotInfo struct {
+	MoRefID    string    `json:"moref_id"`
+	Name       string    `json:"name"`
+	CreatedAt  time.Time `json:"created_at,omitempty"`
+	ChildCount int       `json:"child_count,omitempty"`
+}
+
+// VMwareDatastore describe un datastore.
+type VMwareDatastore struct {
+	MoRefID      string `json:"moref_id"`
+	Name         string `json:"name"`
+	Type         string `json:"type,omitempty"` // VMFS | NFS | vSAN | SMB | …
+	CapacityBytes int64 `json:"capacity_bytes,omitempty"`
+	FreeBytes    int64  `json:"free_bytes,omitempty"`
+	Accessible   bool   `json:"accessible,omitempty"`
+	// HostIDs con acceso (para validar destino de restore).
+	HostIDs []string `json:"host_ids,omitempty"`
+}
+
+// VMwareNetwork describe una red (standard portgroup, distributed port
+// group u opaque/NSX).
+type VMwareNetwork struct {
+	MoRefID string `json:"moref_id"`
+	Name    string `json:"name"`
+	// Type: standard | distributed | opaque.
+	Type string `json:"type"`
+	// SwitchID: MoRef del vSwitch estándar o DVSwitch asociado.
+	SwitchID string `json:"switch_id,omitempty"`
+	SwitchName string `json:"switch_name,omitempty"`
+}
+
+// VMwareInventoryJobResult es el resultado de un job VMWARE_INVENTORY. El
+// inventario completo viaja comprimido (gzip+base64) para respetar el límite
+// del campo Result del job; el servidor lo decodifica y lo cachea por
+// instancia en VMwareInventorySnapshot.
+type VMwareInventoryJobResult struct {
+	InstanceID  string `json:"instance_id"`
+	Type        string `json:"type"`
+	CollectedAt time.Time `json:"collected_at"`
+	Counts      struct {
+		Datacenters int `json:"datacenters"`
+		Clusters    int `json:"clusters"`
+		Hosts       int `json:"hosts"`
+		VMs         int `json:"vms"`
+		Datastores  int `json:"datastores"`
+		Networks    int `json:"networks"`
+	} `json:"counts"`
+	InventoryGzipB64 string `json:"inventory_gzip_b64"`
+}
