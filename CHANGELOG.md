@@ -2,6 +2,27 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.23.1] — 2026-12-14
+
+### Corregido
+
+- **Un usuario nuevo sin TOTP configurado no podía entrar**: el login por
+  cuenta mostraba el paso de verificación OTP a TODA sesión recién creada
+  (todas nacen con `mfa_passed=false`, tengan o no segundo factor) — el
+  usuario quedaba bloqueado pidiéndole un código que no podía tener.
+  El paso OTP ahora solo aplica a cuentas que YA tienen TOTP activado.
+
+### Añadido
+
+- **Alta obligatoria de TOTP en el primer login**: una cuenta sin segundo
+  factor entra, pero antes de la consola el panel le fuerza la
+  configuración — secreto/URI para la app de autenticación, verificación
+  del código de 6 dígitos y códigos de recuperación (se muestran una
+  sola vez). El servidor ya señalaba el estado (`mfa_setup_required`);
+  ahora el panel lo honra también al restaurar una sesión recargada.
+  Verificado end-to-end con Playwright: alta → verificación → códigos →
+  consola, y re-login pidiendo el código de la app.
+
 ## [0.23.0] — 2026-12-14
 
 ### Añadido

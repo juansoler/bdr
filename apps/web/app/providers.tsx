@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Login } from "@/components/Login";
 import { Shell } from "@/components/Shell";
+import { TotpOnboarding } from "@/components/TotpOnboarding";
 import { AuthContext, CSRF_STORAGE_KEY } from "@/lib/auth";
 import { API_BASE } from "@/lib/api";
 import { LanguageProvider, useT } from "@/lib/language-context";
@@ -13,6 +14,7 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
   const t = useT();
   const [token, setToken] = useState<string | null>(null);
   const [authMethod, setAuthMethod] = useState<"token" | "cookie">("token");
+  const [totpSetup, setTotpSetup] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -33,11 +35,23 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
           cache: "no-store",
         });
         if (res.ok) {
-          const me = (await res.json()) as { session?: { mfa_passed?: boolean }; csrf_token?: string };
-          if (me.session?.mfa_passed) {
+          const me = (await res.json()) as {
+            user?: { totp_enabled?: boolean };
+            session?: { mfa_passed?: boolean; mfa_setup_required?: boolean };
+            csrf_token?: string;
+          };
+          // Sesión a medias de un usuario CON TOTP (recargó antes de
+          // completar el segundo factor): volver al login.
+          if (me.user?.totp_enabled && !me.session?.mfa_passed) {
+            setReady(true);
+            return;
+          }
+          if (me.session?.mfa_passed || !me.user?.totp_enabled) {
             window.sessionStorage.setItem(CSRF_STORAGE_KEY, me.csrf_token ?? "");
             setAuthMethod("cookie");
             setToken("");
+            // Cuenta sin TOTP: alta obligatoria antes de la consola.
+            setTotpSetup(me.session?.mfa_setup_required === true);
             setReady(true);
             return;
           }
@@ -70,11 +84,13 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
           window.sessionStorage.removeItem(CSRF_STORAGE_KEY);
           setToken(value);
           setAuthMethod("token");
+          setTotpSetup(false);
         }}
-        onCookieSignIn={(csrf) => {
+        onCookieSignIn={(csrf, totpSetupRequired) => {
           window.sessionStorage.setItem(CSRF_STORAGE_KEY, csrf);
           setToken("");
           setAuthMethod("cookie");
+          setTotpSetup(totpSetupRequired);
         }}
       />
     );
@@ -97,12 +113,17 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
     } else {
       window.sessionStorage.removeItem(STORAGE_KEY);
     }
+    setTotpSetup(false);
     setToken(null);
   };
 
   return (
     <AuthContext.Provider value={{ token, authMethod, signOut }}>
-      <Shell>{children}</Shell>
+      {authMethod === "cookie" && totpSetup ? (
+        <TotpOnboarding onDone={() => setTotpSetup(false)} />
+      ) : (
+        <Shell>{children}</Shell>
+      )}
     </AuthContext.Provider>
   );
 }

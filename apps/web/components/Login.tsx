@@ -15,7 +15,7 @@ type LoginError = { en: string; es: string } | { raw: string };
 // MeResponse alineada con contracts.MeResponse (server).
 interface MeResponse {
   user: { email: string; totp_enabled: boolean };
-  session: { mfa_passed: boolean };
+  session: { mfa_passed: boolean; mfa_setup_required?: boolean };
   csrf_token?: string;
 }
 
@@ -24,7 +24,8 @@ export function Login({
   onCookieSignIn,
 }: {
   onSignIn: (token: string) => void;
-  onCookieSignIn: (csrf: string) => void;
+  /** totpSetupRequired: la cuenta aún no tiene TOTP → el panel fuerza su alta. */
+  onCookieSignIn: (csrf: string, totpSetupRequired: boolean) => void;
 }) {
   const t = useT();
   const [mode, setMode] = useState<"token" | "account">("token");
@@ -90,11 +91,16 @@ export function Login({
         throw new Error(txt.slice(0, 300) || `HTTP ${res.status}`);
       }
       const me = (await res.json()) as MeResponse;
-      if (!me.session?.mfa_passed) {
+      // El paso OTP SOLO aplica a cuentas que YA tienen TOTP configurado
+      // (toda sesión nace con mfa_passed=false, incluso sin segundo
+      // factor: bloquear aquí encerraba a los usuarios nuevos).
+      if (me.user.totp_enabled && !me.session?.mfa_passed) {
         setMfaRequired(true);
         return;
       }
-      onCookieSignIn(me.csrf_token ?? "");
+      // Sin TOTP configurado: el panel fuerza su alta en el primer login
+      // (mfa_setup_required lo señala el servidor).
+      onCookieSignIn(me.csrf_token ?? "", me.session?.mfa_setup_required === true);
     } catch (err) {
       setError(
         err instanceof Error
@@ -132,7 +138,7 @@ export function Login({
         throw new Error(txt.slice(0, 300) || `HTTP ${res.status}`);
       }
       const me = (await res.json()) as MeResponse;
-      onCookieSignIn(me.csrf_token ?? "");
+      onCookieSignIn(me.csrf_token ?? "", false);
     } catch (err) {
       setError(
         err instanceof Error
