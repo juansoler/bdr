@@ -601,7 +601,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 	}
 
 	// Jobs del proveedor VMware: las credenciales de la instancia NO viajan
-	// en el payload (se persiste en el estado del servidor). El agente las
+	// en el payload (se persisten en el estado del servidor). El agente las
 	// solicita vinculadas a ESTE job y al rol correspondiente.
 	var vmwareCreds, vmwareTarget *contracts.VMwareCredentials
 	if contracts.IsVMwareJob(job.Type) {

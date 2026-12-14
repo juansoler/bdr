@@ -174,6 +174,109 @@ func TestLabVMwareBackupFull(t *testing.T) {
 	}
 }
 
+// TestLabVMwareRestoreNew: restore new contra el ESXi real — genera los
+// VMDK temporales desde los blobs del backup anterior (TestLabVMwareBackupFull),
+// importa por NFC vía ImportVApp y reconfigura con el manifiesto. La VM
+// restaurada queda APAGADA (sin arranque: no tiene SO instalado; se valida
+// su existencia y configuración).
+func TestLabVMwareRestoreNew(t *testing.T) {
+	creds := labCreds(t)
+	if creds.VerifyTLS {
+		creds.Thumbprint = labThumbprint(t, creds.URL)
+	}
+
+	backupDir := os.Getenv("BDR_VMWARE_LAB_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = filepath.Join(os.TempDir(), "bdr-lab-backup")
+	}
+	repoCreds := &contracts.RepositoryCredentials{
+		Kind: contracts.RepoKindFilesystem,
+		Path: backupDir,
+	}
+
+	// Localiza el manifiesto del backup anterior (el más reciente de la VM
+	// de prueba) o usa BDR_VMWARE_LAB_MANIFEST_KEY.
+	vmName := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_VM"))
+	if vmName == "" {
+		vmName = "bdr-poc"
+	}
+	manifestKey := strings.TrimSpace(os.Getenv("BDR_VMWARE_LAB_MANIFEST_KEY"))
+	if manifestKey == "" {
+		pattern := filepath.Join(backupDir, "backup", vmName, "*", "vm", "manifest-*.json")
+		matches, _ := filepath.Glob(pattern)
+		if len(matches) == 0 {
+			t.Skipf("sin manifiesto previo en %s (ejecuta TestLabVMwareBackupFull antes)", pattern)
+		}
+		var newest string
+		var newestMod time.Time
+		for _, m := range matches {
+			fi, err := os.Stat(m)
+			if err == nil && fi.ModTime().After(newestMod) {
+				newest, newestMod = m, fi.ModTime()
+			}
+		}
+		manifestKey = filepath.ToSlash(strings.TrimPrefix(newest, backupDir+string(os.PathSeparator)))
+	}
+	t.Logf("manifiesto a restaurar: %s", manifestKey)
+
+	run := NewVMwareRunner("", pkglogging.NewWithWriter(io.Discard, "error"))
+	run.AgentID = "lab-agent"
+	progress := func(percent int, msg string, bytesDone int64) {
+		t.Logf("[%3d%%] %s (%s)", percent, msg, humanBytes(bytesDone))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+	defer cancel()
+	out, err := run.RestoreVM(ctx, repoCreds, creds, nil, contracts.RestoreVMwareJobPayload{
+		InstanceID:      "lab",
+		ManifestKey:     manifestKey,
+		StorageTargetID: "lab-fs",
+		Mode:            "new",
+		TargetName:      vmName + "-restored",
+	}, progress)
+	if err != nil {
+		t.Fatalf("RestoreVM: %v", err)
+	}
+
+	var result contracts.RestoreVMwareJobResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("resultado: %v", err)
+	}
+	if result.VMMoRef == "" {
+		t.Fatal("sin vm_moref en el resultado")
+	}
+	t.Logf("RESTORE OK: vm=%s (%s) mode=%s bytes=%s duración=%s",
+		result.Name, result.VMMoRef, result.Mode, humanBytes(result.BytesTotal), time.Duration(result.DurationMS)*time.Millisecond)
+
+	// La VM restaurada existe, está apagada y con la config del manifiesto.
+	c, err := vmware.NewClient(vmware.Config{
+		URL: creds.URL, Username: creds.Username, Password: creds.Password,
+		VerifyTLS: creds.VerifyTLS, Thumbprint: creds.Thumbprint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel2()
+	vm, err := c.GetVM(ctx2, result.VMMoRef)
+	if err != nil {
+		t.Fatalf("GetVM de la VM restaurada: %v", err)
+	}
+	if vm.Name != result.Name {
+		t.Fatalf("nombre restaurado %q ≠ %q", vm.Name, result.Name)
+	}
+	if vm.PowerState != "poweredOff" {
+		t.Fatalf("la VM restaurada debía estar apagada: %s", vm.PowerState)
+	}
+	if vm.NumCPU == 0 || vm.MemoryMB == 0 {
+		t.Fatalf("hardware sin aplicar: %+v", vm)
+	}
+	if len(vm.Disks) == 0 {
+		t.Fatal("la VM restaurada no tiene discos")
+	}
+	t.Logf("VM restaurada verificada: cpu=%d ram=%dMB fw=%s discos=%d",
+		vm.NumCPU, vm.MemoryMB, vm.Firmware, len(vm.Disks))
+}
+
 // TestLabVMwareBackupShutdown: backup de una VM ENCENDIDA con
 // consistency_mode=shutdown (apagado limpio → captura cold → arranque). Es
 // el flujo de VM en producción compatible con ESXi standalone (el export

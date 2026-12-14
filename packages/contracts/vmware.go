@@ -252,6 +252,58 @@ type VMwareBackupJobResult struct {
 	BaseManifestID string `json:"base_manifest_id,omitempty"`
 }
 
+// RestoreVMwareJobPayload es el payload de un job RESTORE_VMWARE: restaura
+// un punto VMware (manifiesto v2) en una VM nueva o existente.
+// Las credenciales NO viajan aquí: source (donde está el manifiesto, para
+// descarg) y target (donde se restaura) se entregan por mTLS por rol.
+type RestoreVMwareJobPayload struct {
+	// InstanceID: instancia VMware ORIGEN (rol source: descarga del manifiesto).
+	InstanceID string `json:"instance_id"`
+	// TargetInstanceID: instancia DESTINO (rol target). Vacío = misma
+	// instancia (restore local). Para cross-vCenter/ESXi, distinta.
+	TargetInstanceID string `json:"target_instance_id,omitempty"`
+	// ManifestKey: objeto del manifiesto v2 en el destino de almacenamiento.
+	ManifestKey     string `json:"manifest_key"`
+	StorageTargetID string `json:"storage_target_id"`
+	// Mode: "new" (prioritario, recuperación ante desastres) | "in_place".
+	Mode string `json:"mode"`
+	// Target de la VM nueva: datacenter/host/pool/datastore (moref "Tipo:Valor"
+	// o valor). Vacíos = el import elige por defecto en el destino.
+	TargetDatacenter string `json:"target_datacenter,omitempty"`
+	TargetHost       string `json:"target_host,omitempty"`
+	TargetPool       string `json:"target_pool,omitempty"`
+	TargetDatastore  string `json:"target_datastore,omitempty"`
+	TargetName       string `json:"target_name,omitempty"`
+	// TargetVMID (MoRef de la VM existente) para in_place.
+	TargetVMID string `json:"target_vmid,omitempty"`
+	// ConfirmDestructive: OBLIGATORIO true para in_place (borra los discos
+	// actuales de la VM destino).
+	ConfirmDestructive bool `json:"confirm_destructive,omitempty"`
+	// NICs: desconectadas al arrancar (por defecto) para evitar conflictos
+	// de IP/MAC con la VM original si sigue viva; MAC nuevas por defecto.
+	ConnectNICsOnBoot bool `json:"connect_nics_on_boot,omitempty"`
+	// VerifyAfterRestore: relectura del disco restaurado desde ESXi contra
+	// el manifiesto (duplica el RTO: false por defecto; los segmentos ya se
+	// verifican por SHA-256 al generar los VMDK).
+	VerifyAfterRestore bool `json:"verify_after_restore,omitempty"`
+	// StartAfterRestore: nil o true = encender la VM restaurada (con las
+	// NICs desconectadas salvo ConnectNICsOnBoot).
+	StartAfterRestore *bool `json:"start_after_restore,omitempty"`
+}
+
+// RestoreVMwareJobResult es el resultado de un job RESTORE_VMWARE.
+type RestoreVMwareJobResult struct {
+	VMMoRef        string                      `json:"vm_moref"`
+	Name           string                      `json:"name"`
+	Mode           string                      `json:"mode"`
+	Disks          []ImageDiskResult           `json:"disks,omitempty"`
+	BytesTotal     int64                       `json:"bytes_total"`
+	DurationMS     int64                       `json:"duration_ms"`
+	ManifestID     string                      `json:"manifest_id"`
+	ManifestSHA256 string                      `json:"manifest_sha256"`
+	Verified       bool                        `json:"verified"`
+}
+
 // --- Inventario (VMWARE_INVENTORY) ---
 
 // VMwareInventoryJobPayload es el payload de un job VMWARE_INVENTORY:

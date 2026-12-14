@@ -103,6 +103,8 @@ func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
 			}
 		case len(parts) == 3 && parts[1] == "vms" && parts[2] == "backup":
 			s.vmwareVMBackup(w, r, id)
+		case len(parts) == 2 && parts[1] == "restore":
+			s.vmwareRestore(w, r, id)
 		default:
 			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
 		}
@@ -598,6 +600,124 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	s.audit(r, a, "vmware.vm.backup", "vmware_vm", id+"/"+moref, "ok", map[string]string{"job": jobID})
+	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// vmwareRestore dispara un job RESTORE_VMWARE guiado (asistente del panel).
+// POST /api/v1/admin/vmware/instances/{id}/restore
+// Cuerpo: manifest_key, storage_target_id, mode (new|in_place), target_*
+// (datastore/pool/host/name), target_instance_id (cross), confirm_destructive
+// (in_place), connect_nics_on_boot, verify_after_restore, start_after_restore.
+func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "operate")
+	if !ok {
+		return
+	}
+	var req struct {
+		ManifestKey        string `json:"manifest_key"`
+		StorageTargetID    string `json:"storage_target_id"`
+		Mode               string `json:"mode,omitempty"`
+		TargetInstanceID   string `json:"target_instance_id,omitempty"`
+		TargetDatacenter   string `json:"target_datacenter,omitempty"`
+		TargetPool         string `json:"target_pool,omitempty"`
+		TargetHost         string `json:"target_host,omitempty"`
+		TargetDatastore    string `json:"target_datastore,omitempty"`
+		TargetName         string `json:"target_name,omitempty"`
+		TargetVMID         string `json:"target_vmid,omitempty"`
+		ConfirmDestructive bool   `json:"confirm_destructive,omitempty"`
+		ConnectNICsOnBoot  bool   `json:"connect_nics_on_boot,omitempty"`
+		VerifyAfterRestore bool   `json:"verify_after_restore,omitempty"`
+		StartAfterRestore  *bool  `json:"start_after_restore,omitempty"`
+	}
+	if !decodeJSON(w, r, &req, vmwareMaxBody) {
+		return
+	}
+	if req.ManifestKey == "" || req.StorageTargetID == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+			"manifest_key y storage_target_id son obligatorios")
+		return
+	}
+	if req.Mode == "" {
+		req.Mode = "new"
+	}
+	if req.Mode == "in_place" && !req.ConfirmDestructive {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+			"el restore in_place destruye los discos de la VM destino: pide confirm_destructive=true")
+		return
+	}
+
+	var jobID string
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		p := st.VMware[id]
+		if p == nil {
+			return store.ErrNotFound
+		}
+		// El origen SIEMPRE tiene agente vinculado (ejecuta el restore).
+		if p.AgentID == "" {
+			return fmt.Errorf("la instancia origen no tiene un agente vinculado")
+		}
+		agent := st.Agents[p.AgentID]
+		if agent == nil || agent.RevokedAt != nil {
+			return fmt.Errorf("el agente vinculado a la instancia origen no existe o está revocado")
+		}
+		if !contracts.HasCapability(agent.Capabilities, contracts.CapabilityVMware) {
+			return fmt.Errorf("el agente %s no soporta VMware (actualízalo a una versión con proveedor VMware)", agent.Hostname)
+		}
+		// El destino cross-instance también debe tener agente con capacidad.
+		if req.TargetInstanceID != "" && req.TargetInstanceID != id {
+			tp := st.VMware[req.TargetInstanceID]
+			if tp == nil {
+				return fmt.Errorf("la instancia destino %s no existe", req.TargetInstanceID)
+			}
+			if tp.AgentID == "" || st.Agents[tp.AgentID] == nil {
+				return fmt.Errorf("la instancia destino no tiene agente vinculado")
+			}
+		}
+		if st.Storage[req.StorageTargetID] == nil {
+			return fmt.Errorf("el destino de almacenamiento no existe")
+		}
+		now := s.Now().UTC()
+		payload, _ := json.Marshal(contracts.RestoreVMwareJobPayload{
+			InstanceID:         p.ID,
+			TargetInstanceID:   req.TargetInstanceID,
+			ManifestKey:        req.ManifestKey,
+			StorageTargetID:    req.StorageTargetID,
+			Mode:               req.Mode,
+			TargetDatacenter:   req.TargetDatacenter,
+			TargetPool:         req.TargetPool,
+			TargetHost:         req.TargetHost,
+			TargetDatastore:    req.TargetDatastore,
+			TargetName:         req.TargetName,
+			TargetVMID:         req.TargetVMID,
+			ConfirmDestructive: req.ConfirmDestructive,
+			ConnectNICsOnBoot:  req.ConnectNICsOnBoot,
+			VerifyAfterRestore: req.VerifyAfterRestore,
+			StartAfterRestore:  req.StartAfterRestore,
+		})
+		jid, _ := newID()
+		st.Jobs[jid] = &store.Job{
+			ID: jid, Type: contracts.JobTypeVMwareRestore, State: store.JobPending,
+			AgentID: agent.ID, Trigger: "manual",
+			Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: jid, Kind: "state", State: store.JobPending, At: now})
+		jobID = jid
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Instancia VMware no encontrada")
+		} else {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		}
+		return
+	}
+	s.audit(r, a, "vmware.restore", "vmware_instance", id, "ok",
+		map[string]string{"job": jobID, "mode": req.Mode, "manifest": req.ManifestKey})
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
 }
 

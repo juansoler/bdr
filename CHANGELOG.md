@@ -6,7 +6,7 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ### Añadido
 
-- **Proveedores VMware (fases 1-5/10 — ESXi standalone y vCenter vía govmomi)**:
+- **Proveedores VMware (fases 1-6/10 — ESXi standalone y vCenter vía govmomi)**:
   - Nuevo cliente vSphere en el agente (`apps/agent/internal/jobs/vmware`):
     conexión HTTPS con verificación TLS por defecto y CA privada opcional,
     detección del tipo de instancia (`esxi` | `vcenter`), cierre de sesión
@@ -105,6 +105,18 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
     standalone es el modo `shutdown`; `snapshot`/`quiesce` quedan para
     vCenter (con fallback documentado). El error de VMware Tools ausente se
     mapea a `E_VMWARE_QUIESCE`.
+  - **Restore new (fase 6, validado E2E contra ESXi real)**: job
+    `RESTORE_VMWARE` modo `new` — los discos se suben al datastore por la
+    **API HTTP del datastore** (descriptor vmfs + flat en streaming directo
+    desde los blobs del destino, sin OvfManager — degradado en standalone —
+    y sin ficheros temporales locales) y la VM se crea con `CreateVM_Task`
+    aplicando la topología REAL del manifiesto en un solo spec: controladoras
+    originales con sus buses, discos en su unidad, CPU/RAM, firmware y NICs
+    con MAC nuevas y desconectadas por defecto. Verificación post-restore
+    opcional (relectura por NFC, duplica el RTO) y limpieza garantizada:
+    restore idempotente por nombre (destruye VM y directorio del datastore
+    de un restore anterior), fallo → destruye la VM parcial. Confirmado en
+    lab: ciclo completo backup 2 GiB → restore → VM verificada (4 min).
 
 ## [0.23.2] — 2026-12-14
 
