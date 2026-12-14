@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, csrfHeader } from "@/lib/auth";
 import { API_BASE } from "@/lib/api";
+import { useT } from "@/lib/language-context";
 import { Button } from "./ui";
 import { keysymFromEvent, modifierKeysyms } from "@/lib/keysym";
 
@@ -35,6 +36,7 @@ export function ScreenViewer({
   osFamily?: string;
 }) {
   const { token } = useAuth();
+  const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cursorRef = useRef<HTMLDivElement | null>(null);
@@ -70,8 +72,10 @@ export function ScreenViewer({
       current = "error";
       setErrorMsg(
         wasOpen
-          ? `The screen session has ended${reason ? `: ${reason}` : "."}`
-          : reason || "Could not open the screen session.",
+          ? reason
+            ? t(`The screen session has ended: ${reason}`, `La sesión de pantalla ha terminado: ${reason}`)
+            : t("The screen session has ended.", "La sesión de pantalla ha terminado.")
+          : reason || t("Could not open the screen session.", "No se pudo abrir la sesión de pantalla."),
       );
       setStatus("error");
     };
@@ -209,12 +213,18 @@ export function ScreenViewer({
           const cap = (await capResp.json()) as { online?: boolean; provider?: string };
           if (cap.provider && !cap.provider.startsWith("tiles")) {
             throw new Error(
-              "El agente de este equipo no soporta el escritorio remoto nativo: actualiza el agente a 0.16.0 o superior y reintenta.",
+              t(
+                "The agent on this machine does not support the native remote desktop: update the agent to 0.16.0 or higher and retry.",
+                "El agente de este equipo no soporta el escritorio remoto nativo: actualiza el agente a 0.16.0 o superior y reintenta.",
+              ),
             );
           }
           if (cap.online === false) {
             throw new Error(
-              "The agent does not have the screen channel connected (agent stopped or old version?).",
+              t(
+                "The agent does not have the screen channel connected (agent stopped or old version?).",
+                "El agente no tiene el canal de pantalla conectado (¿agente parado o versión antigua?).",
+              ),
             );
           }
         }
@@ -325,7 +335,7 @@ export function ScreenViewer({
         if (disposed) return;
         current = "error";
         setStatus("error");
-        setErrorMsg(e instanceof Error ? e.message : "Error desconocido");
+        setErrorMsg(e instanceof Error ? e.message : t("Unknown error", "Error desconocido"));
       }
     }
 
@@ -407,9 +417,9 @@ export function ScreenViewer({
     dv.setUint32(1, payload.length);
     buf.set(payload, 5);
     ws.send(buf);
-    setClipNote("Enviado: ya puedes pegarlo en el equipo con Ctrl+V");
+    setClipNote(t("Sent: you can now paste it on the machine with Ctrl+V", "Enviado: ya puedes pegarlo en el equipo con Ctrl+V"));
     setTimeout(() => setClipNote(""), 4000);
-  }, [localClip]);
+  }, [localClip, t]);
 
   // Portapapeles del equipo → local. navigator.clipboard solo existe en
   // contextos seguros (https/localhost); en http queda seleccionado el
@@ -419,17 +429,17 @@ export function ScreenViewer({
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(remoteClip);
-        setClipNote("Copied to the local clipboard");
+        setClipNote(t("Copied to the local clipboard", "Copiado al portapapeles local"));
       } else {
         remoteRef.current?.select();
         document.execCommand("copy");
-        setClipNote("Text selected: copy it with Ctrl+C if your browser blocks copying");
+        setClipNote(t("Text selected: copy it with Ctrl+C if your browser blocks copying", "Texto seleccionado: cópialo con Ctrl+C si tu navegador bloquea la copia"));
       }
     } catch {
-      setClipNote("Your browser blocked copying: select the text manually");
+      setClipNote(t("Your browser blocked copying: select the text manually", "Tu navegador bloqueó la copia: selecciona el texto manualmente"));
     }
     setTimeout(() => setClipNote(""), 5000);
-  }, [remoteClip]);
+  }, [remoteClip, t]);
 
   return (
     <div className="flex h-full w-full flex-col">
@@ -457,7 +467,7 @@ export function ScreenViewer({
             onClick={() => setShowClip((v) => !v)}
             disabled={status !== "open"}
           >
-            Clipboard
+            {t("Clipboard", "Portapapeles")}
           </Button>
           <Button
             variant="quiet"
@@ -465,33 +475,33 @@ export function ScreenViewer({
             onClick={fullscreen}
             disabled={status !== "open"}
           >
-            Fullscreen
+            {t("Fullscreen", "Pantalla completa")}
           </Button>
         </div>
         <span className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-          Only visible during the session · it closes when this viewer closes
+          {t("Only visible during the session · it closes when this viewer closes", "Solo visible durante la sesión · se cierra al cerrar este visor")}
         </span>
       </div>
       {showClip ? (
         <div className="grid grid-cols-2 gap-3 border-b border-ink-700 bg-ink-900/60 px-3 py-2">
           <div>
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-              Local → machine (paste here and send)
+              {t("Local → machine (paste here and send)", "Local → equipo (pega aquí y envía)")}
             </p>
             <textarea
               value={localClip}
               onChange={(e) => setLocalClip(e.target.value)}
               rows={2}
               className="mt-1 w-full resize-none border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-xs text-slate-200"
-              placeholder="Ctrl+V the local machine text here"
+              placeholder={t("Ctrl+V the local machine text here", "Ctrl+V el texto de la máquina local aquí")}
             />
             <Button variant="quiet" size="sm" onClick={sendClipboard} disabled={!localClip}>
-              → Send to machine
+              {t("→ Send to machine", "→ Enviar al equipo")}
             </Button>
           </div>
           <div>
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-              Machine → local (changes when you copy there)
+              {t("Machine → local (changes when you copy there)", "Equipo → local (cambia cuando copias allí)")}
             </p>
             <textarea
               ref={remoteRef}
@@ -500,10 +510,10 @@ export function ScreenViewer({
               rows={2}
               readOnly
               className="mt-1 w-full resize-none border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-xs text-slate-200"
-              placeholder="(no remote machine text yet)"
+              placeholder={t("(no remote machine text yet)", "(aún sin texto del equipo remoto)")}
             />
             <Button variant="quiet" size="sm" onClick={copyRemote} disabled={!remoteClip}>
-              ← Copy to local
+              {t("← Copy to local", "← Copiar a local")}
             </Button>
           </div>
           {clipNote ? (
@@ -542,7 +552,7 @@ export function ScreenViewer({
           <div className="absolute inset-0 flex items-center justify-center bg-[#282a36]">
             <span className="h-8 w-8 animate-spin border border-signal border-t-transparent" />
             <span className="ml-4 font-mono text-sm text-slate-300">
-              Connecting to the remote desktop…
+              {t("Connecting to the remote desktop…", "Conectando al escritorio remoto…")}
             </span>
           </div>
         ) : null}
@@ -550,13 +560,14 @@ export function ScreenViewer({
         {status === "error" ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#282a36]/95 px-6 text-center">
             <p className="font-mono text-xs uppercase tracking-widest2 text-signal">
-              The screen is not available
+              {t("The screen is not available", "La pantalla no está disponible")}
             </p>
             <p className="max-w-md break-all text-sm text-slate-300">{errorMsg}</p>
             <p className="max-w-md text-xs text-slate-500">
-              The machine needs an active graphical session (Windows: the agent
-              launches its session helper; Linux: X11 accessible; macOS: Screen
-              Sharing enabled).
+              {t(
+                "The machine needs an active graphical session (Windows: the agent launches its session helper; Linux: X11 accessible; macOS: Screen Sharing enabled).",
+                "La máquina necesita una sesión gráfica activa (Windows: el agente lanza su helper de sesión; Linux: X11 accesible; macOS: Screen Sharing activado).",
+              )}
             </p>
           </div>
         ) : null}

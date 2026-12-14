@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type EnrollmentToken } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useT } from "@/lib/language-context";
 import { Button, ErrorBox, Field, Input, cx } from "./ui";
 
 type Tab = "windows" | "linux" | "macos";
@@ -36,6 +37,7 @@ export function EnrollmentModal({
   token: string;
   onClose: () => void;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<Mode>("installer");
   const [expectedHostname, setExpectedHostname] = useState("");
   const [ttl, setTtl] = useState(60);
@@ -78,7 +80,7 @@ export function EnrollmentModal({
       });
       setInstaller(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not generate the installer.");
+      setError(err instanceof Error ? err.message : t("Could not generate the installer.", "No se pudo generar el instalador."));
     } finally {
       setBusy(false);
     }
@@ -97,7 +99,7 @@ export function EnrollmentModal({
       });
       setCreated(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the token.");
+      setError(err instanceof Error ? err.message : t("Could not create the token.", "No se pudo crear el token."));
     } finally {
       setBusy(false);
     }
@@ -123,7 +125,7 @@ export function EnrollmentModal({
       setCopied(label);
       window.setTimeout(() => setCopied(null), 1600);
     } catch {
-      setError("The browser did not allow copying. Select the text manually.");
+      setError(t("The browser did not allow copying. Select the text manually.", "El navegador no permitió copiar. Selecciona el texto manualmente."));
     }
   }
 
@@ -155,17 +157,17 @@ export function EnrollmentModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Agent onboarding
+              {t("Agent onboarding", "Alta del equipo")}
             </p>
             <h2
               id="enroll-title"
               className="mt-1 font-display text-3xl uppercase tracking-wide text-slate-100"
             >
-              Install agent
+              {t("Install agent", "Instalar equipo")}
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            Close
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("Close", "Cerrar")}>
+            {t("Close", "Cerrar")}
           </Button>
         </div>
 
@@ -179,7 +181,7 @@ export function EnrollmentModal({
                 : "border-ink-600 text-slate-400 hover:text-slate-200",
             )}
           >
-            Automatic installer
+            {t("Automatic installer", "Instalador automático")}
           </button>
           <button
             onClick={() => setMode("manual")}
@@ -190,7 +192,7 @@ export function EnrollmentModal({
                 : "border-ink-600 text-slate-400 hover:text-slate-200",
             )}
           >
-            Manual token
+            {t("Manual token", "Token manual")}
           </button>
         </div>
 
@@ -198,13 +200,19 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-5">
             <p className="text-sm leading-relaxed text-slate-400">
               {mode === "installer"
-                ? "Generate an installer with everything embedded: it downloads the binary, auto-enrolls the machine and leaves the agent connected. No token to copy or manual steps."
-                : "Generate a one-time token. It will be shown only once and will expire even if unused."}
+                ? t(
+                    "Generate an installer with everything embedded: it downloads the binary, auto-enrolls the machine and leaves the agent connected. No token to copy or manual steps.",
+                    "Genera un instalador con todo incrustado: descarga el binario, da de alta la máquina automáticamente y deja el agente conectado. Sin token que copiar ni pasos manuales.",
+                  )
+                : t(
+                    "Generate a one-time token. It will be shown only once and will expire even if unused.",
+                    "Genera un token de un solo uso. Se mostrará una sola vez y expirará aunque no se use.",
+                  )}
             </p>
 
             {mode === "installer" ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Operating system">
+                <Field label={t("Operating system", "Sistema operativo")}>
                   <select
                     value={osSel}
                     onChange={(e) => setOsSel(e.target.value as Tab)}
@@ -216,13 +224,13 @@ export function EnrollmentModal({
                   </select>
                 </Field>
                 <Field
-                  label="Architecture"
+                  label={t("Architecture", "Arquitectura")}
                   hint={
                     osSel === "windows"
                       ? "Windows: amd64"
                       : osSel === "macos"
-                        ? "macOS: Intel (amd64) or Apple Silicon (arm64)"
-                        : "Linux: amd64 or arm64"
+                        ? t("macOS: Intel (amd64) or Apple Silicon (arm64)", "macOS: Intel (amd64) o Apple Silicon (arm64)")
+                        : t("Linux: amd64 or arm64", "Linux: amd64 o arm64")
                   }
                 >
                   <select
@@ -233,10 +241,10 @@ export function EnrollmentModal({
                   >
                     <option value="amd64">{archLabel.amd64}</option>
                     {osSel === "linux" || osSel === "macos" ? (
-                      <option value="arm64">{archLabel.arm64}</option>
+                      <option value="arm64">{t(archLabel.arm64, "arm64 (64 bits)")}</option>
                     ) : null}
                     {osSel === "linux" ? (
-                      <option value="arm">{archLabel.arm}</option>
+                      <option value="arm">{t(archLabel.arm, "arm (Raspberry Pi 32 bits)")}</option>
                     ) : null}
                   </select>
                 </Field>
@@ -244,14 +252,20 @@ export function EnrollmentModal({
             ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Expected hostname" hint="Optional; binds the token to one machine.">
+              <Field
+                label={t("Expected hostname", "Nombre de host esperado")}
+                hint={t("Optional; binds the token to one machine.", "Opcional; vincula el token a una sola máquina.")}
+              >
                 <Input
                   value={expectedHostname}
                   onChange={(e) => setExpectedHostname(e.target.value)}
                   placeholder="srv-datos-01"
                 />
               </Field>
-              <Field label="Validity (minutes)" hint="Between 1 minute and 24 hours.">
+              <Field
+                label={t("Validity (minutes)", "Validez (minutos)")}
+                hint={t("Between 1 minute and 24 hours.", "Entre 1 minuto y 24 horas.")}
+              >
                 <Input
                   type="number"
                   min={1}
@@ -264,8 +278,8 @@ export function EnrollmentModal({
 
             {mode === "manual" ? (
               <Field
-                label="Server URL for the agent"
-                hint="The agent must be able to reach this port."
+                label={t("Server URL for the agent", "URL del servidor para el agente")}
+                hint={t("The agent must be able to reach this port.", "El agente debe poder alcanzar este puerto.")}
               >
                 <Input value={serverURL} onChange={(e) => setServerURL(e.target.value)} />
               </Field>
@@ -275,13 +289,13 @@ export function EnrollmentModal({
 
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancel
+                {t("Cancel", "Cancelar")}
               </Button>
               <Button
                 onClick={mode === "installer" ? createInstaller : create}
                 loading={busy}
               >
-                {mode === "installer" ? "Generate installer" : "Generate token"}
+                {mode === "installer" ? t("Generate installer", "Generar instalador") : t("Generate token", "Generar token")}
               </Button>
             </div>
           </div>
@@ -289,35 +303,36 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-6">
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Installer generated — {installer.os} · {installer.arch}
+                {t("Installer generated", "Instalador generado")} — {installer.os} · {installer.arch}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                Run this command on the target machine{tab === "windows" ? " (PowerShell as Administrator)" : " (with sudo)"}.
-                The agent downloads, enrolls and stays connected automatically.
-                Expires on {formatDateTime(installer.expires_at)}.
+                {t("Run this command on the target machine", "Ejecuta este comando en la máquina de destino")}
+                {tab === "windows" ? t(" (PowerShell as Administrator)", " (PowerShell como administrador)") : t(" (with sudo)", " (con sudo)")}
+                {t(". The agent downloads, enrolls and stays connected automatically. Expires on", ". El agente se descarga, se da de alta y queda conectado automáticamente. Expira el")}{" "}
+                {formatDateTime(installer.expires_at)}.
               </p>
               <div className="mt-3 flex items-start gap-2">
                 <code className="scroll-thin flex-1 overflow-x-auto border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs text-signal">
                   {installer.one_liner}
                 </code>
                 <Button size="sm" variant="ghost" onClick={() => copy("oneliner", installer.one_liner)}>
-                  {copied === "oneliner" ? "Copied" : "Copy"}
+                  {copied === "oneliner" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                 </Button>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <a href={installer.installer_path} download target="_blank" rel="noreferrer">
                   <Button size="sm" variant="ghost">
-                    Download installer
+                    {t("Download installer", "Descargar instalador")}
                   </Button>
                 </a>
                 <span className="font-mono text-[10px] text-slate-500">
-                  The installer is single-use: each «Add agent» generates a new one.
+                  {t("The installer is single-use: each «Add agent» generates a new one.", "El instalador es de un solo uso: cada «Instalar equipo» genera uno nuevo.")}
                 </span>
               </div>
             </div>
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Close
+                {t("Close", "Cerrar")}
               </Button>
             </div>
           </div>
@@ -325,17 +340,19 @@ export function EnrollmentModal({
           <div className="mt-7 space-y-6">
             <div className="border border-alert/30 bg-alert/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                Copy the token now
+                {t("Copy the token now", "Copia el token ahora")}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                It will not be shown again. Expires on {formatDateTime(created.expires_at)} and it only works for one machine.
+                {t("It will not be shown again. Expires on", "No se volverá a mostrar. Expira el")}{" "}
+                {formatDateTime(created.expires_at)}
+                {t(" and it only works for one machine.", " y solo sirve para una máquina.")}
               </p>
               <div className="mt-3 flex items-start gap-2">
                 <code className="scroll-thin flex-1 overflow-x-auto border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs text-signal">
                   {created.token}
                 </code>
                 <Button variant="secondary" size="sm" onClick={() => copy("token", created.token)}>
-                  {copied === "token" ? "Copied" : "Copy"}
+                  {copied === "token" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                 </Button>
               </div>
             </div>
@@ -359,25 +376,26 @@ export function EnrollmentModal({
               </div>
               <div className="mt-4">
                 <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                  Enrollment command
+                  {t("Enrollment command", "Comando de alta")}
                 </p>
                 <pre className="scroll-thin overflow-x-auto border border-ink-600 bg-ink-950 p-4 font-mono text-[11px] leading-relaxed text-slate-300">
                   {command}
                 </pre>
                 <div className="mt-2 flex justify-end">
                   <Button variant="secondary" size="sm" onClick={() => copy("command", command)}>
-                    {copied === "command" ? "Copied" : "Copy comando"}
+                    {copied === "command" ? t("Copied", "Copiado") : t("Copy command", "Copiar comando")}
                   </Button>
                 </div>
               </div>
             </div>
 
             <div className="border-t border-ink-700 pt-5 font-mono text-[10px] leading-relaxed tracking-wide text-slate-500">
-              <p className="text-slate-400">Security recommendation</p>
+              <p className="text-slate-400">{t("Security recommendation", "Recomendación de seguridad")}</p>
               <p className="mt-1">
-                Use the signed package and verify its hash. Avoid `curl | bash` on
-                production machines. The token is a credential: do not paste it in tickets or
-                chats.
+                {t(
+                  "Use the signed package and verify its hash. Avoid `curl | bash` on production machines. The token is a credential: do not paste it in tickets or chats.",
+                  "Usa el paquete firmado y verifica su hash. Evita `curl | bash` en máquinas de producción. El token es una credencial: no lo pegues en tickets ni chats.",
+                )}
               </p>
             </div>
 
@@ -389,7 +407,7 @@ export function EnrollmentModal({
                   setExpectedHostname("");
                 }}
               >
-                Generate another
+                {t("Generate another", "Generar otro")}
               </Button>
             </div>
           </div>

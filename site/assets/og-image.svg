@@ -37,7 +37,7 @@
 
   <rect x="72" y="392" width="160" height="3" fill="url(#rule)"/>
 
-  <text x="72" y="446" font-family="Helvetica Neue, Arial, sans-serif" font-size="24" fill="#8194a1">Archivos · VMs de Proxmox · SQL Server · PostgreSQL</text>
+  <text x="72" y="446" font-family="Helvetica Neue, Arial, sans-serif" font-size="24" fill="#8194a1">Archivos · Imágenes VSS · Proxmox/P2V · SQL · ISO de rescate</text>
   <text x="72" y="482" font-family="Helvetica Neue, Arial, sans-serif" font-size="24" fill="#8194a1">Cifrado en cliente · Verificación de recuperabilidad</text>
 
   <!-- chips -->
@@ -46,8 +46,8 @@
     <text x="86" y="553">APACHE-2.0</text>
     <rect x="216" y="530" width="270" height="34" fill="none" stroke="#2d404c"/>
     <text x="230" y="553">LINUX · WINDOWS · MACOS</text>
-    <rect x="500" y="530" width="230" height="34" fill="none" stroke="#2d404c"/>
-    <text x="514" y="553">KOPIA + PBS</text>
+    <rect x="500" y="530" width="190" height="34" fill="none" stroke="#2d404c"/>
+    <text x="514" y="553">S3 OBJECT LOCK</text>
   </g>
 
   <text x="1128" y="556" text-anchor="end" font-family="Menlo, monospace" font-size="14" letter-spacing="1" fill="#8194a1">github.com/juansoler/bdr</text>

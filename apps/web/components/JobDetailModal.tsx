@@ -3,10 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Job, type JobEvent, type JobState } from "@/lib/api";
 import { formatBytes, formatDateTime, shortId } from "@/lib/format";
+import { useT } from "@/lib/language-context";
+import { getLanguage } from "@/lib/language";
 import { Badge, Button, EmptyState, ErrorBox, Progress, StatusBadge, triggerLabel, cx } from "./ui";
 import { Modal } from "./Modal";
 
 const FINAL_STATES: JobState[] = ["succeeded", "failed", "canceled", "expired"];
+
+// Traducción para código no reactivo (closures memorizadas): lee el idioma
+// vigente al construir el mensaje, como triggerLabel/severityLabel en ui.tsx.
+const tNow = (en: string, es: string) => (getLanguage() === "es" ? es : en);
 
 // Detalle de un job con registro de eventos (estado / progreso / log).
 // Mientras el job no esté terminado, refresca cada 2 segundos.
@@ -19,6 +25,7 @@ export function JobDetailModal({
   jobId: string;
   onClose: () => void;
 }) {
+  const t = useT();
   const [job, setJob] = useState<Job | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +48,7 @@ export function JobDetailModal({
           setEvents((prev) => [...prev, ...incoming]);
         }
       } catch (err) {
-        if (!quiet) setError(err instanceof Error ? err.message : "Could not load the job.");
+        if (!quiet) setError(err instanceof Error ? err.message : tNow("Could not load the job.", "No se pudo cargar el trabajo."));
       }
     },
     [jobId, token],
@@ -60,7 +67,7 @@ export function JobDetailModal({
   const finished = job ? FINAL_STATES.includes(job.state) : false;
 
   return (
-    <Modal kicker={`Job ${shortId(jobId)}`} title={job ? job.type.replace("_", " ") : "Detail"} onClose={onClose} wide>
+    <Modal kicker={`${t("Job", "Trabajo")} ${shortId(jobId)}`} title={job ? job.type.replace("_", " ") : t("Detail", "Detalle")} onClose={onClose} wide>
       <div className="mt-6 space-y-6">
         {error ? <ErrorBox message={error} onRetry={() => load()} /> : null}
 
@@ -74,29 +81,29 @@ export function JobDetailModal({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={job.state} />
-              <Badge tone="neutral">trigger: {triggerLabel(job.trigger)}</Badge>
+              <Badge tone="neutral">{t("trigger", "disparador")}: {triggerLabel(job.trigger)}</Badge>
               <Badge tone="neutral">
-                attempt {job.attempts}/{job.max_attempts || "—"}
+                {t("attempt", "intento")} {job.attempts}/{job.max_attempts || "—"}
               </Badge>
-              {job.retry_of ? <Badge tone="alert">reattempt de {shortId(job.retry_of)}</Badge> : null}
+              {job.retry_of ? <Badge tone="alert">{t("retry of", "reintento de")} {shortId(job.retry_of)}</Badge> : null}
             </div>
 
             <div className="grid gap-x-6 gap-y-3 border border-ink-700 p-4 font-mono text-[11px] sm:grid-cols-2">
-              <InfoRow label="Job" value={job.id} />
-              <InfoRow label="Agent" value={shortId(job.agent_id)} />
-              {job.plan_id ? <InfoRow label="Plan" value={shortId(job.plan_id)} /> : null}
+              <InfoRow label={t("Job", "Trabajo")} value={job.id} />
+              <InfoRow label={t("Agent", "Agente")} value={shortId(job.agent_id)} />
+              {job.plan_id ? <InfoRow label={t("Plan", "Plan")} value={shortId(job.plan_id)} /> : null}
               {job.restore_point_id ? (
-                <InfoRow label="Restore point" value={shortId(job.restore_point_id)} />
+                <InfoRow label={t("Restore point", "Punto de restauración")} value={shortId(job.restore_point_id)} />
               ) : null}
-              <InfoRow label="Created" value={formatDateTime(job.created_at)} />
-              <InfoRow label="Started" value={formatDateTime(job.started_at)} />
-              <InfoRow label="Finished" value={formatDateTime(job.finished_at)} />
-              <InfoRow label="Updated" value={formatDateTime(job.updated_at)} />
+              <InfoRow label={t("Created", "Creado")} value={formatDateTime(job.created_at)} />
+              <InfoRow label={t("Started", "Iniciado")} value={formatDateTime(job.started_at)} />
+              <InfoRow label={t("Finished", "Finalizado")} value={formatDateTime(job.finished_at)} />
+              <InfoRow label={t("Updated", "Actualizado")} value={formatDateTime(job.updated_at)} />
             </div>
 
             <div>
               <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                <span>Progress</span>
+                <span>{t("Progress", "Progreso")}</span>
                 <span className="text-slate-300">
                   {job.bytes_total ? (
                     <>
@@ -117,7 +124,7 @@ export function JobDetailModal({
               ) : null}
               {job.error_code ? (
                 <p className="mt-2 font-mono text-[11px] text-danger">
-                  {job.error_code}: {job.error_message ?? "no detail"}
+                  {job.error_code}: {job.error_message ?? t("no detail", "sin detalle")}
                 </p>
               ) : null}
               <IncompleteCleanup token={token} jobId={jobId} job={job} onDone={() => load(true)} />
@@ -126,9 +133,9 @@ export function JobDetailModal({
                   {job.result.snapshots.map((s) => (
                     <p key={s.id} className="font-mono text-[10px] text-slate-400">
                       <span className="text-signal">{s.path}</span> · {formatBytes(s.size_bytes)} ·{" "}
-                      {s.files} files · {s.dirs} dirs
+                      {s.files} {t("files", "ficheros")} · {s.dirs} {t("dirs", "directorios")}
                       {s.error_count > 0 ? (
-                        <span className="text-alert"> · {s.error_count} errors</span>
+                        <span className="text-alert"> · {s.error_count} {t("errors", "errores")}</span>
                       ) : null}
                     </p>
                   ))}
@@ -139,10 +146,10 @@ export function JobDetailModal({
                   {job.result.restored.map((r) => (
                     <p key={`${r.item}-${r.destination}`} className="font-mono text-[10px] text-slate-400">
                       <span className="text-ice">{r.item || "/"}</span> → {r.destination} ·{" "}
-                      {formatBytes(r.bytes)} · {r.files} files
+                      {formatBytes(r.bytes)} · {r.files} {t("files", "ficheros")}
                       {r.verified ? (
                         <span className="text-signal">
-                          {" "}· SHA-256 bit-for-bit OK ({r.verified_files ?? r.files} files)
+                          {" "}· {t("SHA-256 bit-for-bit OK", "SHA-256 correcto bit a bit")} ({r.verified_files ?? r.files} {t("files", "ficheros")})
                         </span>
                       ) : null}
                     </p>
@@ -151,20 +158,20 @@ export function JobDetailModal({
               ) : null}
               {job.result?.verified && (!job.result.restored || job.result.restored.length === 0) ? (
                 <p className="mt-2 font-mono text-[10px] text-signal">
-                  Physical bit-for-bit verification (SHA-256) completed before boot.
+                  {t("Physical bit-for-bit verification (SHA-256) completed before boot.", "Verificación física bit a bit (SHA-256) completada antes del arranque.")}
                 </p>
               ) : null}
             </div>
 
             <div>
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                Event log {finished ? "" : "· refresh 2 s"}
+                {t("Event log", "Registro de eventos")} {finished ? "" : t("· refresh 2 s", "· refresco 2 s")}
               </p>
               {events.length === 0 ? (
                 <EmptyState
                   index="00 / LOG"
-                  title="No events"
-                  description="The agent has not published events for this job yet."
+                  title={t("No events", "Sin eventos")}
+                  description={t("The agent has not published events for this job yet.", "El agente aún no ha publicado eventos para este trabajo.")}
                 />
               ) : (
                 <div className="scroll-thin max-h-72 space-y-0.5 overflow-y-auto border border-ink-700 bg-ink-950/70 p-3">
@@ -191,7 +198,7 @@ export function JobDetailModal({
 
             <div className="flex justify-end border-t border-ink-700 pt-5">
               <Button variant="secondary" size="sm" onClick={() => load()}>
-                Refresh now
+                {t("Refresh now", "Refrescar ahora")}
               </Button>
             </div>
           </>
@@ -226,6 +233,7 @@ function IncompleteCleanup({
   job: Job;
   onDone: () => void;
 }) {
+  const t = useT();
   const prefix = job.result?.dest_prefix;
   const cleaned = job.result?.cleaned;
   const [preview, setPreview] = useState<string | null>(null);
@@ -236,7 +244,7 @@ function IncompleteCleanup({
   if (!showCard) {
     return cleaned ? (
       <p className="font-mono text-[10px] text-slate-500">
-        Incomplete objects cleaned from the destination.
+        {t("Incomplete objects cleaned from the destination.", "Objetos incompletos limpiados del destino.")}
       </p>
     ) : null;
   }
@@ -251,11 +259,11 @@ function IncompleteCleanup({
       );
       setPreview(
         out.objects > 0
-          ? `${out.objects} unreferenced objects · ${formatBytes(out.bytes)}`
-          : "the destination no longer has objects under that prefix",
+          ? `${out.objects} ${t("unreferenced objects", "objetos sin referencia")} · ${formatBytes(out.bytes)}`
+          : t("the destination no longer has objects under that prefix", "el destino ya no tiene objetos bajo ese prefijo"),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not query the destination.");
+      setError(err instanceof Error ? err.message : t("Could not query the destination.", "No se pudo consultar el destino."));
     } finally {
       setBusy(false);
     }
@@ -268,7 +276,7 @@ function IncompleteCleanup({
       await api(`/api/v1/admin/jobs/${jobId}/cleanup-incomplete`, token, { method: "POST" });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not clean the destination.");
+      setError(err instanceof Error ? err.message : t("Could not clean the destination.", "No se pudo limpiar el destino."));
     } finally {
       setBusy(false);
     }
@@ -277,7 +285,7 @@ function IncompleteCleanup({
   return (
     <div className="mt-3 space-y-2 border border-alert/40 bg-alert/5 p-3">
       <p className="font-mono text-[11px] text-alert">
-        The backup was left half-done and left unreferenced objects in the destination:
+        {t("The backup was left half-done and left unreferenced objects in the destination:", "El backup quedó a medias y dejó objetos sin referencia en el destino:")}
       </p>
       <p className="truncate font-mono text-[10px] text-slate-400" title={prefix}>
         {prefix}
@@ -289,20 +297,23 @@ function IncompleteCleanup({
       <div className="flex flex-wrap items-center gap-2">
         {!preview ? (
           <Button variant="secondary" size="sm" disabled={busy} onClick={previewCleanup}>
-            {busy ? "Querying…" : "Check how much it uses"}
+            {busy ? t("Querying…", "Consultando…") : t("Check how much it uses", "Comprueba cuánto ocupa")}
           </Button>
         ) : (
           <>
             <Button variant="danger" size="sm" disabled={busy} onClick={runCleanup}>
-              {busy ? "Cleaning…" : "Confirm cleanup"}
+              {busy ? t("Cleaning…", "Limpiando…") : t("Confirm cleanup", "Confirmar limpieza")}
             </Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPreview(null)}>
-              Cancel
+              {t("Cancel", "Cancelar")}
             </Button>
           </>
         )}
         <span className="font-mono text-[10px] text-slate-500">
-          Si vas a reintentar el backup, no limpies: el reattempt reutiliza estos objetos.
+          {t(
+            "If you will retry the backup, do not clean: the retry reuses these objects.",
+            "Si vas a reintentar el backup, no limpies: el reintento reutiliza estos objetos.",
+          )}
         </span>
       </div>
     </div>

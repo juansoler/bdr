@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type Agent, type ReconnectToken } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useT } from "@/lib/language-context";
 import { Button, ErrorBox } from "./ui";
 
 // ReconnectModal genera un token de reconexión para un agente existente y
@@ -20,6 +21,7 @@ export function ReconnectModal({
   onClose: () => void;
   onReconnected: () => void;
 }) {
+  const t = useT();
   const [created, setCreated] = useState<ReconnectToken | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -42,11 +44,14 @@ export function ReconnectModal({
         if (alive) setCreated(out);
       })
       .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : "Could not generate the reconnect token.");
+        if (alive) setError(err instanceof Error ? err.message : t("Could not generate the reconnect token.", "No se pudo generar el token de reconexión."));
       });
     return () => {
       alive = false;
     };
+    // Sin t en dependencias: regeneraría el token de reconexión en cada
+    // cambio de idioma; el caso de uso de t es solo el mensaje de error.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.id, token]);
 
   async function copy(label: string, value: string) {
@@ -67,7 +72,7 @@ export function ReconnectModal({
       setCopied(label);
       window.setTimeout(() => setCopied(null), 1600);
     } catch {
-      setError("The browser did not allow copying. Select the text manually.");
+      setError(t("The browser did not allow copying. Select the text manually.", "El navegador no permitió copiar. Selecciona el texto manualmente."));
     }
   }
 
@@ -96,41 +101,44 @@ export function ReconnectModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Agent offline
+              {t("Agent offline", "Agente sin conexión")}
             </p>
             <h2
               id="reconnect-title"
               className="mt-1 font-display text-3xl uppercase tracking-wide text-slate-100"
             >
-              Reconnect agent
+              {t("Reconnect agent", "Reconectar equipo")}
             </h2>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            Close
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("Close", "Cerrar")}>
+            {t("Close", "Cerrar")}
           </Button>
         </div>
 
         <div className="mt-5 space-y-5">
           <p className="text-sm leading-relaxed text-slate-400">
-            This machine keeps its identity: groups, plans and history are untouched; only
-            its credentials are rotated. Run the command on the machine{agent.os_family === "windows" ? " (PowerShell as Administrator)" : " (with sudo)"} and it will reappear connected under the same name.
+            {t("This machine keeps its identity: groups, plans and history are untouched; only its credentials are rotated.", "Esta máquina conserva su identidad: grupos, planes e historial quedan intactos; solo se rotan sus credenciales.")}
+            {t(" Run the command on the machine", " Ejecuta el comando en la máquina")}
+            {agent.os_family === "windows" ? t(" (PowerShell as Administrator)", " (PowerShell como administrador)") : t(" (with sudo)", " (con sudo)")}
+            {t(" and it will reappear connected under the same name.", " y volverá a aparecer conectada con el mismo nombre.")}
           </p>
 
           {error ? <ErrorBox message={error} /> : null}
 
           {!created && !error ? (
             <p className="border border-ink-700 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-slate-600">
-              Generating token…
+              {t("Generating token…", "Generando token…")}
             </p>
           ) : null}
 
           {created ? (
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Reconnect token — {agent.hostname}
+                {t("Reconnect token", "Token de reconexión")} — {agent.hostname}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                Single use; expires on {formatDateTime(created.expires_at)}.
+                {t("Single use; expires on", "De un solo uso; expira el")}{" "}
+                {formatDateTime(created.expires_at)}.
               </p>
               {created.one_liner ? (
                 <div className="mt-3 flex items-start gap-2">
@@ -138,13 +146,13 @@ export function ReconnectModal({
                     {created.one_liner}
                   </code>
                   <Button size="sm" variant="ghost" onClick={() => copy("oneliner", created.one_liner ?? "")}>
-                    {copied === "oneliner" ? "Copied" : "Copy"}
+                    {copied === "oneliner" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                   </Button>
                 </div>
               ) : (
                 <div className="mt-3">
                   <p className="mb-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                    No installer for {created.os}/{created.arch} — use the token manually:
+                    {t("No installer for", "No hay instalador para")} {created.os}/{created.arch}{t(" — use the token manually:", " — usa el token manualmente:")}
                   </p>
                   <pre className="scroll-thin overflow-x-auto border border-ink-600 bg-ink-950 p-3 font-mono text-[11px] text-slate-300">
                     {manualCommand}
@@ -154,21 +162,23 @@ export function ReconnectModal({
                       {created.token}
                     </code>
                     <Button size="sm" variant="ghost" onClick={() => copy("token", created.token)}>
-                      {copied === "token" ? "Copied" : "Copy"}
+                      {copied === "token" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                     </Button>
                   </div>
                 </div>
               )}
               <p className="mt-3 font-mono text-[10px] text-slate-500">
-                If the agent is still installed but disconnected (e.g. DNS), this command
-                recovers it. If the machine was reinstalled from scratch, it also works: it does not duplicate the agent.
+                {t(
+                  "If the agent is still installed but disconnected (e.g. DNS), this command recovers it. If the machine was reinstalled from scratch, it also works: it does not duplicate the agent.",
+                  "Si el agente sigue instalado pero sin conexión (p. ej. por DNS), este comando lo recupera. Si la máquina se reinstaló desde cero, también funciona: no duplica el equipo.",
+                )}
               </p>
             </div>
           ) : null}
 
           <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
             <Button variant="quiet" onClick={onClose}>
-              Close
+              {t("Close", "Cerrar")}
             </Button>
             {created ? (
               <Button
@@ -178,7 +188,7 @@ export function ReconnectModal({
                   onClose();
                 }}
               >
-                Done, back to details
+                {t("Done, back to details", "Listo, volver al detalle")}
               </Button>
             ) : null}
           </div>

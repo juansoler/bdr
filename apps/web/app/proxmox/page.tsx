@@ -251,11 +251,11 @@ export default function ProxmoxPage() {
           start_after_restore: p2vStart,
         }),
       });
-      setNotice(`P2V restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`);
+      setNotice(tr(`P2V restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`, `Restauración P2V en curso (trabajo ${out.job_id.slice(0, 8)}). Sigue su progreso en Trabajos.`));
       setP2vInstanceId(null);
       setP2vVMID("");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start the P2V restore.");
+      setError(err instanceof ApiError ? err.message : tr("Could not start the P2V restore.", "No se pudo iniciar la restauración P2V."));
     } finally {
       setBusy(null);
     }
@@ -271,7 +271,7 @@ export default function ProxmoxPage() {
       );
       setVms((prev) => ({ ...prev, [instanceId]: out }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not query Proxmox.");
+      setError(err instanceof ApiError ? err.message : tr("Could not query Proxmox.", "No se pudo consultar Proxmox."));
     } finally {
       setBusy(null);
     }
@@ -295,10 +295,10 @@ export default function ProxmoxPage() {
       );
       setShowAdd(false);
       setEditingId(null);
-      setNotice("Instance saved.");
+      setNotice(tr("Instance saved.", "Instancia guardada."));
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save the instance.");
+      setError(err instanceof ApiError ? err.message : tr("Could not save the instance.", "No se pudo guardar la instancia."));
     } finally {
       setBusy(null);
     }
@@ -326,7 +326,7 @@ export default function ProxmoxPage() {
   ) {
     const storage = targetSel[instanceId];
     if (!storage) {
-      setError("Choose a storage target for VM and LXC backups.");
+      setError(tr("Choose a storage target for VM and LXC backups.", "Elige un destino de almacenamiento para las copias de VMs y LXC."));
       return;
     }
     if (type !== "lxc" && status === "running" && !consistencyMode) {
@@ -345,12 +345,12 @@ export default function ProxmoxPage() {
         : { storage_target_id: storage, consistency_mode: consistencyMode ?? "snapshot" };
       const out = await api<{ job_id: string }>(base, token,
         { method: "POST", body: JSON.stringify(bodyPayload) });
-      const what = type === "lxc" ? `of LXC ${name || vmid}` : `of VM ${name || vmid}`;
-      setNotice(`Backup ${what} in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`);
+      const what = type === "lxc" ? `del LXC ${name || vmid}` : `de la VM ${name || vmid}`;
+      setNotice(tr(`Backup ${what} in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`, `Copia ${what} en curso (trabajo ${out.job_id.slice(0, 8)}). Sigue su progreso en Trabajos.`));
       setBackupPrompt(null);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start the backup.");
+      setError(err instanceof ApiError ? err.message : tr("Could not start the backup.", "No se pudo iniciar la copia."));
     } finally {
       setBusy(null);
     }
@@ -365,7 +365,7 @@ export default function ProxmoxPage() {
         `/api/v1/admin/proxmox/instances/${instanceId}/vms/${vmid}/restore-points`, token);
       setRps((prev) => ({ ...prev, [key]: out }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load restore points.");
+      setError(err instanceof ApiError ? err.message : tr("Could not load restore points.", "No se pudieron cargar los puntos de restauración."));
     } finally {
       setBusy(null);
     }
@@ -386,12 +386,12 @@ export default function ProxmoxPage() {
           verify: restoreVerify,
         }),
       });
-      setNotice(`Restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`);
+      setNotice(tr(`Restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`, `Restauración en curso (trabajo ${out.job_id.slice(0, 8)}). Sigue su progreso en Trabajos.`));
       setRestoreFor(null);
       setRestoreName("");
       setRestoreVMID("");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start the restore.");
+      setError(err instanceof ApiError ? err.message : tr("Could not start the restore.", "No se pudo iniciar la restauración."));
     } finally {
       setBusy(null);
     }
@@ -408,7 +408,7 @@ export default function ProxmoxPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not delete.");
+      setError(err instanceof ApiError ? err.message : tr("Could not delete.", "No se pudo eliminar."));
     } finally {
       setBusy(null);
     }
@@ -419,20 +419,20 @@ export default function ProxmoxPage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-            Virtualization
+            {tr("Virtualization", "Virtualización")}
           </p>
           <h1 className="mt-1 font-display text-4xl uppercase tracking-wide text-slate-100">
             Proxmox
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-400">
-            Instances connected via API token. Backup and restore of
-            VMs through the agent installed on the PVE node: link an agent to the
-            instance, choose a storage target (S3 or physical path) and start backups or restore in place
-            or as a new instance.
+            {tr(
+              "Instances connected via API token. Backup and restore of VMs through the agent installed on the PVE node: link an agent to the instance, choose a storage target (S3 or physical path) and start backups or restore in place or as a new instance.",
+              "Instancias conectadas mediante token de API. Copia de seguridad y restauración de VMs a través del agente instalado en el nodo PVE: enlaza un agente a la instancia, elige un destino de almacenamiento (S3 o ruta física) y lanza copias o restaura in situ o como instancia nueva.",
+            )}
           </p>
         </div>
         <Button onClick={() => { setShowAdd((v) => !v); setEditingId(null); }}>
-          {showAdd ? "Close" : "Add instance"}
+          {showAdd ? tr("Close", "Cerrar") : tr("Add instance", "Añadir instancia")}
         </Button>
       </div>
 
@@ -445,22 +445,22 @@ export default function ProxmoxPage() {
       {showAdd ? (
         <form onSubmit={saveInstance} className="panel mt-6 space-y-4 p-5">
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-            {editingId ? "Edit instance" : "New instance"}
+            {editingId ? tr("Edit instance", "Editar instancia") : tr("New instance", "Nueva instancia")}
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name" hint="Label in the panel">
+            <Field label={tr("Name", "Nombre")} hint={tr("Label in the panel", "Etiqueta en el panel")}>
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pve-home" required />
             </Field>
-            <Field label="API URL" hint="https://host:8006">
+            <Field label={tr("API URL", "URL de la API")} hint="https://host:8006">
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://203.0.113.10:8006" required />
             </Field>
-            <Field label="Token user" hint="e.g. root@pam">
+            <Field label={tr("Token user", "Usuario del token")} hint={tr("e.g. root@pam", "p. ej. root@pam")}>
               <Input value={tokenUser} onChange={(e) => setTokenUser(e.target.value)} required />
             </Field>
-            <Field label="Token ID" hint="e.g. bdr">
+            <Field label={tr("Token ID", "ID del token")} hint={tr("e.g. bdr", "p. ej. bdr")}>
               <Input value={tokenId} onChange={(e) => setTokenId(e.target.value)} required />
             </Field>
-            <Field label="Token secret" hint={editingId ? "Empty = keep the current one" : "Stored encrypted (AES-256-GCM)"}>
+            <Field label={tr("Token secret", "Secreto del token")} hint={editingId ? tr("Empty = keep the current one", "Vacío = conserva el actual") : tr("Stored encrypted (AES-256-GCM)", "Se guarda cifrado (AES-256-GCM)")}>
               <Input
                 type="password"
                 value={tokenSecret}
@@ -468,13 +468,13 @@ export default function ProxmoxPage() {
                 required={!editingId}
               />
             </Field>
-            <Field label="PVE node agent" hint="Install bdr-agent on the Proxmox node and select it here">
+            <Field label={tr("PVE node agent", "Agente del nodo PVE")} hint={tr("Install bdr-agent on the Proxmox node and select it here", "Instala bdr-agent en el nodo Proxmox y selecciónalo aquí")}>
               <select
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
                 className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
               >
-                <option value="">— no agent (inventory only) —</option>
+                <option value="">{tr("— no agent (inventory only) —", "— sin agente (solo inventario) —")}</option>
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.hostname} ({a.agent_version ?? "?"})
@@ -482,14 +482,14 @@ export default function ProxmoxPage() {
                 ))}
               </select>
             </Field>
-            <Field label="Verify TLS" hint="Disabled by default (PVE self-signed certificates)">
+            <Field label={tr("Verify TLS", "Verificar TLS")} hint={tr("Disabled by default (PVE self-signed certificates)", "Desactivado por defecto (certificados autofirmados de PVE)")}>
               <select
                 value={verifyTLS ? "on" : "off"}
                 onChange={(e) => setVerifyTLS(e.target.value === "on")}
                 className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
               >
-                <option value="off">Do not verify (self-signed)</option>
-                <option value="on">Verify (installed CA)</option>
+                <option value="off">{tr("Do not verify (self-signed)", "No verificar (autofirmado)")}</option>
+                <option value="on">{tr("Verify (installed CA)", "Verificar (CA instalada)")}</option>
               </select>
             </Field>
           </div>
@@ -497,11 +497,11 @@ export default function ProxmoxPage() {
           <div className="flex justify-end gap-2">
             {editingId ? (
               <Button type="button" variant="ghost" onClick={() => { setShowAdd(false); setEditingId(null); }}>
-                Cancel
+                {tr("Cancel", "Cancelar")}
               </Button>
             ) : null}
             <Button type="submit" loading={busy === "save"}>
-              {editingId ? "Save changes" : "Register instance"}
+              {editingId ? tr("Save changes", "Guardar cambios") : tr("Register instance", "Registrar instancia")}
             </Button>
           </div>
         </form>
@@ -511,10 +511,10 @@ export default function ProxmoxPage() {
 
       <div className="mt-8 space-y-6">
         {loading ? (
-          <p className="text-sm text-slate-500">Loading…</p>
+          <p className="text-sm text-slate-500">{tr("Loading…", "Cargando…")}</p>
         ) : instances.length === 0 ? (
           <p className="text-sm text-slate-500">
-            No instances registered. Add a Proxmox instance with an API token.
+            {tr("No instances registered. Add a Proxmox instance with an API token.", "No hay instancias registradas. Añade una instancia de Proxmox con un token de API.")}
           </p>
         ) : (
           instances.map((inst) => {
@@ -527,37 +527,37 @@ export default function ProxmoxPage() {
                     {inst.name}
                   </h2>
                   <p className="mt-1 font-mono text-[10px] text-slate-500">
-                    {inst.url} · {inst.last_check ?? "not verified"} ·{" "}
+                    {inst.url} · {inst.last_check ?? tr("not verified", "sin verificar")} ·{" "}
                     {boundAgent ? (
-                      <span className="text-emerald-400">agent: {boundAgent.hostname}</span>
+                      <span className="text-emerald-400">{tr("agent:", "agente:")} {boundAgent.hostname}</span>
                     ) : (
-                      <span className="text-alert">no agent on the node</span>
+                      <span className="text-alert">{tr("no agent on the node", "sin agente en el nodo")}</span>
                     )}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => startEdit(inst.instance_id)}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => startEdit(inst.instance_id)}>{tr("Edit", "Editar")}</Button>
                   <Button size="sm" variant="secondary"
                     disabled={!boundAgent}
                     loading={busy === `p2v-load-${inst.instance_id}`}
                     onClick={() => openP2VWizard(inst.instance_id)}>
-                    Create VM from image (P2V)
+                    {tr("Create VM from image (P2V)", "Crear VM desde imagen (P2V)")}
                   </Button>
                   <Button size="sm" variant="ghost" loading={busy === inst.instance_id}
-                    onClick={() => loadVMs(inst.instance_id)}>View VMs</Button>
+                    onClick={() => loadVMs(inst.instance_id)}>{tr("View VMs", "Ver VMs")}</Button>
                   <Button size="sm" variant="ghost" loading={busy === inst.instance_id}
-                    onClick={() => remove(inst.instance_id)}>Delete</Button>
+                    onClick={() => remove(inst.instance_id)}>{tr("Delete", "Eliminar")}</Button>
                 </div>
               </div>
 
               <div className="mt-3">
-                <Field label="VM backup target" hint="S3 or physical path target where segments and manifests are uploaded">
+                <Field label={tr("VM backup target", "Destino de copias de VMs")} hint={tr("S3 or physical path target where segments and manifests are uploaded", "Destino en S3 o ruta física donde se suben los segmentos y manifiestos")}>
                   <select
                     value={targetSel[inst.instance_id] ?? ""}
                     onChange={(e) => setTargetSel((prev) => ({ ...prev, [inst.instance_id]: e.target.value }))}
                     className="w-full max-w-md border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                   >
-                    <option value="">— choose target —</option>
+                    <option value="">{tr("— choose target —", "— elige destino —")}</option>
                     {targets.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}{t.prefix ? "/" + t.prefix : ""}
@@ -572,11 +572,11 @@ export default function ProxmoxPage() {
                   <thead>
                     <tr className="border-b border-ink-700 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
                       <th className="py-2 pr-4">VMID</th>
-                      <th className="py-2 pr-4">Name</th>
-                      <th className="py-2 pr-4">Node</th>
-                      <th className="py-2 pr-4">Status</th>
+                      <th className="py-2 pr-4">{tr("Name", "Nombre")}</th>
+                      <th className="py-2 pr-4">{tr("Node", "Nodo")}</th>
+                      <th className="py-2 pr-4">{tr("Status", "Estado")}</th>
                       <th className="py-2 pr-4">RAM</th>
-                      <th className="py-2 pr-4">Actions</th>
+                      <th className="py-2 pr-4">{tr("Actions", "Acciones")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -606,18 +606,18 @@ export default function ProxmoxPage() {
                               <Button size="sm" variant="secondary"
                                 loading={busy === `bk-${inst.instance_id}-${v.vmid}`}
                                 onClick={() => backupGuest(inst.instance_id, v.vmid, v.name, v.type, v.status)}>
-                                Backup
+                                {tr("Backup", "Copia")}
                               </Button>
                               <Button size="sm" variant="ghost"
                                 loading={busy === `rps-${key}`}
                                 onClick={() => loadRPs(inst.instance_id, v.vmid)}>
-                                Points
+                                {tr("Points", "Puntos")}
                               </Button>
                             </div>
                             {list ? (
                               <div className="mt-2 space-y-1.5">
                                 {list.items.length === 0 ? (
-                                  <p className="font-mono text-[10px] text-slate-600">no backups yet</p>
+                                  <p className="font-mono text-[10px] text-slate-600">{tr("no backups yet", "sin copias aún")}</p>
                                 ) : (
                                   list.items.map((rp) => (
                                     <div key={rp.id} className="flex flex-wrap items-center gap-2 border border-ink-700 px-2 py-1">
@@ -626,7 +626,7 @@ export default function ProxmoxPage() {
                                       </span>
                                       <Button size="sm" variant="ghost"
                                         onClick={() => { setRestoreFor({ rp: rp.id, vmid: v.vmid, kind: rp.kind }); setRestoreMode("in_place"); setRestoreTargetInstance(inst.instance_id); }}>
-                                        Restore
+                                        {tr("Restore", "Restaurar")}
                                       </Button>
                                     </div>
                                   ))
@@ -641,7 +641,7 @@ export default function ProxmoxPage() {
                 </table>
               ) : (
                 <p className="mt-3 font-mono text-[10px] text-slate-600">
-                  Press «View VMs» to query the inventory.
+                  {tr("Press «View VMs» to query the inventory.", "Pulsa «Ver VMs» para consultar el inventario.")}
                 </p>
               )}
 
@@ -650,24 +650,25 @@ export default function ProxmoxPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="font-mono text-[10px] uppercase tracking-widest2 text-ice">
-                        P2V · Create a new VM from an image / VSS backup
+                        {tr("P2V · Create a new VM from an image / VSS backup", "P2V · Crear una VM nueva desde una imagen / copia VSS")}
                       </p>
                       <p className="mt-1 text-xs text-slate-400">
-                        Create a virtual machine on <strong className="text-slate-200">{inst.name}</strong> and write the disks
-                        of the chosen restore point (including Windows images with VSS and folder exclusions).
+                        {tr("Create a virtual machine on", "Crea una máquina virtual en")}{" "}
+                        <strong className="text-slate-200">{inst.name}</strong>{" "}
+                        {tr("and write the disks of the chosen restore point (including Windows images with VSS and folder exclusions).", "y escribe los discos del punto de restauración elegido (incluye imágenes de Windows con VSS y exclusiones de carpetas).")}
                       </p>
                     </div>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setP2vInstanceId(null)}>Close</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setP2vInstanceId(null)}>{tr("Close", "Cerrar")}</Button>
                   </div>
 
                   {imageRPs.length === 0 ? (
                     <p className="mt-3 font-mono text-xs text-alert">
-                      No full-machine image restore points (kind=image) available yet.
+                      {tr("No full-machine image restore points (kind=image) available yet.", "Aún no hay puntos de restauración de imagen de máquina completa (kind=image).")}
                     </p>
                   ) : (
                     <>
                       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                        <Field label="Machine image to restore">
+                        <Field label={tr("Machine image to restore", "Imagen de máquina a restaurar")}>
                           <select
                             value={p2vRpId}
                             onChange={(e) => {
@@ -683,7 +684,7 @@ export default function ProxmoxPage() {
                             ))}
                           </select>
                         </Field>
-                        <Field label="Destination storage in Proxmox" hint="Only storages that support disks (images)">
+                        <Field label={tr("Destination storage in Proxmox", "Almacenamiento de destino en Proxmox")} hint={tr("Only storages that support disks (images)", "Solo almacenamientos que admiten discos (images)")}>
                           <select
                             value={p2vStorage}
                             onChange={(e) => setP2vStorage(e.target.value)}
@@ -691,50 +692,50 @@ export default function ProxmoxPage() {
                             required
                           >
                             {(pveStorages[inst.instance_id] ?? []).length === 0 ? (
-                              <option value="">No image storages detected</option>
+                              <option value="">{tr("No image storages detected", "No se detectaron almacenamientos de imágenes")}</option>
                             ) : (
                               (pveStorages[inst.instance_id] ?? []).map((st) => (
                                 <option key={st.storage} value={st.storage}>
-                                  {st.storage} ({st.type}) · {Math.round((st.avail ?? 0) / (1 << 30))} GiB free
+                                  {st.storage} ({st.type}) · {Math.round((st.avail ?? 0) / (1 << 30))} {tr("GiB free", "GiB libres")}
                                 </option>
                               ))
                             )}
                           </select>
                         </Field>
-                        <Field label="New VM name">
+                        <Field label={tr("New VM name", "Nombre de la VM nueva")}>
                           <Input value={p2vName} onChange={(e) => setP2vName(e.target.value)} placeholder="win11-pve" required />
                         </Field>
-                        <Field label="VMID (optional)" hint="Empty = next free ID on the node">
+                        <Field label={tr("VMID (optional)", "VMID (opcional)")} hint={tr("Empty = next free ID on the node", "Vacío = el siguiente ID libre del nodo")}>
                           <Input value={p2vVMID} onChange={(e) => setP2vVMID(e.target.value)} placeholder="120" inputMode="numeric" />
                         </Field>
-                        <Field label="CPU (cores)">
+                        <Field label={tr("CPU (cores)", "CPU (núcleos)")}>
                           <Input type="number" min={1} max={64} value={p2vCores} onChange={(e) => setP2vCores(e.target.value)} />
                         </Field>
-                        <Field label="RAM (MiB)">
+                        <Field label={tr("RAM (MiB)", "RAM (MiB)")}>
                           <Input type="number" min={512} step={512} value={p2vMemoryMiB} onChange={(e) => setP2vMemoryMiB(e.target.value)} />
                         </Field>
-                        <Field label="Disk bus" hint="SATA boots Windows without prior VirtIO drivers">
+                        <Field label={tr("Disk bus", "Bus del disco")} hint={tr("SATA boots Windows without prior VirtIO drivers", "SATA arranca Windows sin drivers VirtIO previos")}>
                           <select
                             value={p2vDiskBus}
                             onChange={(e) => setP2vDiskBus(e.target.value as "sata" | "scsi")}
                             className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                           >
-                            <option value="sata">SATA (recommended for physical Windows → VM)</option>
-                            <option value="scsi">VirtIO SCSI (Linux or Windows with VirtIO installed)</option>
+                            <option value="sata">{tr("SATA (recommended for physical Windows → VM)", "SATA (recomendado para Windows físico → VM)")}</option>
+                            <option value="scsi">{tr("VirtIO SCSI (Linux or Windows with VirtIO installed)", "VirtIO SCSI (Linux o Windows con VirtIO instalado)")}</option>
                           </select>
                         </Field>
-                        <Field label="Network bridge">
+                        <Field label={tr("Network bridge", "Puente de red")}>
                           <Input value={p2vNetBridge} onChange={(e) => setP2vNetBridge(e.target.value)} placeholder="vmbr0" />
                         </Field>
-                        <Field label="Firmware">
+                        <Field label={tr("Firmware", "Firmware")}>
                           <select
                             value={p2vFirmware}
                             onChange={(e) => setP2vFirmware(e.target.value as "auto" | "uefi" | "bios")}
                             className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                           >
                             <option value="auto">{tr("Automatic (detect from image)", "Automático (detectar desde la imagen)")}</option>
-                            <option value="uefi">UEFI (OVMF + ESP)</option>
-                            <option value="bios">Legacy BIOS (SeaBIOS)</option>
+                            <option value="uefi">{tr("UEFI (OVMF + ESP)", "UEFI (OVMF + ESP)")}</option>
+                            <option value="bios">{tr("Legacy BIOS (SeaBIOS)", "BIOS legacy (SeaBIOS)")}</option>
                           </select>
                         </Field>
                       </div>
@@ -742,30 +743,30 @@ export default function ProxmoxPage() {
                       <div className="mt-4 grid gap-2 sm:grid-cols-2">
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                           <input type="checkbox" checked={p2vNetLinkDown} onChange={(e) => setP2vNetLinkDown(e.target.checked)} className="accent-signal" />
-                          Start with network disconnected (avoids IP/AD conflict)
+                          {tr("Start with network disconnected (avoids IP/AD conflict)", "Arrancar con la red desconectada (evita conflictos de IP/AD)")}
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                           <input type="checkbox" checked={p2vTPM} onChange={(e) => setP2vTPM(e.target.checked)} className="accent-signal" />
-                          Add vTPM 2.0 (recommended on Windows 11/Server)
+                          {tr("Add vTPM 2.0 (recommended on Windows 11/Server)", "Añadir vTPM 2.0 (recomendado en Windows 11/Server)")}
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                           <input type="checkbox" checked={p2vSecureBoot} onChange={(e) => setP2vSecureBoot(e.target.checked)} disabled={p2vFirmware === "bios"} className="accent-signal" />
-                          Secure Boot (preinstalled Microsoft keys)
+                          {tr("Secure Boot (preinstalled Microsoft keys)", "Secure Boot (claves de Microsoft preinstaladas)")}
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                           <input type="checkbox" checked={p2vVerify} onChange={(e) => setP2vVerify(e.target.checked)} className="accent-signal" />
-                          Verify disks bit-for-bit (SHA-256) before booting
+                          {tr("Verify disks bit-for-bit (SHA-256) before booting", "Verificar los discos bit a bit (SHA-256) antes de arrancar")}
                         </label>
                         <label className="flex items-center gap-2 text-xs text-slate-300">
                           <input type="checkbox" checked={p2vStart} onChange={(e) => setP2vStart(e.target.checked)} className="accent-signal" />
-                          Start the VM automatically when finished
+                          {tr("Start the VM automatically when finished", "Arrancar la VM automáticamente al terminar")}
                         </label>
                       </div>
 
                       <div className="mt-4 flex justify-end gap-2">
-                        <Button type="button" variant="ghost" onClick={() => setP2vInstanceId(null)}>Cancel</Button>
+                        <Button type="button" variant="ghost" onClick={() => setP2vInstanceId(null)}>{tr("Cancel", "Cancelar")}</Button>
                         <Button type="submit" loading={busy === `p2v-go-${inst.instance_id}`} disabled={!p2vStorage || !p2vRpId}>
-                          Create VM and restore
+                          {tr("Create VM and restore", "Crear VM y restaurar")}
                         </Button>
                       </div>
                     </>
@@ -776,10 +777,10 @@ export default function ProxmoxPage() {
               {backupPrompt && backupPrompt.instanceId === inst.instance_id ? (
                 <div className="mt-4 border border-signal/50 bg-ink-900/70 p-4">
                   <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                    Running VM backup · VM {backupPrompt.vmid} ({backupPrompt.name || "unnamed"})
+                    {tr("Running VM backup", "Copia de VM encendida")} · VM {backupPrompt.vmid} ({backupPrompt.name || tr("unnamed", "sin nombre")})
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    The VM is currently running. Choose how to capture a consistent disk image:
+                    {tr("The VM is currently running. Choose how to capture a consistent disk image:", "La VM está encendida. Elige cómo capturar una imagen de disco consistente:")}
                   </p>
                   <div className="mt-3 space-y-2 text-xs text-slate-200">
                     <label className="flex cursor-pointer items-start gap-2 border border-ink-700 bg-ink-950/60 p-2.5">
@@ -791,9 +792,9 @@ export default function ProxmoxPage() {
                         className="mt-0.5 accent-signal"
                       />
                       <span>
-                        <strong className="text-slate-100">Hot snapshot (fsfreeze + qm snapshot)</strong>
+                        <strong className="text-slate-100">{tr("Hot snapshot (fsfreeze + qm snapshot)", "Snapshot en caliente (fsfreeze + qm snapshot)")}</strong>
                         <span className="mt-0.5 block text-slate-400">
-                          Keeps the VM running. Checks storage free space first; if the storage does not support snapshots (no thin-provisioning) or lacks headroom, continues with an explicit <code className="text-signal">live_unquiesced</code> warning.
+                          {tr("Keeps the VM running.", "Mantiene la VM encendida.")} {tr("Checks storage free space first; if the storage does not support snapshots (no thin-provisioning) or lacks headroom, continues with an explicit", "Comprueba primero el espacio libre del almacenamiento; si este no admite snapshots (sin thin-provisioning) o no tiene margen, continúa con un aviso explícito de")} <code className="text-signal">live_unquiesced</code> {tr("warning.", ".")}
                         </span>
                       </span>
                     </label>
@@ -806,20 +807,20 @@ export default function ProxmoxPage() {
                         className="mt-0.5 accent-signal"
                       />
                       <span>
-                        <strong className="text-slate-100">Shut down VM for cold backup</strong>
+                        <strong className="text-slate-100">{tr("Shut down VM for cold backup", "Apagar la VM para backup en frío")}</strong>
                         <span className="mt-0.5 block text-slate-400">
-                          Cleanly shuts down the VM (<code className="text-signal">qm shutdown</code>), captures the disks completely at rest (0 extra snapshot space), and starts the VM again when finished.
+                          {tr("Cleanly shuts down the VM (", "Apaga la VM de forma limpia (")}<code className="text-signal">qm shutdown</code>{tr("), captures the disks completely at rest (0 extra snapshot space), and starts the VM again when finished.", "), captura los discos completamente en reposo (0 espacio extra de snapshot) y vuelve a arrancarla al terminar.")}
                         </span>
                       </span>
                     </label>
                   </div>
                   <div className="mt-3 flex justify-end gap-2">
-                    <Button variant="ghost" onClick={() => setBackupPrompt(null)}>Cancel</Button>
+                    <Button variant="ghost" onClick={() => setBackupPrompt(null)}>{tr("Cancel", "Cancelar")}</Button>
                     <Button
                       loading={busy === `bk-${backupPrompt.instanceId}-${backupPrompt.vmid}`}
                       onClick={() => backupGuest(backupPrompt.instanceId, backupPrompt.vmid, backupPrompt.name, "qemu", "running", backupConsistency)}
                     >
-                      Start backup
+                      {tr("Start backup", "Iniciar copia")}
                     </Button>
                   </div>
                 </div>
@@ -828,10 +829,10 @@ export default function ProxmoxPage() {
               {restoreFor ? (
                 <div className="mt-4 border border-ink-600 bg-ink-900/50 p-4">
                   <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
-                    Restore {restoreFor.kind === "lxc" ? "LXC container" : "VM"} {restoreFor.vmid}
+                    {tr("Restore", "Restaurar")} {restoreFor.kind === "lxc" ? tr("LXC container", "contenedor LXC") : tr("VM", "VM")} {restoreFor.vmid}
                   </p>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <Field label="Mode">
+                    <Field label={tr("Mode", "Modo")}>
                       <select
                         value={restoreMode}
                         onChange={(e) => setRestoreMode(e.target.value as "in_place" | "new")}
@@ -839,18 +840,18 @@ export default function ProxmoxPage() {
                       >
                         {restoreFor.kind === "lxc" ? (
                           <>
-                            <option value="in_place">In place (destroys and restores the container)</option>
-                            <option value="new">New container (creates a CT with the same configuration)</option>
+                            <option value="in_place">{tr("In place (destroys and restores the container)", "In situ (destruye y restaura el contenedor)")}</option>
+                            <option value="new">{tr("New container (creates a CT with the same configuration)", "Contenedor nuevo (crea un CT con la misma configuración)")}</option>
                           </>
                         ) : (
                           <>
-                            <option value="in_place">In place (overwrites the VM disks)</option>
-                            <option value="new">New instance (creates the VM with the same configuration)</option>
+                            <option value="in_place">{tr("In place (overwrites the VM disks)", "In situ (sobrescribe los discos de la VM)")}</option>
+                            <option value="new">{tr("New instance (creates the VM with the same configuration)", "Instancia nueva (crea la VM con la misma configuración)")}</option>
                           </>
                         )}
                       </select>
                     </Field>
-                    <Field label="Destination instance">
+                    <Field label={tr("Destination instance", "Instancia de destino")}>
                       <select
                         value={restoreTargetInstance}
                         onChange={(e) => setRestoreTargetInstance(e.target.value)}
@@ -863,11 +864,11 @@ export default function ProxmoxPage() {
                     </Field>
                     {restoreMode === "new" ? (
                       <>
-                      <Field label={restoreFor.kind === "lxc" ? "New CT hostname" : "New VM name"}>
+                      <Field label={restoreFor.kind === "lxc" ? tr("New CT hostname", "Hostname del CT nuevo") : tr("New VM name", "Nombre de la VM nueva")}>
                         <Input value={restoreName} onChange={(e) => setRestoreName(e.target.value)}
                           placeholder={restoreFor.kind === "lxc" ? "web-restored" : "win11-restored"} />
                       </Field>
-                      <Field label="VMID (optional)" hint="Empty = the node picks the next free one">
+                      <Field label={tr("VMID (optional)", "VMID (opcional)")} hint={tr("Empty = the node picks the next free one", "Vacío = el nodo elige el siguiente libre")}>
                         <Input value={restoreVMID} onChange={(e) => setRestoreVMID(e.target.value)}
                           placeholder="110" inputMode="numeric" />
                       </Field>
@@ -876,14 +877,9 @@ export default function ProxmoxPage() {
                   </div>
                   <p className="mt-2 text-xs text-slate-500">
                     {restoreFor.kind === "lxc" ? (
-                      <>The restore downloads the vzdump file verifying SHA-256 per segment and
-                      restores it with <code className="text-signal">pct restore</code>. In place it stops, destroys and
-                      restores the container with the backup config; in new mode it creates a CT with the hostname,
-                      memory, network and rootfs from the manifest.</>
+                      <>{tr("The restore downloads the vzdump file verifying SHA-256 per segment and restores it with", "La restauración descarga el fichero vzdump verificando SHA-256 por segmento y lo restaura con")} <code className="text-signal">pct restore</code>. {tr("In place it stops, destroys and restores the container with the backup config; in new mode it creates a CT with the hostname, memory, network and rootfs from the manifest.", "In situ detiene, destruye y restaura el contenedor con la configuración del backup; en modo nuevo crea un CT con el hostname, la memoria, la red y el rootfs del manifiesto.")}</>
                     ) : (
-                      <>The restore stops the VM (in place), rewrites the disks verifying
-                      SHA-256 and boots it. In new mode, it creates the VM with cores, RAM, BIOS, network and
-                      disks from the manifest.</>
+                      <>{tr("The restore stops the VM (in place), rewrites the disks verifying SHA-256 and boots it. In new mode, it creates the VM with cores, RAM, BIOS, network and disks from the manifest.", "La restauración apaga la VM (in situ), reescribe los discos verificando SHA-256 y la arranca. En modo nuevo, crea la VM con los núcleos, la RAM, la BIOS, la red y los discos del manifiesto.")}</>
                     )}
                   </p>
                   <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
@@ -893,13 +889,13 @@ export default function ProxmoxPage() {
                       onChange={(e) => setRestoreVerify(e.target.checked)}
                       className="accent-signal"
                     />
-                    Verify disks bit-for-bit before booting (SHA-256 on the destination disk)
+                    {tr("Verify disks bit-for-bit before booting (SHA-256 on the destination disk)", "Verificar los discos bit a bit antes de arrancar (SHA-256 sobre el disco de destino)")}
                   </label>
                   <div className="mt-3 flex justify-end gap-2">
-                    <Button variant="ghost" onClick={() => setRestoreFor(null)}>Close</Button>
+                    <Button variant="ghost" onClick={() => setRestoreFor(null)}>{tr("Close", "Cerrar")}</Button>
                     <Button loading={busy === `rs-${restoreFor.rp}`}
                       onClick={() => restoreVM(restoreTargetInstance, restoreFor.vmid, restoreFor.rp, restoreMode)}>
-                      Restore
+                      {tr("Restore", "Restaurar")}
                     </Button>
                   </div>
                 </div>

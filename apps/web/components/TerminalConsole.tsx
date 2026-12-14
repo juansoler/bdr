@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth, csrfHeader } from "@/lib/auth";
 import { API_BASE } from "@/lib/api";
+import { useT } from "@/lib/language-context";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -16,6 +17,7 @@ type ConsoleStatus = "connecting" | "open" | "error";
 // efecto no podría inicializar xterm y la sesión nunca se abriría.
 export function TerminalConsole({ agentId }: { agentId: string }) {
   const { token } = useAuth();
+  const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const [status, setStatus] = useState<ConsoleStatus>("connecting");
@@ -129,17 +131,19 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
                 break;
               case "exit":
                 setStatus("error");
-                setErrorMsg(`The shell exited (code ${msg.payload?.code ?? "?"}).`);
+                setErrorMsg(t(`The shell exited (code ${msg.payload?.code ?? "?"}).`, `El shell terminó (código ${msg.payload?.code ?? "?"}).`));
                 break;
               case "closed":
                 setStatus("error");
                 setErrorMsg(
-                  `Session closed${msg.payload?.reason ? `: ${msg.payload.reason}` : "."}`,
+                  msg.payload?.reason
+                    ? t(`Session closed: ${msg.payload.reason}`, `Sesión cerrada: ${msg.payload.reason}`)
+                    : t("Session closed.", "Sesión cerrada."),
                 );
                 break;
               case "error":
                 setStatus("error");
-                setErrorMsg(`Error: ${msg.payload?.message ?? "desconocido"}`);
+                setErrorMsg(`${t("Error", "Error")}: ${msg.payload?.message ?? t("unknown", "desconocido")}`);
                 break;
             }
           } catch {
@@ -150,19 +154,19 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         ws.onerror = () => {
           setStatus((prev) => {
             if (prev === "error") return prev;
-            setErrorMsg("WebSocket connection error with the server.");
+            setErrorMsg(t("WebSocket connection error with the server.", "Error de conexión WebSocket con el servidor."));
             return "error";
           });
         };
 
         ws.onclose = () => {
           setStatus((prev) => (prev === "error" ? prev : "open"));
-          term.write("\r\n\u001b[38;5;245m— connection closed —\u001b[0m\r\n");
+          term.write(`\r\n\u001b[38;5;245m— ${t("connection closed", "conexión cerrada")} —\u001b[0m\r\n`);
         };
       } catch (e) {
         if (disposed) return;
         setStatus("error");
-        setErrorMsg(e instanceof Error ? e.message : "Error desconocido");
+        setErrorMsg(e instanceof Error ? e.message : t("Unknown error", "Error desconocido"));
       }
     }
 
@@ -188,7 +192,7 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         <div className="absolute inset-0 flex items-center justify-center bg-[#282a36]">
           <span className="h-8 w-8 animate-spin border border-signal border-t-transparent" />
           <span className="ml-4 font-mono text-sm text-slate-300">
-            Connecting remote console…
+            {t("Connecting remote console…", "Conectando a la consola remota…")}
           </span>
         </div>
       ) : null}
@@ -196,12 +200,14 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
       {status === "error" ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#282a36]/95 px-6 text-center">
           <p className="font-mono text-xs uppercase tracking-widest2 text-signal">
-            The console is not available
+            {t("The console is not available", "La consola no está disponible")}
           </p>
           <p className="max-w-md break-all text-sm text-slate-300">{errorMsg}</p>
           <p className="max-w-md text-xs text-slate-500">
-            Check that the machine is online and that the agent has the version
-            with a terminal channel (≥ 0.12.2).
+            {t(
+              "Check that the machine is online and that the agent has the version with a terminal channel (≥ 0.12.2).",
+              "Comprueba que la máquina esté en línea y que el agente tenga la versión con canal de terminal (≥ 0.12.2).",
+            )}
           </p>
         </div>
       ) : null}

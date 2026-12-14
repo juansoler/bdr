@@ -79,13 +79,13 @@ export default function RestorePointsPage() {
         setError(null);
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : "Could not load restore points.",
+          err instanceof Error ? err.message : t("Could not load restore points.", "No se pudieron cargar los puntos de restauración."),
         );
       } finally {
         setLoading(false);
       }
     },
-    [agentFilter, planFilter, token],
+    [agentFilter, planFilter, token, t],
   );
 
   useEffect(() => {
@@ -105,12 +105,15 @@ export default function RestorePointsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="05 / Recovery"
-        title="Restore points"
-        description="Snapshots completed per agent and path. Verify their contents, browse the files or restore what you need over the original or on another machine."
+        kicker={t("05 / Recovery", "05 / Recuperación")}
+        title={t("Restore points", "Puntos de restauración")}
+        description={t(
+          "Snapshots completed per agent and path. Verify their contents, browse the files or restore what you need over the original or on another machine.",
+          "Snapshots completados por agente y ruta. Verifica su contenido, explora los ficheros o restaura lo que necesites sobre el original o en otra máquina.",
+        )}
         actions={
           <Button variant="secondary" onClick={() => load(limit)} loading={loading}>
-            Refresh
+            {t("Refresh", "Actualizar")}
           </Button>
         }
       />
@@ -126,7 +129,7 @@ export default function RestorePointsPage() {
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-ink-700 px-4 py-3">
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-48">
-              <Field label="Agent">
+              <Field label={t("Agent", "Agente")}>
                 <Select
                   value={agentFilter}
                   onChange={(e) => {
@@ -135,7 +138,7 @@ export default function RestorePointsPage() {
                   }}
                   className="py-2 text-xs"
                 >
-                  <option value="">All agents</option>
+                  <option value="">{t("All agents", "Todos los agentes")}</option>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.hostname}
@@ -145,7 +148,7 @@ export default function RestorePointsPage() {
               </Field>
             </div>
             <div className="w-56">
-              <Field label="Plan">
+              <Field label={t("Plan", "Plan")}>
                 <Select
                   value={planFilter}
                   onChange={(e) => {
@@ -154,7 +157,7 @@ export default function RestorePointsPage() {
                   }}
                   className="py-2 text-xs"
                 >
-                  <option value="">All plans</option>
+                  <option value="">{t("All plans", "Todos los planes")}</option>
                   {plans.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -164,7 +167,7 @@ export default function RestorePointsPage() {
               </Field>
             </div>
             <span className="pb-2.5 font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-              {points.length} points · refresh 15 s
+              {t(`${points.length} points · refresh 15 s`, `${points.length} puntos · refresco 15 s`)}
             </span>
           </div>
         </div>
@@ -173,11 +176,14 @@ export default function RestorePointsPage() {
           {points.length === 0 ? (
             <EmptyState
               index="00 / RPS"
-              title={loading ? "Loading…" : "No restore points"}
+              title={loading ? t("Loading…", "Cargando…") : t("No restore points", "Sin puntos de restauración")}
               description={
                 loading
-                  ? "Querying the snapshot catalog."
-                  : "When a backup finishes successfully, its restore point will appear here. Adjust the filters if you are looking for something specific."
+                  ? t("Querying the snapshot catalog.", "Consultando el catálogo de snapshots.")
+                  : t(
+                      "When a backup finishes successfully, its restore point will appear here. Adjust the filters if you are looking for something specific.",
+                      "Cuando una copia termine con éxito, su punto de restauración aparecerá aquí. Ajusta los filtros si buscas algo concreto.",
+                    )
               }
             />
           ) : (
@@ -185,13 +191,13 @@ export default function RestorePointsPage() {
               <table className="w-full min-w-[1020px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                    <th className="px-3 py-3 font-normal">Agent</th>
-                    <th className="px-3 py-3 font-normal">Source path</th>
-                    <th className="px-3 py-3 font-normal">Date</th>
-                    <th className="px-3 py-3 font-normal">Size</th>
-                    <th className="px-3 py-3 font-normal">Content</th>
-                    <th className="px-3 py-3 font-normal">Verification</th>
-                    <th className="px-3 py-3 text-right font-normal">Actions</th>
+                    <th className="px-3 py-3 font-normal">{t("Agent", "Agente")}</th>
+                    <th className="px-3 py-3 font-normal">{t("Source path", "Ruta de origen")}</th>
+                    <th className="px-3 py-3 font-normal">{t("Date", "Fecha")}</th>
+                    <th className="px-3 py-3 font-normal">{t("Size", "Tamaño")}</th>
+                    <th className="px-3 py-3 font-normal">{t("Content", "Contenido")}</th>
+                    <th className="px-3 py-3 font-normal">{t("Verification", "Verificación")}</th>
+                    <th className="px-3 py-3 text-right font-normal">{t("Actions", "Acciones")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -220,9 +226,9 @@ export default function RestorePointsPage() {
                         {formatBytes(rp.size_bytes)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-[10px] text-slate-500">
-                        {rp.files} files · {rp.dirs} dirs
+                        {t(`${rp.files} files · ${rp.dirs} dirs`, `${rp.files} ficheros · ${rp.dirs} carpetas`)}
                         {rp.error_count > 0 ? (
-                          <span className="text-alert"> · {rp.error_count} err.</span>
+                          <span className="text-alert"> · {rp.error_count} {t("err.", "err.")}</span>
                         ) : null}
                       </td>
                       <td className="px-3 py-3">
@@ -249,12 +255,12 @@ export default function RestorePointsPage() {
                                 variant="secondary"
                                 onClick={() => setExplore(rp)}
                               >
-                                Browse
+                                {t("Browse", "Explorar")}
                               </Button>
                             ) : null}
                             {rp.verifiable || rp.browsable ? (
                               <Button size="sm" variant="secondary" onClick={() => setVerify(rp)}>
-                                Verify
+                                {t("Verify", "Verificar")}
                               </Button>
                             ) : null}
                             {rp.kind === "file" && rp.manifest_object_id ? (
@@ -276,7 +282,7 @@ export default function RestorePointsPage() {
                                     a.remove();
                                     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
                                   } catch (err) {
-                                    setError(err instanceof Error ? err.message : "Could not download SHA256SUMS.");
+                                    setError(err instanceof Error ? err.message : t("Could not download SHA256SUMS.", "No se pudo descargar SHA256SUMS."));
                                   }
                                 }}
                               >
@@ -288,21 +294,21 @@ export default function RestorePointsPage() {
                                 href="/sql"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restore in SQL Server →
+                                {t("restore in SQL Server →", "restaurar en SQL Server →")}
                               </Link>
                             ) : rp.kind === "pg" ? (
                               <Link
                                 href="/pg"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restore in PostgreSQL →
+                                {t("restore in PostgreSQL →", "restaurar en PostgreSQL →")}
                               </Link>
                             ) : rp.kind === "vm" || rp.kind === "lxc" ? (
                               <Link
                                 href="/proxmox"
                                 className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
                               >
-                                restore in Proxmox →
+                                {t("restore in Proxmox →", "restaurar en Proxmox →")}
                               </Link>
                             ) : (
                               <>
@@ -311,16 +317,16 @@ export default function RestorePointsPage() {
                                     href={`/proxmox?restore_image=${encodeURIComponent(rp.id)}`}
                                     className="border border-ice/40 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest2 text-ice transition hover:bg-ice/10"
                                   >
-                                    Create VM in Proxmox
+                                    {t("Create VM in Proxmox", "Crear VM en Proxmox")}
                                   </Link>
                                 ) : null}
                                 <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
-                                  {rp.kind === "image" ? "Restore machine" : "Restore"}
+                                  {rp.kind === "image" ? t("Restore machine", "Restaurar máquina") : t("Restore", "Restaurar")}
                                 </Button>
                               </>
                             )}
                             <Button size="sm" variant="danger" onClick={() => setDeleting(rp)}>
-                              Delete
+                              {t("Delete", "Eliminar")}
                             </Button>
                           </div>
                         </div>
@@ -336,7 +342,7 @@ export default function RestorePointsPage() {
         {points.length >= limit ? (
           <div className="flex items-center justify-center border-t border-ink-700 px-4 py-3">
             <Button variant="quiet" size="sm" onClick={() => setLimit((prev) => prev + PAGE_SIZE)}>
-              Load more
+              {t("Load more", "Cargar más")}
             </Button>
           </div>
         ) : null}
@@ -406,6 +412,8 @@ function DeleteModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const t = useT();
+
   async function remove() {
     setBusy(true);
     setError(null);
@@ -416,36 +424,41 @@ function DeleteModal({
       onClose();
       onNotice(
         out?.detail
-          ? `Backup deleted: ${out.detail}.`
-          : "Backup deleted from storage.",
+          ? t(`Backup deleted: ${out.detail}.`, `Copia eliminada: ${out.detail}.`)
+          : t("Backup deleted from storage.", "Copia eliminada del almacenamiento."),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the restore point.");
+      setError(err instanceof Error ? err.message : t("Could not delete the restore point.", "No se pudo eliminar el punto de restauración."));
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="Destructive action" title="Delete restore point" onClose={onClose}>
+    <Modal kicker={t("Destructive action", "Acción destructiva")} title={t("Delete restore point", "Eliminar punto de restauración")} onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-danger/30 bg-danger/5 p-4 text-sm leading-relaxed text-slate-300">
-          The backup from <span className="font-mono text-danger">{formatDateTime(rp.created_at)}</span>{" "}
-          of agent <span className="font-mono text-danger">{rp.hostname || rp.agent_id}</span>
+          {t("The backup from", "La copia del")}{" "}
+          <span className="font-mono text-danger">{formatDateTime(rp.created_at)}</span>{" "}
+          {t("of agent", "del agente")}{" "}
+          <span className="font-mono text-danger">{rp.hostname || rp.agent_id}</span>
           {rp.kind === "file"
-            ? " from the repository (blocks shared with other snapshots are kept until repository maintenance)."
-            : " from the storage target (manifest and segments)."}
-          {" "}If the target applies Object Lock, retained objects cannot be deleted until
-          retention expires. The operation is recorded in the audit log.
+            ? t(" from the repository (blocks shared with other snapshots are kept until repository maintenance).", " del repositorio (los bloques compartidos con otros snapshots se conservan hasta el mantenimiento del repositorio).")
+            : t(" from the storage target (manifest and segments).", " del destino de almacenamiento (manifiesto y segmentos).")}
+          {" "}
+          {t(
+            "If the target applies Object Lock, retained objects cannot be deleted until retention expires. The operation is recorded in the audit log.",
+            "Si el destino aplica Object Lock, los objetos retenidos no se pueden eliminar hasta que expire la retención. La operación queda registrada en el registro de auditoría.",
+          )}
         </div>
 
         {error ? <ErrorBox message={error} /> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {t("Cancel", "Cancelar")}
           </Button>
           <Button variant="danger" onClick={remove} loading={busy}>
-            Delete backup
+            {t("Delete backup", "Eliminar copia")}
           </Button>
         </div>
       </div>
@@ -471,6 +484,8 @@ function VerifyModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const t = useT();
+
   const poll = useCallback(async () => {
     try {
       const detail = await api<RestorePoint>(`/api/v1/admin/restore-points/${rp.id}`, token);
@@ -479,10 +494,10 @@ function VerifyModal({
         setPhase("done");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not query the status.");
+      setError(err instanceof Error ? err.message : t("Could not query the status.", "No se pudo consultar el estado."));
       setPhase("done");
     }
-  }, [rp.id, token]);
+  }, [rp.id, token, t]);
 
   useEffect(() => {
     if (phase !== "polling") return;
@@ -511,9 +526,9 @@ function VerifyModal({
       setPhase("polling");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError("A verification is already running for this point.");
+        setError(t("A verification is already running for this point.", "Ya hay una verificación en curso para este punto."));
       } else {
-        setError(err instanceof Error ? err.message : "Could not start the verification.");
+        setError(err instanceof Error ? err.message : t("Could not start the verification.", "No se pudo iniciar la verificación."));
       }
     } finally {
       setBusy(false);
@@ -521,39 +536,39 @@ function VerifyModal({
   }
 
   return (
-    <Modal kicker="Content verification" title={`Snapshot ${shortId(rp.snapshot_id)}`} onClose={onClose}>
+    <Modal kicker={t("Content verification", "Verificación de contenido")} title={t(`Snapshot ${shortId(rp.snapshot_id)}`, `Snapshot ${shortId(rp.snapshot_id)}`)} onClose={onClose}>
       <div className="mt-6 space-y-5">
         <div className="border border-ink-700 p-4 font-mono text-[11px]">
           <p className="text-slate-300">{rp.hostname || shortId(rp.agent_id)} · {rp.source_path}</p>
           <p className="mt-1 text-slate-500">
-            {formatBytes(rp.size_bytes)} · {rp.files} files · {rp.dirs} directories
+            {t(`${formatBytes(rp.size_bytes)} · ${rp.files} files · ${rp.dirs} directories`, `${formatBytes(rp.size_bytes)} · ${rp.files} ficheros · ${rp.dirs} directorios`)}
           </p>
         </div>
 
         {phase === "form" ? (
           <>
             <Field
-              label="Verification depth"
+              label={t("Verification depth", "Profundidad de verificación")}
               hint={
                 rp.kind === "file"
-                  ? "0 % = snapshot structure only. 100 % reads the content of all files (slower)."
-                  : "0 % = manifest integrity and presence/size of all segments. 100 % = read and bit-for-bit SHA-256 check of all segments on the target."
+                  ? t("0 % = snapshot structure only. 100 % reads the content of all files (slower).", "0 % = solo estructura del snapshot. 100 % lee el contenido de todos los ficheros (más lento).")
+                  : t("0 % = manifest integrity and presence/size of all segments. 100 % = read and bit-for-bit SHA-256 check of all segments on the target.", "0 % = integridad del manifiesto y presencia/tamaño de todos los segmentos. 100 % = lectura y comprobación SHA-256 bit a bit de todos los segmentos en el destino.")
               }
             >
               <Select value={String(percent)} onChange={(e) => setPercent(Number(e.target.value))}>
-                <option value="0">0 % · structure and presence</option>
-                <option value="5">5 % · quick SHA-256 sample</option>
-                <option value="25">25 % · medium SHA-256 sample</option>
-                <option value="100">100 % · full bit-for-bit verification</option>
+                <option value="0">{t("0 % · structure and presence", "0 % · estructura y presencia")}</option>
+                <option value="5">{t("5 % · quick SHA-256 sample", "5 % · muestra rápida SHA-256")}</option>
+                <option value="25">{t("25 % · medium SHA-256 sample", "25 % · muestra media SHA-256")}</option>
+                <option value="100">{t("100 % · full bit-for-bit verification", "100 % · verificación bit a bit completa")}</option>
               </Select>
             </Field>
             {error ? <ErrorBox message={error} /> : null}
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancel
+                {t("Cancel", "Cancelar")}
               </Button>
               <Button onClick={start} loading={busy}>
-                Start verification
+                {t("Start verification", "Iniciar verificación")}
               </Button>
             </div>
           </>
@@ -564,12 +579,12 @@ function VerifyModal({
                 <>
                   <span className="h-6 w-6 animate-spin border border-ice border-t-transparent" />
                   <p className="font-mono text-[10px] uppercase tracking-widest2 text-ice">
-                    Verifying… polling every 3 s
+                    {t("Verifying… polling every 3 s", "Verificando… sondeando cada 3 s")}
                   </p>
                 </>
               ) : (
                 <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
-                  Verification finished
+                  {t("Verification finished", "Verificación finalizada")}
                 </p>
               )}
               <VerifyBadge state={current.verify_state} />
@@ -587,7 +602,7 @@ function VerifyModal({
             {error ? <ErrorBox message={error} /> : null}
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="secondary" onClick={onClose}>
-                Close
+                {t("Close", "Cerrar")}
               </Button>
             </div>
           </>
@@ -613,6 +628,8 @@ function BareMetalRestoreModal({
   const [generated, setGenerated] = useState<BareMetalTokenResponse | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const t = useT();
+
   async function generateCode() {
     setBusy(true);
     setError(null);
@@ -630,7 +647,7 @@ function BareMetalRestoreModal({
       );
       setGenerated(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not generate the rescue code.");
+      setError(err instanceof Error ? err.message : t("Could not generate the rescue code.", "No se pudo generar el código de rescate."));
     } finally {
       setBusy(false);
     }
@@ -652,8 +669,8 @@ function BareMetalRestoreModal({
 
   return (
     <Modal
-      kicker="Bare-metal recovery · Full image"
-      title={`Restore machine ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`}
+      kicker={t("Bare-metal recovery · Full image", "Recuperación bare-metal · Imagen completa")}
+      title={t(`Restore machine ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`, `Restaurar máquina ${rp.hostname || rp.source_host || shortId(rp.agent_id)}`)}
       onClose={onClose}
       wide
     >
@@ -664,20 +681,20 @@ function BareMetalRestoreModal({
               {rp.hostname || rp.source_host || shortId(rp.agent_id)} · {formatBytes(rp.size_bytes)}
             </p>
             <p className="mt-1 text-slate-500">
-              captured {formatDateTime(rp.created_at)} · manifest {shortId(rp.snapshot_id)}
+              {t(`captured ${formatDateTime(rp.created_at)} · manifest ${shortId(rp.snapshot_id)}`, `capturada ${formatDateTime(rp.created_at)} · manifiesto ${shortId(rp.snapshot_id)}`)}
             </p>
           </div>
           <Link
             href={`/proxmox?restore_image=${encodeURIComponent(rp.id)}`}
             className="text-[10px] uppercase tracking-widest2 text-ice hover:text-signal"
           >
-            Restore as a VM in Proxmox (P2V)? →
+            {t("Restore as a VM in Proxmox (P2V)? →", "¿Restaurar como VM en Proxmox (P2V)? →")}
           </Link>
         </div>
 
         <div className="space-y-2">
           <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-400">
-            Step 1 · Get the BDR Rescue boot ISO and boot the new machine
+            {t("Step 1 · Get the BDR Rescue boot ISO and boot the new machine", "Paso 1 · Obtén la ISO de rescate de BDR Rescue y arranca la nueva máquina")}
           </p>
           <RescueMediaPanel token={token} compact />
         </div>
@@ -686,31 +703,31 @@ function BareMetalRestoreModal({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-slate-300">
-                Step 2 · Generate a one-time rescue code
+                {t("Step 2 · Generate a one-time rescue code", "Paso 2 · Genera un código de rescate de un solo uso")}
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Enter it together with the server URL on the assistant screen{" "}
-                <code className="text-signal">BDR Rescue</code>: you will not have to type S3 or
-                SMB keys on the physical machine.
+                {t("Enter it together with the server URL on the assistant screen", "Introdúcelo junto con la URL del servidor en la pantalla del asistente")}{" "}
+                <code className="text-signal">BDR Rescue</code>
+                {t(": you will not have to type S3 or SMB keys on the physical machine.", ": no tendrás que teclear claves de S3 o SMB en la máquina física.")}
               </p>
             </div>
             <div className="flex items-end gap-2">
               <div className="w-36">
-                <Field label="Validity">
+                <Field label={t("Validity", "Validez")}>
                   <Select
                     value={String(ttlMinutes)}
                     onChange={(e) => setTtlMinutes(Number(e.target.value))}
                     className="py-2 text-xs"
                   >
-                    <option value="60">1 hour</option>
-                    <option value="120">2 hours</option>
-                    <option value="480">8 hours</option>
-                    <option value="1440">24 hours</option>
+                    <option value="60">{t("1 hour", "1 hora")}</option>
+                    <option value="120">{t("2 hours", "2 horas")}</option>
+                    <option value="480">{t("8 hours", "8 horas")}</option>
+                    <option value="1440">{t("24 hours", "24 horas")}</option>
                   </Select>
                 </Field>
               </div>
               <Button onClick={generateCode} loading={busy}>
-                {generated ? "Generate new code" : "Generate rescue code"}
+                {generated ? t("Generate new code", "Generar nuevo código") : t("Generate rescue code", "Generar código de rescate")}
               </Button>
             </div>
           </div>
@@ -720,7 +737,7 @@ function BareMetalRestoreModal({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
-                    BDR server URL
+                    {t("BDR server URL", "URL del servidor BDR")}
                   </span>
                   <div className="mt-1 flex items-center justify-between gap-2 border border-ink-700 bg-ink-950 px-3 py-2 font-mono text-xs text-slate-200">
                     <span className="truncate">{generated.server_url}</span>
@@ -729,13 +746,13 @@ function BareMetalRestoreModal({
                       onClick={() => copyField("url", generated.server_url)}
                       className="shrink-0 text-[10px] uppercase tracking-widest2 text-signal hover:underline"
                     >
-                      {copiedKey === "url" ? "Copied" : "Copy"}
+                      {copiedKey === "url" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                     </button>
                   </div>
                 </div>
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-widest2 text-slate-400">
-                    Rescue code (single use · expires {formatDateTime(generated.expires_at)})
+                    {t(`Rescue code (single use · expires ${formatDateTime(generated.expires_at)})`, `Código de rescate (un solo uso · caduca ${formatDateTime(generated.expires_at)})`)}
                   </span>
                   <div className="mt-1 flex items-center justify-between gap-2 border border-signal/50 bg-ink-950 px-3 py-2 font-mono text-sm font-bold tracking-wider text-signal">
                     <span>{generated.code}</span>
@@ -744,7 +761,7 @@ function BareMetalRestoreModal({
                       onClick={() => copyField("code", generated.code)}
                       className="shrink-0 text-[10px] font-normal uppercase tracking-widest2 text-slate-200 hover:text-signal"
                     >
-                      {copiedKey === "code" ? "Copied" : "Copy"}
+                      {copiedKey === "code" ? t("Copied", "Copiado") : t("Copy", "Copiar")}
                     </button>
                   </div>
                 </div>
@@ -752,7 +769,7 @@ function BareMetalRestoreModal({
 
               <details className="text-xs text-slate-400">
                 <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-widest2 text-slate-400 hover:text-slate-200">
-                  Alternative: run from any other Linux Live USB over SSH
+                  {t("Alternative: run from any other Linux Live USB over SSH", "Alternativa: ejecutar desde cualquier otro Live USB de Linux por SSH")}
                 </summary>
                 <div className="mt-2 space-y-1.5">
                   <pre className="overflow-x-auto border border-ink-800 bg-ink-950 p-2.5 font-mono text-[10px] text-slate-300">
@@ -763,7 +780,7 @@ function BareMetalRestoreModal({
                     onClick={() => copyField("cmd", liveOneLiner)}
                     className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:underline"
                   >
-                    {copiedKey === "cmd" ? "Command copied" : "Copy command"}
+                    {copiedKey === "cmd" ? t("Command copied", "Comando copiado") : t("Copy command", "Copiar comando")}
                   </button>
                 </div>
               </details>
@@ -775,10 +792,11 @@ function BareMetalRestoreModal({
 
         <div className="flex items-center justify-between border-t border-ink-700 pt-4">
           <span className="font-mono text-[10px] text-slate-500">
-            The destination machine&apos;s physical disk must be at least {formatBytes(rp.size_bytes)}.
+            {t("The destination machine's physical disk must be at least", "El disco físico de la máquina de destino debe ser de al menos")}{" "}
+            {formatBytes(rp.size_bytes)}.
           </span>
           <Button variant="secondary" onClick={onClose}>
-            Close
+            {t("Close", "Cerrar")}
           </Button>
         </div>
       </div>
@@ -808,6 +826,8 @@ function RestoreModal({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RestoreResponse | null>(null);
 
+  const t = useT();
+
   const itemList = items
     .split("\n")
     .map((line) => line.trim())
@@ -815,7 +835,7 @@ function RestoreModal({
 
   async function submit() {
     if (!inPlace && !destination.trim()) {
-      setError("Enter an absolute destination path on the target machine.");
+      setError(t("Enter an absolute destination path on the target machine.", "Introduce una ruta de destino absoluta en la máquina de destino."));
       return;
     }
     setBusy(true);
@@ -835,24 +855,25 @@ function RestoreModal({
       });
       setResult(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start the restore.");
+      setError(err instanceof Error ? err.message : t("Could not start the restore.", "No se pudo iniciar la restauración."));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal kicker="File restore" title={`Restore ${rp.source_path}`} onClose={onClose} wide>
+    <Modal kicker={t("File restore", "Restauración de ficheros")} title={t(`Restore ${rp.source_path}`, `Restaurar ${rp.source_path}`)} onClose={onClose} wide>
       <div className="mt-6 space-y-5">
         {result ? (
           <div className="space-y-4">
             <div className="border border-signal/30 bg-signal/5 p-4">
               <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal">
-                Restore queued
+                {t("Restore queued", "Restauración en cola")}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                The agent will run the restore as job{" "}
-                <span className="font-mono text-ice">{shortId(result.job_id)}</span> with state{" "}
+                {t("The agent will run the restore as job", "El agente ejecutará la restauración como trabajo")}{" "}
+                <span className="font-mono text-ice">{shortId(result.job_id)}</span>{" "}
+                {t("with state", "con estado")}{" "}
                 <span className="font-mono">{result.state}</span>.
               </p>
             </div>
@@ -861,10 +882,10 @@ function RestoreModal({
                 href="/jobs"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                View in jobs →
+                {t("View in jobs →", "Ver en trabajos →")}
               </a>
               <Button variant="secondary" onClick={onClose}>
-                Close
+                {t("Close", "Cerrar")}
               </Button>
             </div>
           </div>
@@ -873,16 +894,16 @@ function RestoreModal({
             <div className="border border-ink-700 p-4 font-mono text-[11px]">
               <p className="text-slate-300">{rp.hostname || shortId(rp.agent_id)} · {rp.source_path}</p>
               <p className="mt-1 text-slate-500">
-                snapshot {shortId(rp.snapshot_id)} · {formatBytes(rp.size_bytes)} · {formatDateTime(rp.created_at)}
+                {t(`snapshot ${shortId(rp.snapshot_id)} · ${formatBytes(rp.size_bytes)} · ${formatDateTime(rp.created_at)}`, `snapshot ${shortId(rp.snapshot_id)} · ${formatBytes(rp.size_bytes)} · ${formatDateTime(rp.created_at)}`)}
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Target agent" hint="By default, the source agent.">
+              <Field label={t("Target agent", "Agente de destino")} hint={t("By default, the source agent.", "Por defecto, el agente de origen.")}>
                 <Select value={targetAgent} onChange={(e) => setTargetAgent(e.target.value)}>
                   {agents.some((a) => a.id === rp.agent_id) ? (
                     <option value={rp.agent_id}>
-                      {rp.hostname || shortId(rp.agent_id)} (source)
+                      {t(`${rp.hostname || shortId(rp.agent_id)} (source)`, `${rp.hostname || shortId(rp.agent_id)} (origen)`)}
                     </option>
                   ) : null}
                   {agents
@@ -894,7 +915,7 @@ function RestoreModal({
                     ))}
                 </Select>
               </Field>
-              <Field label="Destination path" hint="Absolute path on the target machine.">
+              <Field label={t("Destination path", "Ruta de destino")} hint={t("Absolute path on the target machine.", "Ruta absoluta en la máquina de destino.")}>
                 <Input
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
@@ -907,8 +928,8 @@ function RestoreModal({
             </div>
 
             <Field
-              label="Items (optional)"
-              hint="Relative paths inside the snapshot, one per line. Empty = restore everything."
+              label={t("Items (optional)", "Elementos (opcional)")}
+              hint={t("Relative paths inside the snapshot, one per line. Empty = restore everything.", "Rutas relativas dentro del snapshot, una por línea. Vacío = restaurar todo.")}
             >
               <Textarea
                 value={items}
@@ -921,31 +942,31 @@ function RestoreModal({
 
             <div className="space-y-3 border border-ink-700 p-4">
               <Check
-                label="Restore in the original location"
-                hint="Overwrites the original files; the destination path is ignored."
+                label={t("Restore in the original location", "Restaurar en la ubicación original")}
+                hint={t("Overwrites the original files; the destination path is ignored.", "Sobrescribe los ficheros originales; se ignora la ruta de destino.")}
                 checked={inPlace}
                 onChange={setInPlace}
               />
               {inPlace ? (
                 <p className="border border-alert/30 bg-alert/5 px-3 py-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                  Warning: overwrites the original files
+                  {t("Warning: overwrites the original files", "Atención: sobrescribe los ficheros originales")}
                 </p>
               ) : null}
               <Check
-                label="Overwrite existing"
-                hint="Without this, the agent does not replace files that already exist at the destination."
+                label={t("Overwrite existing", "Sobrescribir existentes")}
+                hint={t("Without this, the agent does not replace files that already exist at the destination.", "Sin esto, el agente no reemplaza los ficheros que ya existen en el destino.")}
                 checked={overwrite}
                 onChange={setOverwrite}
               />
               <Check
-                label="Verify bit-for-bit integrity after restoring (SHA-256)"
-                hint="Re-reads the files written to disk and verifies their SHA-256 against the backup."
+                label={t("Verify bit-for-bit integrity after restoring (SHA-256)", "Verificar integridad bit a bit tras restaurar (SHA-256)")}
+                hint={t("Re-reads the files written to disk and verifies their SHA-256 against the backup.", "Relee los ficheros escritos en disco y verifica su SHA-256 contra la copia de seguridad.")}
                 checked={verify}
                 onChange={setVerify}
               />
               {!verify ? (
                 <p className="border border-alert/30 bg-alert/5 px-3 py-2 font-mono text-[10px] uppercase tracking-widest2 text-alert">
-                  RTO emergency mode: the SHA-256 check after writing to disk will be skipped
+                  {t("RTO emergency mode: the SHA-256 check after writing to disk will be skipped", "Modo emergencia RTO: se omitirá la comprobación SHA-256 tras escribir en disco")}
                 </p>
               ) : null}
             </div>
@@ -954,10 +975,10 @@ function RestoreModal({
 
             <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-5">
               <Button variant="quiet" onClick={onClose}>
-                Cancel
+                {t("Cancel", "Cancelar")}
               </Button>
               <Button onClick={submit} loading={busy}>
-                Start restore
+                {t("Start restore", "Iniciar restauración")}
               </Button>
             </div>
           </>
@@ -993,6 +1014,8 @@ function ExplorerDrawer({
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<FileSearchResult | null>(null);
 
+  const t = useT();
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -1002,11 +1025,11 @@ function ExplorerDrawer({
       const out = await api<FileListing>(`/api/v1/admin/restore-points/${rp.id}/files${qs}`, token);
       setListing(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not list the directory.");
+      setError(err instanceof Error ? err.message : t("Could not list the directory.", "No se pudo listar el directorio."));
     } finally {
       setLoading(false);
     }
-  }, [path, rp.id, token]);
+  }, [path, rp.id, token, t]);
 
   useEffect(() => {
     load();
@@ -1029,7 +1052,7 @@ function ExplorerDrawer({
       );
       setResults(out);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not search.");
+      setError(err instanceof Error ? err.message : t("Could not search.", "No se pudo buscar."));
     } finally {
       setSearching(false);
     }
@@ -1054,7 +1077,7 @@ function ExplorerDrawer({
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not download the directory.");
+      setError(err instanceof Error ? err.message : t("Could not download the directory.", "No se pudo descargar el directorio."));
     } finally {
       setDownloading(null);
     }
@@ -1077,7 +1100,7 @@ function ExplorerDrawer({
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not download the file.");
+      setError(err instanceof Error ? err.message : t("Could not download the file.", "No se pudo descargar el fichero."));
     } finally {
       setDownloading(null);
     }
@@ -1106,24 +1129,23 @@ function ExplorerDrawer({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Snapshot browser"
+        aria-label={t("Snapshot browser", "Explorador de snapshots")}
         className="panel flex h-full w-full max-w-3xl flex-col border-l border-ink-700"
       >
         <div className="flex items-start justify-between gap-4 border-b border-ink-700 px-5 py-4">
           <div className="min-w-0">
             <p className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-              Backup browser
+              {t("Backup browser", "Explorador de copias")}
             </p>
             <h2 className="mt-1 truncate font-display text-2xl uppercase tracking-wide text-slate-100">
               {rp.hostname || shortId(rp.agent_id)} · {rp.source_path}
             </h2>
             <p className="mt-1 font-mono text-[10px] text-slate-600">
-              snapshot {shortId(rp.snapshot_id)} · {formatDateTime(rp.created_at)} ·{" "}
-              {formatBytes(rp.size_bytes)}
+              {t(`snapshot ${shortId(rp.snapshot_id)} · ${formatDateTime(rp.created_at)} · ${formatBytes(rp.size_bytes)}`, `snapshot ${shortId(rp.snapshot_id)} · ${formatDateTime(rp.created_at)} · ${formatBytes(rp.size_bytes)}`)}
             </p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close browser">
-            Close
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("Close browser", "Cerrar explorador")}>
+            {t("Close", "Cerrar")}
           </Button>
         </div>
 
@@ -1140,7 +1162,7 @@ function ExplorerDrawer({
                 segments.length === 0 && !results ? "text-signal" : "text-slate-400",
               )}
             >
-              root
+              {t("root", "raíz")}
             </button>
             {segments.map((seg, i) => {
               const target = segments.slice(0, i + 1).join("/");
@@ -1169,12 +1191,12 @@ function ExplorerDrawer({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="search in the snapshot…"
-              aria-label="Search files by name"
+              placeholder={t("search in the snapshot…", "buscar en el snapshot…")}
+              aria-label={t("Search files by name", "Buscar ficheros por nombre")}
               className="w-44 border border-ink-600 bg-ink-900 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-signal focus:outline-none"
             />
             <Button size="sm" variant="ghost" type="submit" loading={searching}>
-              Search
+              {t("Search", "Buscar")}
             </Button>
             <Button
               size="sm"
@@ -1182,7 +1204,7 @@ function ExplorerDrawer({
               type="button"
               loading={downloading === (listing?.path ?? path)}
               onClick={downloadZip}
-              title="Download this directory as ZIP"
+              title={t("Download this directory as ZIP", "Descargar este directorio como ZIP")}
             >
               ZIP
             </Button>
@@ -1193,14 +1215,14 @@ function ExplorerDrawer({
           <div className="border-b border-ink-700 bg-white/[0.02] px-5 py-3 font-mono text-[11px]">
             <div className="flex items-center justify-between gap-3">
               <span className="text-slate-300">
-                {results.items.length} result(s) for «{results.query}»
-                {results.truncated ? " · traversal truncated" : ""}
+                {t(`${results.items.length} result(s) for «${results.query}»`, `${results.items.length} resultado(s) para «${results.query}»`)}
+                {results.truncated ? t(" · traversal truncated", " · recorrido truncado") : ""}
               </span>
               <button
                 onClick={() => setResults(null)}
                 className="uppercase tracking-widest2 text-slate-400 transition hover:text-signal"
               >
-                back to directory
+                {t("back to directory", "volver al directorio")}
               </button>
             </div>
             {results.items.length > 0 ? (
@@ -1218,7 +1240,7 @@ function ExplorerDrawer({
                         loading={downloading === item.path}
                         onClick={() => download(item)}
                       >
-                        Download
+                        {t("Download", "Descargar")}
                       </Button>
                     ) : item.type === "dir" ? (
                       <Button
@@ -1230,7 +1252,7 @@ function ExplorerDrawer({
                           setPath(item.path);
                         }}
                       >
-                        Open
+                        {t("Open", "Abrir")}
                       </Button>
                     ) : null}
                   </li>
@@ -1252,8 +1274,8 @@ function ExplorerDrawer({
           ) : entries.length === 0 ? (
             <EmptyState
               index="00 / DIR"
-              title="Empty directory"
-              description="This directory contains no items in the snapshot."
+              title={t("Empty directory", "Directorio vacío")}
+              description={t("This directory contains no items in the snapshot.", "Este directorio no contiene elementos en el snapshot.")}
             />
           ) : (
             <table className="w-full border-collapse text-left">
@@ -1295,7 +1317,7 @@ function ExplorerDrawer({
                       <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[10px] text-slate-500">
                         {isDir
                           ? entry.files
-                            ? `${entry.files} items`
+                            ? t(`${entry.files} items`, `${entry.files} elementos`)
                             : "—"
                           : formatBytes(entry.size)}
                       </td>
@@ -1310,7 +1332,7 @@ function ExplorerDrawer({
                             loading={downloading === entry.path}
                             onClick={() => download(entry)}
                           >
-                            Download
+                            {t("Download", "Descargar")}
                           </Button>
                         ) : null}
                       </td>
@@ -1323,8 +1345,8 @@ function ExplorerDrawer({
         </div>
 
         <div className="flex items-center justify-between border-t border-ink-700 px-5 py-3 font-mono text-[9px] uppercase tracking-[0.18em] text-slate-600">
-          <span>{entries.length} item(s)</span>
-          <span>Download via control plane · authenticated</span>
+          <span>{t(`${entries.length} item(s)`, `${entries.length} elemento(s)`)}</span>
+          <span>{t("Download via control plane · authenticated", "Descarga vía plano de control · autenticada")}</span>
         </div>
       </div>
     </div>

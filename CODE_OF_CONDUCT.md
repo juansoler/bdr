@@ -1,12 +1,15 @@
-# Código de conducta
+# Code of Conduct
 
-Este proyecto sigue el Contributor Covenant, versión 2.1
+> This is the canonical (English) version. Spanish version:
+> [`CODE_OF_CONDUCT.es.md`](CODE_OF_CONDUCT.es.md) — the English version prevails in case of discrepancy.
+
+This project follows the Contributor Covenant, version 2.1
 (https://www.contributor-covenant.org/version/2.1/code_of_conduct/).
 
-En resumen: tratemos a todas las personas con respeto, demos crítica técnica
-al código y no a las personas, y seamos cuidadosos con un proyecto cuya
-materia es delicada (copias de seguridad y datos de producción).
+In short: treat everyone with respect, direct technical criticism at code and
+not at people, and be careful with a project whose subject matter is sensitive
+(backups and production data).
 
-Casos: escribe a la dirección de contacto del perfil del repositorio.
-Resolución: los mantenedores pueden moderar comentarios, prs y issues, y
-retirar contribuciones que incumplan este código.
+Report cases: write to the contact address on the repository profile.
+Enforcement: maintainers may moderate comments, PRs and issues, and remove
+contributions that violate this code.

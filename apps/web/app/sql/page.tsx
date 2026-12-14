@@ -519,7 +519,7 @@ export default function SQLPage() {
     act(`edit-${editingPlan?.id}`, async () => {
       if (!editingPlan) return;
       if (!editSchedule) {
-        setError("The plan requires a schedule (cron).");
+        setError(tr("The plan requires a schedule (cron).", "El plan requiere una programación (cron)."));
         return;
       }
       await api(`/api/v1/admin/sql/plans/${editingPlan.id}`, token, {
@@ -538,7 +538,7 @@ export default function SQLPage() {
           verify_cron: editVerifyCron,
         }),
       });
-      setNotice("Plan updated.");
+      setNotice(tr("Plan updated.", "Plan actualizado."));
       setEditingPlan(null);
       load();
     });
@@ -555,7 +555,7 @@ export default function SQLPage() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setNotice("Configuration backup exported.");
+      setNotice(tr("Configuration backup exported.", "Copia de seguridad de la configuración exportada."));
     });
 
   const onRestoreFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -566,13 +566,13 @@ export default function SQLPage() {
       const text = await file.text();
       const snap = JSON.parse(text) as ConfigBackup;
       if (snap?.schema_version !== 1) {
-        setError("The backup has an unsupported format.");
+        setError(tr("The backup has an unsupported format.", "La copia tiene un formato no soportado."));
         return;
       }
       setRestoreSnapshot(snap);
       setRestoreOpen(true);
     } catch {
-      setError("Could not read the file: it is not valid JSON.");
+      setError(tr("Could not read the file: it is not valid JSON.", "No se pudo leer el fichero: no es JSON válido."));
     }
   };
 
@@ -584,10 +584,10 @@ export default function SQLPage() {
         body: JSON.stringify(restoreSnapshot),
       });
       if (!res.restored) {
-        setError("The restore was not applied.");
+        setError(tr("The restore was not applied.", "La restauración no se aplicó."));
         return;
       }
-      setNotice("Configuration backup restored.");
+      setNotice(tr("Configuration backup restored.", "Copia de seguridad de la configuración restaurada."));
       setRestoreOpen(false);
       setRestoreSnapshot(null);
       load();
@@ -597,7 +597,7 @@ export default function SQLPage() {
     <div>
       <h1 className="font-display text-3xl uppercase tracking-wide text-slate-100">SQL Server</h1>
       <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.28em] text-slate-500">
-        Native backups · scheduled plans · PITR by LSN
+        {tr("Native backups · scheduled plans · PITR by LSN", "Copias nativas · planes programados · PITR por LSN")}
       </p>
 
       {notice ? (
@@ -613,36 +613,36 @@ export default function SQLPage() {
 
       {/* --- Backup manual / inventory --- */}
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Operations</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">{tr("Operations", "Operaciones")}</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
-          <Field label="Agent (SQL host)">
+          <Field label={tr("Agent (SQL host)", "Agente (host SQL)")}>
             <select
               value={agentId}
               onChange={(e) => setAgentId(e.target.value)}
               className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
             >
-              <option value="">— choose agent —</option>
+              <option value="">{tr("— choose agent —", "— elige agente —")}</option>
               {agents.map((a) => (
                 <option key={a.id} value={a.id}>{a.hostname}</option>
               ))}
             </select>
           </Field>
-          <Field label="Server" hint={instances.length
-            ? `detected instances: ${instances.join(", ")} · you can edit it manually`
-            : "host or host\\instance (choose agent to auto-detect)"}>
+          <Field label={tr("Server", "Servidor")} hint={instances.length
+            ? tr(`detected instances: ${instances.join(", ")} · you can edit it manually`, `instancias detectadas: ${instances.join(", ")} · puedes editarlo manualmente`)
+            : tr("host or host\\instance (choose agent to auto-detect)", "host o host\\instancia (elige un agente para autodetectar)")}>
             <Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="SQLVM01\MSSQLSERVER" />
           </Field>
-          <Field label="Instance (optional)">
+          <Field label={tr("Instance (optional)", "Instancia (opcional)")}>
             <Input value={instance} onChange={(e) => setInstance(e.target.value)} placeholder="SQLEXPRESS" />
           </Field>
           <Field
-            label="Database"
+            label={tr("Database", "Base de datos")}
             hint={
               dbBusy
-                ? "getting inventory from the node…"
+                ? tr("getting inventory from the node…", "obteniendo el inventario del nodo…")
                 : dbList.length
-                  ? `${dbList.length} databases · inventory ${dbUpdatedAt?.slice(0, 16).replace("T", " ")}`
-                  : "choose agent and server to list databases"
+                  ? tr(`${dbList.length} databases · inventory ${dbUpdatedAt?.slice(0, 16).replace("T", " ")}`, `${dbList.length} bases de datos · inventario ${dbUpdatedAt?.slice(0, 16).replace("T", " ")}`)
+                  : tr("choose agent and server to list databases", "elige agente y servidor para listar las bases de datos")
             }
           >
             {dbList.length > 0 ? (
@@ -651,11 +651,11 @@ export default function SQLPage() {
                 onChange={(e) => setDatabase(e.target.value)}
                 className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
               >
-                <option value="">— choose database —</option>
+                <option value="">{tr("— choose database —", "— elige base de datos —")}</option>
                 {dbList.map((d) => (
                   <option key={d.name} value={d.name}>
                     {d.name} · {d.recovery_model} · {d.state}
-                    {d.is_system ? " · system" : ""}
+                    {d.is_system ? tr(" · system", " · sistema") : ""}
                   </option>
                 ))}
               </select>
@@ -663,7 +663,7 @@ export default function SQLPage() {
               <Input value={database} onChange={(e) => setDatabase(e.target.value)} placeholder="app" />
             )}
           </Field>
-          <Field label="Type">
+          <Field label={tr("Type", "Tipo")}>
             <select
               value={type}
               onChange={(e) => setType(e.target.value)}
@@ -675,13 +675,13 @@ export default function SQLPage() {
               <option value="COPY_ONLY">COPY_ONLY</option>
             </select>
           </Field>
-          <Field label="Target" hint="S3 or filesystem/SMB">
+          <Field label={tr("Target", "Destino")} hint={tr("S3 or filesystem/SMB", "S3 o filesystem/SMB")}>
             <select
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
               className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
             >
-              <option value="">— choose target —</option>
+              <option value="">{tr("— choose target —", "— elige destino —")}</option>
               {targets.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}{t.prefix ? "/" + t.prefix : ""}
@@ -689,48 +689,48 @@ export default function SQLPage() {
               ))}
             </select>
           </Field>
-          <Field label="Retention (days)" hint="Object Lock GOVERNANCE on S3; 0 = the target's">
+          <Field label={tr("Retention (days)", "Retención (días)")} hint={tr("Object Lock GOVERNANCE on S3; 0 = the target's", "Object Lock GOVERNANCE en S3; 0 = el del destino")}>
             <Input value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} inputMode="numeric" />
           </Field>
-          <Field label="Schedule (cron)" hint="only for the scheduled plan">
+          <Field label={tr("Schedule (cron)", "Programación (cron)")} hint={tr("only for the scheduled plan", "solo para el plan programado")}>
             <Input value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="0 3 * * *" />
           </Field>
-          <Field label="Verify cron (optional)" hint="RF-44: periodic VERIFYONLY of the last backup">
+          <Field label={tr("Verify cron (optional)", "Cron de verificación (opcional)")} hint={tr("RF-44: periodic VERIFYONLY of the last backup", "RF-44: VERIFYONLY periódico de la última copia")}>
             <Input value={verifyCron} onChange={(e) => setVerifyCron(e.target.value)} placeholder="0 5 * * 6" />
           </Field>
-          <Field label="Timezone">
+          <Field label={tr("Timezone", "Zona horaria")}>
             <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Europe/Madrid" />
           </Field>
         </div>
         <label className="mt-3 flex items-center gap-2 font-mono text-xs text-slate-400">
           <input type="checkbox" checked={verify} onChange={(e) => setVerify(e.target.checked)} />
-          Verify the media after the backup (RESTORE VERIFYONLY)
+          {tr("Verify the media after the backup (RESTORE VERIFYONLY)", "Verificar el medio tras la copia (RESTORE VERIFYONLY)")}
         </label>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button loading={busy === "backup"} onClick={runBackup}>Backup now</Button>
-          <Button variant="secondary" loading={busy === "plan"} onClick={createPlan}>Create scheduled plan</Button>
-          <Button variant="secondary" loading={busy === "checkdb"} onClick={runCheckDB}>CheckDB</Button>
-          <Button variant="ghost" loading={busy === "inventory"} onClick={runInventory}>Inventory</Button>
+          <Button loading={busy === "backup"} onClick={runBackup}>{tr("Backup now", "Hacer copia ahora")}</Button>
+          <Button variant="secondary" loading={busy === "plan"} onClick={createPlan}>{tr("Create scheduled plan", "Crear plan programado")}</Button>
+          <Button variant="secondary" loading={busy === "checkdb"} onClick={runCheckDB}>{tr("CheckDB", "CheckDB")}</Button>
+          <Button variant="ghost" loading={busy === "inventory"} onClick={runInventory}>{tr("Inventory", "Inventario")}</Button>
         </div>
       </div>
 
       {/* --- Planes programados --- */}
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Scheduled plans</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">{tr("Scheduled plans", "Planes programados")}</h2>
         {loading ? (
-          <p className="mt-3 text-sm text-slate-500">Loading…</p>
+          <p className="mt-3 text-sm text-slate-500">{tr("Loading…", "Cargando…")}</p>
         ) : plans.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No plans. Create one above with a cron schedule.</p>
+          <p className="mt-3 text-sm text-slate-500">{tr("No plans. Create one above with a cron schedule.", "No hay planes. Crea uno arriba con una programación cron.")}</p>
         ) : (
           <table className="mt-4 w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-ink-700 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                <th className="py-2 pr-4">Database</th>
-                <th className="py-2 pr-4">Type</th>
-                <th className="py-2 pr-4">Schedule</th>
-                <th className="py-2 pr-4">Next</th>
-                <th className="py-2 pr-4">Status</th>
-                <th className="py-2 pr-4">Actions</th>
+                <th className="py-2 pr-4">{tr("Database", "Base de datos")}</th>
+                <th className="py-2 pr-4">{tr("Type", "Tipo")}</th>
+                <th className="py-2 pr-4">{tr("Schedule", "Programación")}</th>
+                <th className="py-2 pr-4">{tr("Next", "Próxima")}</th>
+                <th className="py-2 pr-4">{tr("Status", "Estado")}</th>
+                <th className="py-2 pr-4">{tr("Actions", "Acciones")}</th>
               </tr>
             </thead>
             <tbody>
@@ -750,19 +750,19 @@ export default function SQLPage() {
                   </td>
                   <td className="py-2 pr-4">
                     <span className={cx("font-mono text-xs", p.enabled ? "text-emerald-400" : "text-slate-500")}>
-                      {p.enabled ? "active" : "paused"}
+                      {p.enabled ? tr("active", "activo") : tr("paused", "pausado")}
                     </span>
                   </td>
                   <td className="py-2 pr-4">
                     <div className="flex gap-1.5">
                       <Button size="sm" variant="secondary" loading={busy === `edit-${p.id}`} onClick={() => openEditPlan(p)}>
-                        Edit
+                        {tr("Edit", "Editar")}
                       </Button>
                       <Button size="sm" variant="ghost" loading={busy === `toggle-${p.id}`} onClick={() => togglePlan(p)}>
-                        {p.enabled ? "Pause" : "Enable"}
+                        {p.enabled ? tr("Pause", "Pausar") : tr("Enable", "Activar")}
                       </Button>
                       <Button size="sm" variant="ghost" loading={busy === `del-${p.id}`} onClick={() => deletePlan(p)}>
-                        Delete
+                        {tr("Delete", "Eliminar")}
                       </Button>
                     </div>
                   </td>
@@ -775,16 +775,16 @@ export default function SQLPage() {
 
       {/* --- Copia de seguridad de configuración (migración) --- */}
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Configuration backup</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">{tr("Configuration backup", "Copia de seguridad de la configuración")}</h2>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">
-          Export the control plane configuration (enrolled agents, plans, groups, storage targets,
-          settings and SQL plan state) to a JSON file to migrate to another server without
-          reconfiguring anything. Runtime secrets (webhook, SMTP, encrypted passwords) are not included in
-          the backup: they are reconfigured at the destination.
+          {tr(
+            "Export the control plane configuration (enrolled agents, plans, groups, storage targets, settings and SQL plan state) to a JSON file to migrate to another server without reconfiguring anything. Runtime secrets (webhook, SMTP, encrypted passwords) are not included in the backup: they are reconfigured at the destination.",
+            "Exporta la configuración del plano de control (agentes enrolados, planes, grupos, destinos de almacenamiento, ajustes y estado de planes SQL) a un fichero JSON para migrar a otro servidor sin reconfigurar nada. Los secretos en tiempo de ejecución (webhook, SMTP, contraseñas cifradas) no se incluyen en la copia: se reconfiguran en el destino.",
+          )}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button loading={busy === "cfg-backup"} onClick={exportConfig}>Export configuration</Button>
-          <Button variant="secondary" onClick={() => restoreFileRef.current?.click()}>Restore from file</Button>
+          <Button loading={busy === "cfg-backup"} onClick={exportConfig}>{tr("Export configuration", "Exportar configuración")}</Button>
+          <Button variant="secondary" onClick={() => restoreFileRef.current?.click()}>{tr("Restore from file", "Restaurar desde fichero")}</Button>
           <input
             ref={restoreFileRef}
             type="file"
@@ -797,24 +797,24 @@ export default function SQLPage() {
 
       {/* --- Puntos de restauración --- */}
       <div className="panel mt-6 p-5">
-        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">Restore points</h2>
+        <h2 className="font-display text-lg uppercase tracking-wide text-slate-100">{tr("Restore points", "Puntos de restauración")}</h2>
         {loading ? (
-          <p className="mt-3 text-sm text-slate-500">Loading…</p>
+          <p className="mt-3 text-sm text-slate-500">{tr("Loading…", "Cargando…")}</p>
         ) : rps.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
-            No SQL backups yet. Start one above or wait for the scheduled plan.
+            {tr("No SQL backups yet. Start one above or wait for the scheduled plan.", "Aún no hay copias de SQL. Inicia una arriba o espera al plan programado.")}
           </p>
         ) : (
           <table className="mt-4 w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-ink-700 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                <th className="py-2 pr-4">Date</th>
-                <th className="py-2 pr-4">Database</th>
-                <th className="py-2 pr-4">Type</th>
-                <th className="py-2 pr-4">Size</th>
-                <th className="py-2 pr-4">Last LSN</th>
-                <th className="py-2 pr-4">Verify</th>
-                <th className="py-2 pr-4">Actions</th>
+                <th className="py-2 pr-4">{tr("Date", "Fecha")}</th>
+                <th className="py-2 pr-4">{tr("Database", "Base de datos")}</th>
+                <th className="py-2 pr-4">{tr("Type", "Tipo")}</th>
+                <th className="py-2 pr-4">{tr("Size", "Tamaño")}</th>
+                <th className="py-2 pr-4">{tr("Last LSN", "Último LSN")}</th>
+                <th className="py-2 pr-4">{tr("Verify", "Verificar")}</th>
+                <th className="py-2 pr-4">{tr("Actions", "Acciones")}</th>
               </tr>
             </thead>
             <tbody>
@@ -830,7 +830,7 @@ export default function SQLPage() {
                   <td className="py-2 pr-4">
                     <span className={cx("font-mono text-xs",
                       rp.sql?.verified ? "text-emerald-400" : "text-slate-500")}>
-                      {rp.sql?.verified ? "VERIFYONLY OK" : "not verified"}
+                      {rp.sql?.verified ? tr("VERIFYONLY OK", "VERIFYONLY OK") : tr("not verified", "sin verificar")}
                     </span>
                   </td>
                   <td className="py-2 pr-4">
@@ -838,11 +838,11 @@ export default function SQLPage() {
                       <Button size="sm" variant="secondary"
                         loading={busy === `verify-${rp.snapshot_id}`}
                         onClick={() => runVerify(rp.snapshot_id)}>
-                        Verify
+                        {tr("Verify", "Verificar")}
                       </Button>
                       <Button size="sm" variant="ghost"
                         onClick={() => rp.sql && openRestore(rp.sql.database)}>
-                        Restore
+                        {tr("Restore", "Restaurar")}
                       </Button>
                     </div>
                   </td>
@@ -852,34 +852,36 @@ export default function SQLPage() {
           </table>
         )}
         <p className="mt-3 font-mono text-[10px] text-slate-600">
-          A database restore is started from the assistant (Restore button): the control computes the
-          FULL→DIFF→LOG chain with LSN continuity and the operator confirms it before running.
+          {tr(
+            "A database restore is started from the assistant (Restore button): the control computes the FULL→DIFF→LOG chain with LSN continuity and the operator confirms it before running.",
+            "La restauración de una base de datos se inicia desde el asistente (botón Restaurar): el plano de control calcula la cadena FULL→DIFF→LOG con continuidad de LSN y el operador la confirma antes de ejecutarla.",
+          )}
         </p>
       </div>
 
       {editingPlan ? (
-        <Modal kicker="SQL Server" title={`Edit plan · ${editingPlan.database}`} onClose={() => setEditingPlan(null)} wide>
+        <Modal kicker="SQL Server" title={tr(`Edit plan · ${editingPlan.database}`, `Editar plan · ${editingPlan.database}`)} onClose={() => setEditingPlan(null)} wide>
           <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
               <span>
-                agent:{" "}
+                {tr("agent:", "agente:")}{" "}
                 <span className="text-signal">{editingPlan.agent_id}</span>
               </span>
               <span>
-                server:{" "}
+                {tr("server:", "servidor:")}{" "}
                 <span className="text-signal">
                   {editingPlan.server}
                   {editingPlan.instance ? `\\${editingPlan.instance}` : ""}
                 </span>
               </span>
               <span>
-                database:{" "}
+                {tr("database:", "base de datos:")}{" "}
                 <span className="text-signal">{editingPlan.database}</span>
               </span>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Type">
+              <Field label={tr("Type", "Tipo")}>
                 <select
                   value={editType}
                   onChange={(e) => setEditType(e.target.value)}
@@ -891,22 +893,22 @@ export default function SQLPage() {
                   <option value="COPY_ONLY">COPY_ONLY</option>
                 </select>
               </Field>
-              <Field label="Schedule (cron)" hint="minute hour day-of-month month-day · e.g. 0 3 * * *">
+              <Field label={tr("Schedule (cron)", "Programación (cron)")} hint={tr("minute hour day-of-month month-day · e.g. 0 3 * * *", "minuto hora día-del-mes mes · p. ej. 0 3 * * *")}>
                 <Input value={editSchedule} onChange={(e) => setEditSchedule(e.target.value)} placeholder="0 3 * * *" />
               </Field>
-              <Field label="Verify cron (optional)" hint="RF-44: periodic VERIFYONLY of the last backup">
+              <Field label={tr("Verify cron (optional)", "Cron de verificación (opcional)")} hint={tr("RF-44: periodic VERIFYONLY of the last backup", "RF-44: VERIFYONLY periódico de la última copia")}>
                 <Input value={editVerifyCron} onChange={(e) => setEditVerifyCron(e.target.value)} placeholder="0 5 * * 6" />
               </Field>
-              <Field label="Timezone">
+              <Field label={tr("Timezone", "Zona horaria")}>
                 <Input value={editTimezone} onChange={(e) => setEditTimezone(e.target.value)} placeholder="Europe/Madrid" />
               </Field>
-              <Field label="Target" hint="S3 or filesystem/SMB">
+              <Field label={tr("Target", "Destino")} hint={tr("S3 or filesystem/SMB", "S3 o filesystem/SMB")}>
                 <select
                   value={editTargetId}
                   onChange={(e) => setEditTargetId(e.target.value)}
                   className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                 >
-                  <option value="">— choose target —</option>
+                  <option value="">{tr("— choose target —", "— elige destino —")}</option>
                   {targets.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} · {t.kind === "filesystem" ? t.path : `${t.endpoint}/${t.bucket}`}{t.prefix ? "/" + t.prefix : ""}
@@ -914,83 +916,82 @@ export default function SQLPage() {
                   ))}
                 </select>
               </Field>
-              <Field label="Retention (days)" hint="Object Lock GOVERNANCE on S3; 0 = the target's">
+              <Field label={tr("Retention (days)", "Retención (días)")} hint={tr("Object Lock GOVERNANCE on S3; 0 = the target's", "Object Lock GOVERNANCE en S3; 0 = el del destino")}>
                 <Input value={editRetentionDays} onChange={(e) => setEditRetentionDays(e.target.value)} inputMode="numeric" />
               </Field>
             </div>
 
             <label className="flex items-center gap-2 font-mono text-xs text-slate-400">
               <input type="checkbox" checked={editVerify} onChange={(e) => setEditVerify(e.target.checked)} />
-              Verify the media after the backup (RESTORE VERIFYONLY)
+              {tr("Verify the media after the backup (RESTORE VERIFYONLY)", "Verificar el medio tras la copia (RESTORE VERIFYONLY)")}
             </label>
 
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setEditingPlan(null)}>Cancel</Button>
-              <Button loading={busy === `edit-${editingPlan?.id}`} onClick={updatePlan}>Save changes</Button>
+              <Button variant="ghost" onClick={() => setEditingPlan(null)}>{tr("Cancel", "Cancelar")}</Button>
+              <Button loading={busy === `edit-${editingPlan?.id}`} onClick={updatePlan}>{tr("Save changes", "Guardar cambios")}</Button>
             </div>
           </div>
         </Modal>
       ) : null}
 
       {restoreFor ? (
-        <Modal kicker="SQL Server" title={`Restore ${restoreFor}`} onClose={() => setRestoreFor(null)} wide>
+        <Modal kicker="SQL Server" title={tr(`Restore ${restoreFor}`, `Restaurar ${restoreFor}`)} onClose={() => setRestoreFor(null)} wide>
           <div className="space-y-5">
             <div className="border border-alert/50 bg-alert/10 px-3 py-2 font-mono text-xs text-alert">
-              DESTRUCTIVE: the destination database contents are replaced. The agent runs it with the SQL
-              host service account.
+              {tr("DESTRUCTIVE: the destination database contents are replaced. The agent runs it with the SQL host service account.", "DESTRUCTIVO: el contenido de la base de datos de destino se sustituye. El agente lo ejecuta con la cuenta de servicio del host SQL.")}
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Destination database" hint={destName && destName.toLowerCase() !== restoreFor.toLowerCase()
-                ? "another name on the same instance may require MOVE (free physical paths)"
-                : "by default, the same database (in-place restore)"}>
+              <Field label={tr("Destination database", "Base de datos de destino")} hint={destName && destName.toLowerCase() !== restoreFor.toLowerCase()
+                ? tr("another name on the same instance may require MOVE (free physical paths)", "otro nombre en la misma instancia puede requerir MOVE (rutas físicas libres)")
+                : tr("by default, the same database (in-place restore)", "por defecto, la misma base de datos (restauración in situ)")}>
                 <Input value={destName} onChange={(e) => setDestName(e.target.value)} />
               </Field>
-              <Field label="Point in time (optional)" hint="empty = the most recent in the catalog">
+              <Field label={tr("Point in time (optional)", "Punto en el tiempo (opcional)")} hint={tr("empty = the most recent in the catalog", "vacío = el más reciente del catálogo")}>
                 <Input type="datetime-local" value={stopAt} onChange={(e) => changeStopAt(e.target.value)} />
               </Field>
-              <Field label="Destination agent" hint="change it to restore on another machine (clean engine: the name may match)">
+              <Field label={tr("Destination agent", "Agente de destino")} hint={tr("change it to restore on another machine (clean engine: the name may match)", "cámbialo para restaurar en otra máquina (motor limpio: el nombre puede coincidir)")}>
                 <select
                   value={dstAgentId}
                   onChange={(e) => setDstAgentId(e.target.value)}
                   className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
                 >
-                  <option value="">— choose agent —</option>
+                  <option value="">{tr("— choose agent —", "— elige agente —")}</option>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>{a.hostname}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="Destination server" hint="host or host\\instance of the engine to restore into">
+              <Field label={tr("Destination server", "Servidor de destino")} hint={tr("host or host\\instance of the engine to restore into", "host o host\\instancia del motor donde restaurar")}>
                 <Input value={dstServer} onChange={(e) => setDstServer(e.target.value)} />
               </Field>
-              <Field label="Destination instance (optional)">
+              <Field label={tr("Destination instance (optional)", "Instancia de destino (opcional)")}>
                 <Input value={dstInstance} onChange={(e) => setDstInstance(e.target.value)} />
               </Field>
             </div>
             {dstAgentId && dstAgentId !== agentId ? (
               <p className="font-mono text-[10px] text-ice">
-                Cross restore: the chain comes from the source catalog and is applied on {dstServer || "the destination"}.
-                On a clean engine MOVE is not needed; if the destination already has the database, it is replaced (WITH REPLACE).
+                {tr("Cross restore: the chain comes from the source catalog and is applied on", "Restauración cruzada: la cadena viene del catálogo de origen y se aplica en")} {dstServer || tr("the destination", "el destino")}.
+                {tr("On a clean engine MOVE is not needed; if the destination already has the database, it is replaced (WITH REPLACE).", "En un motor limpio no hace falta MOVE; si el destino ya tiene la base de datos, se sustituye (WITH REPLACE).")}
               </p>
             ) : null}
 
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-slate-500">
-                Computed chain (FULL → DIFF → LOG)
+                {tr("Computed chain (FULL → DIFF → LOG)", "Cadena calculada (FULL → DIFF → LOG)")}
               </p>
               {chainBusy ? (
-                <p className="mt-2 text-sm text-slate-500">Computing chain…</p>
+                <p className="mt-2 text-sm text-slate-500">{tr("Computing chain…", "Calculando la cadena…")}</p>
               ) : chain && !chain.valid ? (
-                <div className="mt-2"><ErrorBox message={chain.error ?? "The chain is invalid."} /></div>
+                <div className="mt-2"><ErrorBox message={chain.error ?? tr("The chain is invalid.", "La cadena no es válida.")} /></div>
               ) : chain?.steps?.length ? (
                 <table className="mt-2 w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-ink-700 font-mono text-[10px] uppercase tracking-widest2 text-slate-500">
-                      <th className="py-1.5 pr-3">Type</th>
-                      <th className="py-1.5 pr-3">End</th>
-                      <th className="py-1.5 pr-3">Last LSN</th>
-                      <th className="py-1.5 pr-3">Size</th>
+                      <th className="py-1.5 pr-3">{tr("Type", "Tipo")}</th>
+                      <th className="py-1.5 pr-3">{tr("End", "Fin")}</th>
+                      <th className="py-1.5 pr-3">{tr("Last LSN", "Último LSN")}</th>
+                      <th className="py-1.5 pr-3">{tr("Size", "Tamaño")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1013,31 +1014,29 @@ export default function SQLPage() {
 
             <label className="flex items-center gap-2 font-mono text-xs text-slate-300">
               <input type="checkbox" checked={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.checked)} />
-              I confirm the restore of {restoreFor} → {destName || "—"}
+              {tr("I confirm the restore of", "Confirmo la restauración de")} {restoreFor} → {destName || "—"}
             </label>
 
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setRestoreFor(null)}>Cancel</Button>
-              <Button variant="danger" loading={busy === "restore"} onClick={launchRestore}>Restore</Button>
+              <Button variant="ghost" onClick={() => setRestoreFor(null)}>{tr("Cancel", "Cancelar")}</Button>
+              <Button variant="danger" loading={busy === "restore"} onClick={launchRestore}>{tr("Restore", "Restaurar")}</Button>
             </div>
           </div>
         </Modal>
       ) : null}
 
       {restoreOpen && restoreSnapshot ? (
-        <Modal kicker="Migration" title="Restore configuration backup" onClose={() => { setRestoreOpen(false); setRestoreSnapshot(null); }}>
+        <Modal kicker={tr("Migration", "Migración")} title={tr("Restore configuration backup", "Restaurar copia de seguridad de configuración")} onClose={() => { setRestoreOpen(false); setRestoreSnapshot(null); }}>
           <div className="space-y-5">
             <div className="border border-alert/50 bg-alert/10 px-3 py-2 font-mono text-xs text-alert">
-              DESTRUCTIVE: this operation replaces the current configuration (settings, agents, plans, groups,
-              storage targets and SQL plan state) with the one from the backup.
+              {tr("DESTRUCTIVE: this operation replaces the current configuration (settings, agents, plans, groups, storage targets and SQL plan state) with the one from the backup.", "DESTRUCTIVO: esta operación sustituye la configuración actual (ajustes, agentes, planes, grupos, destinos de almacenamiento y estado de planes SQL) por la del backup.")}
             </div>
             <p className="text-sm text-slate-400">
-              In a typical migration it is restored on the newly installed destination server; the data
-              backups (Kopia) are managed separately from the storage targets.
+              {tr("In a typical migration it is restored on the newly installed destination server; the data backups (Kopia) are managed separately from the storage targets.", "En una migración típica se restaura en el servidor de destino recién instalado; las copias de datos (Kopia) se gestionan aparte de los destinos de almacenamiento.")}
             </p>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => { setRestoreOpen(false); setRestoreSnapshot(null); }}>Cancel</Button>
-              <Button variant="danger" loading={busy === "cfg-restore"} onClick={confirmRestore}>Restore</Button>
+              <Button variant="ghost" onClick={() => { setRestoreOpen(false); setRestoreSnapshot(null); }}>{tr("Cancel", "Cancelar")}</Button>
+              <Button variant="danger" loading={busy === "cfg-restore"} onClick={confirmRestore}>{tr("Restore", "Restaurar")}</Button>
             </div>
           </div>
         </Modal>

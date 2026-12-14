@@ -20,6 +20,13 @@ Imágenes completas · archivos · VMs de Proxmox · SQL Server · PostgreSQL ·
 
 🌐 **[Web del proyecto](https://juansoler.github.io/bdr/)** — capacidades, seguridad e instalación en una página.
 
+## 📸 Capturas
+
+| | |
+|---|---|
+| ![Resumen de protección](docs/screenshots/dashboard.png) | ![Equipos con inventario](docs/screenshots/agents.png) |
+| ![Detalle del equipo](docs/screenshots/agent-detail.png) | ![Panel en móvil](docs/screenshots/dashboard-mobile.png) |
+
 </div>
 
 ---

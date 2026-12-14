@@ -1,53 +1,58 @@
-# Contribuir a BDR Self-Hosted
+# Contributing to BDR Self-Hosted
 
-Gracias por tu interés. Este proyecto se acepta bajo la **Apache License 2.0**
-(ver [`LICENSE`](LICENSE)); toda contribución queda sujeta a sus términos,
-incluida la concesión expresa de patentes.
+> This is the canonical (English) version. Spanish version:
+> [`CONTRIBUTING.es.md`](CONTRIBUTING.es.md) — the English version prevails in case of discrepancy.
 
-## Cómo proponer cambios
+Thanks for your interest. This project is accepted under the **Apache License 2.0**
+(see [`LICENSE`](LICENSE)); every contribution is subject to its terms,
+including the express patent grant.
 
-1. Abre un issue o discusión describiendo el problema o la propuesta.
-2. Para cambios de diseño relevantes (nuevos endpoints, cambios de contrato,
-   persistencia), documenta la decisión en `docs/adr/NNN-*.md`.
-3. Haz fork, crea una rama y envía un PR a `main`.
+## How to propose changes
+
+1. Open an issue or discussion describing the problem or the proposal.
+2. For significant design changes (new endpoints, contract changes,
+   persistence), document the decision in `docs/adr/NNN-*.md`.
+3. Fork, create a branch and open a PR against `main`.
 
 ### Sign-off (DCO)
 
-Cada commit debe llevar sign-off para certificar que tienes derecho a
-contribuirlo:
+Every commit must carry a sign-off certifying that you are entitled to
+contribute it:
 
 ```bash
-git commit -s   # añade "Signed-off-by: Tu Nombre <correo>"
+git commit -s   # adds "Signed-off-by: Your Name <email>"
 ```
 
-## Requisitos de calidad
+## Quality requirements
 
-- `make test` en verde (`go test ./...`).
-- `go vet ./...` y `gofmt -w` sin diff.
-- Panel: `npm run typecheck` en `apps/web` y `npm run build` sin errores.
-- Nuevos endpoints: test de contrato en `apps/server/internal/control/*_test.go`.
-- Cambios de persistencia: paridad memory/file/postgres en `contract_test.go`.
-- Sin referencias a marcas comerciales de terceros en código o docs.
-- Sin datos reales: IPs de laboratorio, hostnames, dominios o credenciales.
-  Usa rangos reservados (`203.0.113.0/24`, `198.51.100.0/24`) o `.example`.
+- `make test` green (`go test ./...`).
+- `go vet ./...` and `gofmt -w` with no diff.
+- Panel: `npm run lint`, `npm run typecheck` in `apps/web` and `npm run build` without errors.
+- New endpoints: contract test in `apps/server/internal/control/*_test.go`.
+- Persistence changes: memory/file/postgres parity in `contract_test.go`.
+- No references to third-party trademarks in code or docs.
+- No real data: lab IPs, hostnames, domains or credentials.
+  Use reserved ranges (`203.0.113.0/24`, `198.51.100.0/24`) or `.example`.
 
-## Estilo
+## Style
 
-- Go: gofmt, idiomatic Go, comentarios en español como el resto del código.
-- Panel: TypeScript estricto, Tailwind, sin librerías nuevas salvo necesidad
-  justificada en el PR.
+- Go: gofmt, idiomatic Go, comments in Spanish like the rest of the code.
+- Panel: strict TypeScript, Tailwind, no new libraries unless justified
+  in the PR.
 - Commits: conventional commits (`feat:`, `fix:`, `docs:`, `chore:`…).
 
-## Construir el panel (solo si tocas apps/web)
+## Building the panel (only if you touch apps/web)
 
 ```bash
 cd apps/web && npm install
-NEXT_PUBLIC_API_BASE=  # en dev: NEXT_PUBLIC_API_BASE=http://127.0.0.1:8080 npm run dev
-make web-build   # exporta a apps/server/internal/webui/out
+NEXT_PUBLIC_API_BASE=  # in dev: NEXT_PUBLIC_API_BASE=http://127.0.0.1:8080 npm run dev
+make web-build   # exports to apps/server/internal/webui/out
 ```
 
-Ver [`DEVELOPMENT.md`](DEVELOPMENT.md) para el resto.
+`make build` then compiles the `bdr-control` binary with the panel embedded.
 
-## Reporte de vulnerabilidades
+See [`DEVELOPMENT.md`](DEVELOPMENT.md) for everything else.
 
-No lo hagas en un issue: ver [`SECURITY.md`](SECURITY.md).
+## Reporting vulnerabilities
+
+Not in an issue: see [`SECURITY.md`](SECURITY.md).

@@ -5,24 +5,47 @@
 
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Mensajes según el idioma del documento (la web es bilingüe EN/ES).
+  var lang = (document.documentElement.lang || "es").slice(0, 2);
+  var i18n = lang === "en"
+    ? { open: "Open menu", close: "Close menu", copied: "Copied", copy: "Copy", fail: "Select and copy" }
+    : { open: "Abrir menú", close: "Cerrar menú", copied: "Copiado", copy: "Copiar", fail: "Selecciona y copia" };
+
   /* ---------------------------------------------------------- menú móvil */
   var toggle = document.querySelector(".nav-toggle");
   var nav = document.getElementById("nav");
 
   if (toggle && nav) {
+    var setMenu = function (open) {
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? i18n.close : i18n.open);
+      nav.classList.toggle("is-open", open);
+    };
+
+    var closeMenu = function () {
+      if (!nav.classList.contains("is-open")) return false;
+      setMenu(false);
+      return true;
+    };
+
     toggle.addEventListener("click", function () {
-      var open = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!open));
-      toggle.setAttribute("aria-label", open ? "Abrir menú" : "Cerrar menú");
-      nav.classList.toggle("is-open", !open);
+      setMenu(toggle.getAttribute("aria-expanded") !== "true");
     });
 
     nav.addEventListener("click", function (event) {
-      if (event.target.closest("a")) {
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("aria-label", "Abrir menú");
-        nav.classList.remove("is-open");
-      }
+      if (event.target.closest("a")) closeMenu();
+    });
+
+    // Escape cierra el menú y devuelve el foco al botón; un clic fuera del
+    // menú y del botón también lo cierra.
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && closeMenu()) toggle.focus();
+    });
+
+    document.addEventListener("click", function (event) {
+      if (!nav.classList.contains("is-open")) return;
+      if (nav.contains(event.target) || toggle.contains(event.target)) return;
+      closeMenu();
     });
   }
 
@@ -50,6 +73,8 @@
     });
   }
 
+  var copyStatus = document.getElementById("copy-status");
+
   document.querySelectorAll("[data-copy]").forEach(function (button) {
     button.addEventListener("click", function () {
       var target = document.getElementById(button.getAttribute("data-copy"));
@@ -58,7 +83,8 @@
       copyText(target.textContent.trim()).then(
         function () {
           var original = button.textContent;
-          button.textContent = "Copiado";
+          button.textContent = i18n.copied;
+          if (copyStatus) copyStatus.textContent = i18n.copied;
           button.classList.add("is-done");
           window.setTimeout(function () {
             button.textContent = original;
@@ -66,9 +92,10 @@
           }, 1800);
         },
         function () {
-          button.textContent = "Selecciona y copia";
+          button.textContent = i18n.fail;
+          if (copyStatus) copyStatus.textContent = i18n.fail;
           window.setTimeout(function () {
-            button.textContent = "Copiar";
+            button.textContent = i18n.copy;
           }, 2200);
         }
       );

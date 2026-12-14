@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BDR Self-Hosted — Backup and disaster recovery</title>
+  <meta name="description" content="Self-hosted backup and disaster recovery platform: full VSS images, rescue ISO, Proxmox VMs/LXC and P2V, file backup, SQL Server and PostgreSQL. Client-side encryption, S3 Object Lock and zero per-workload cost.">
+  <meta name="theme-color" content="#06090c">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://juansoler.github.io/bdr/en/">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/favicon.svg">
+
+  <link rel="alternate" hreflang="es" href="https://juansoler.github.io/bdr/">
+  <link rel="alternate" hreflang="en" href="https://juansoler.github.io/bdr/en/">
+  <link rel="alternate" hreflang="x-default" href="https://juansoler.github.io/bdr/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BDR Self-Hosted">
+  <meta property="og:title" content="BDR Self-Hosted — Backups that actually restore">
+  <meta property="og:description" content="Self-hosted backup of full VSS images, rescue ISO, Proxmox P2V, files and databases. Client-side encryption, bit-for-bit verification and zero per-workload cost.">
+  <meta property="og:url" content="https://juansoler.github.io/bdr/en/">
+  <meta property="og:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="BDR Self-Hosted — Backups that actually restore">
+  <meta name="twitter:description" content="Self-hosted backup of full VSS images, rescue ISO, Proxmox P2V, files and databases. Client-side encryption, bit-for-bit verification and zero per-workload cost.">
+  <meta name="twitter:image" content="https://juansoler.github.io/bdr/assets/og-image.png">
+
+  <link rel="preload" href="../fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/ibm-plex-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "BDR Self-Hosted",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Linux, Windows, macOS",
+    "softwareVersion": "__BDR_VERSION__",
+    "description": "Self-hosted backup and disaster recovery platform: full VSS images, rescue ISO, Proxmox VMs/LXC and P2V, file backup, SQL Server and PostgreSQL.",
+    "url": "https://juansoler.github.io/bdr/en/",
+    "codeRepository": "https://github.com/juansoler/bdr",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./" aria-label="BDR Self-Hosted — home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 2 3.5 7v9.5C3.5 24.4 8.8 30 16 32c7.2-2 12.5-7.6 12.5-15.5V7L16 2Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M10.5 16.4l3.6 3.6 7.4-7.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/>
+        </svg>
+        <span class="brand-word">BDR<span class="brand-sub">self-hosted</span></span>
+      </a>
+
+      <nav class="nav" id="nav" aria-label="Main">
+        <a href="#como-funciona">How it works</a>
+        <a href="#capacidades">Capabilities</a>
+        <a href="#motores">Engines</a>
+        <a href="#seguridad">Security</a>
+        <a href="#instalacion">Install</a>
+        <a href="#roadmap">Roadmap</a>
+        <div class="nav-extra">
+          <span class="version" title="Published version">v__BDR_VERSION__</span>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/juansoler/bdr">
+            <svg viewBox="0 0 16 16" aria-hidden="true" class="ico"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            GitHub
+          </a>
+        </div>
+      </nav>
+
+      <div class="topbar-actions">
+        <nav class="lang" aria-label="Language">
+          <a href="../" hreflang="es">ES</a>
+          <span class="lang-sep" aria-hidden="true">/</span>
+          <a href="./" aria-current="true" hreflang="en">EN</a>
+        </nav>
+        <span class="version" title="Published version">v__BDR_VERSION__</span>
+        <a class="btn btn-ghost btn-sm" href="https://github.com/juansoler/bdr">
+          <svg viewBox="0 0 16 16" aria-hidden="true" class="ico"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          GitHub
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open menu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="pulse"></span>Apache-2.0 · self-hosted · no per-workload cost</p>
+          <h1>Backups<br><em>that actually restore</em>.</h1>
+          <p class="lead">
+            A backup and disaster recovery platform for full VSS images, Proxmox VMs/LXC, P2V migration,
+            files, SQL Server and PostgreSQL. One binary on your server, an official rescue ISO and
+            bit-for-bit verification on every restore point.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-signal" href="#instalacion">Install the server</a>
+            <a class="btn btn-outline" href="https://github.com/juansoler/bdr">View the source</a>
+          </div>
+          <ul class="hero-meta">
+            <li>Single binary · EN / ES</li>
+            <li>VSS images + rescue ISO</li>
+            <li>Proxmox VMs · LXC · P2V</li>
+            <li>S3 Object Lock + resumable</li>
+          </ul>
+        </div>
+
+        <div class="hero-art">
+          <div class="console" aria-hidden="true">
+            <div class="console-bar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="console-title">bdr-console — 198.51.100.10:8080</span>
+              <span class="console-live">ONLINE</span>
+            </div>
+            <div class="console-body">
+              <aside class="console-rail">
+                <span class="rail-brand">BDR</span>
+                <ul>
+                  <li class="is-active">Overview</li>
+                  <li>Computers</li>
+                  <li>Backups</li>
+                  <li>Restore points</li>
+                  <li>Plans</li>
+                  <li>Alerts</li>
+                  <li>SQL Server</li>
+                  <li>PostgreSQL</li>
+                </ul>
+              </aside>
+              <div class="console-main">
+                <div class="console-head">
+                  <div>
+                    <p class="k">Restore points</p>
+                    <p class="console-h">Verified recoverability</p>
+                  </div>
+                  <span class="chip chip-ok">Repository healthy</span>
+                </div>
+
+                <div class="console-stats">
+                  <div><span>Jobs · 24 h</span><strong>38</strong></div>
+                  <div><span>Success</span><strong>100%</strong></div>
+                  <div><span>Protected</span><strong>4.2 TB</strong></div>
+                  <div><span>RPO</span><strong>15 min</strong></div>
+                </div>
+
+                <ul class="console-rows">
+                  <li>
+                    <span class="dot-ok"></span>
+                    <div><strong>srv-win-2025</strong><em>VSS image · NTFS exclusions</em></div>
+                    <span class="chip">Verified</span>
+                    <time>4 min ago</time>
+                  </li>
+                  <li>
+                    <span class="dot-ok"></span>
+                    <div><strong>proxmox-ve-02</strong><em>P2V / VM 112 · OVMF</em></div>
+                    <span class="chip">Verified</span>
+                    <time>18 min ago</time>
+                  </li>
+                  <li>
+                    <span class="dot-ok"></span>
+                    <div><strong>srv-sql-01</strong><em>SQL Server · FULL + LSN</em></div>
+                    <span class="chip">Verified</span>
+                    <time>32 min ago</time>
+                  </li>
+                  <li>
+                    <span class="dot-ok"></span>
+                    <div><strong>pg-prod-01</strong><em>PostgreSQL · custom dump</em></div>
+                    <span class="chip">Verified</span>
+                    <time>1 h ago</time>
+                  </li>
+                </ul>
+
+                <div class="console-chart">
+                  <i style="--h:34%"></i><i style="--h:52%"></i><i style="--h:41%"></i>
+                  <i style="--h:68%"></i><i style="--h:57%"></i><i style="--h:74%"></i>
+                  <i style="--h:49%"></i><i style="--h:86%"></i><i style="--h:63%"></i>
+                  <i style="--h:92%"></i><i style="--h:71%"></i><i style="--h:100%"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="hero-glow" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="section" id="como-funciona">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">01 — Architecture</p>
+          <h2>Three pieces. No black boxes.</h2>
+          <p class="section-sub">
+            Proven open source components, orchestrated by a control plane of our own.
+            Auditable code, open standards and no proprietary component in the path of your data.
+          </p>
+        </header>
+
+        <div class="flow">
+          <article class="card reveal">
+            <span class="card-num">01</span>
+            <h3>Control plane</h3>
+            <p>
+              <code>bdr-control</code> is a single Go binary with a bilingual web panel (EN/ES), REST API,
+              plan scheduler, RBAC with TOTP and a hash-chained audit log. No Node at runtime.
+            </p>
+            <ul class="ticks">
+              <li>Next.js panel exported and embedded with <code>go:embed</code></li>
+              <li>Optional PostgreSQL or encrypted <code>state.json</code></li>
+              <li>mTLS API on <code>:8443</code>, panel on <code>:8080</code></li>
+            </ul>
+          </article>
+
+          <article class="card reveal">
+            <span class="card-num">02</span>
+            <h3>Repository</h3>
+            <p>
+              Kopia for files; SHA-256 segmented blocks for VSS images, VMs and LXC on S3
+              (with GOVERNANCE Object Lock and multi-day resume), SMB or local storage.
+            </p>
+            <ul class="ticks">
+              <li>The master key never travels to the agents</li>
+              <li>Incremental reuse by key and SHA-256</li>
+              <li>GFS retention, Object Lock and schedule windows</li>
+            </ul>
+          </article>
+
+          <article class="card reveal">
+            <span class="card-num">03</span>
+            <h3>Agents and rescue ISO</h3>
+            <p>
+              <code>bdr-agent</code> on every machine: live VSS capture with NTFS folder exclusions,
+              direct Proxmox backup via <code>qemu-nbd</code>/<code>vzdump</code> and self-update.
+            </p>
+            <ul class="ticks">
+              <li>Hybrid BIOS+UEFI ISO with NetBird and NTP sync</li>
+              <li>Direct P2V restore to a new Proxmox VM</li>
+              <li>Native service: systemd, SCM or launchd</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="diagram reveal" aria-label="Architecture diagram">
+          <div class="diagram-node">
+            <span class="diagram-tag">Your server</span>
+            <strong>bdr-control</strong>
+            <small>panel · API · scheduler</small>
+          </div>
+          <span class="diagram-link" aria-hidden="true"></span>
+          <div class="diagram-node">
+            <span class="diagram-tag">Repository</span>
+            <strong>Kopia · PBS</strong>
+            <small>dedup · zstd · encryption</small>
+          </div>
+          <span class="diagram-link" aria-hidden="true"></span>
+          <div class="diagram-node">
+            <span class="diagram-tag">Computers</span>
+            <strong>bdr-agent</strong>
+            <small>Linux · Windows · macOS</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CAPABILITIES -->
+    <section class="section section-alt" id="capacidades">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">02 — Capabilities</p>
+          <h2>Everything you need to sleep at night.</h2>
+          <p class="section-sub">
+            From the stray file to the production database, with the same control plane
+            and the same catalog of restore points.
+          </p>
+        </header>
+
+        <div class="grid-3">
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">◧</span>
+            <h3>Full images and VSS</h3>
+            <p>Live full-disk capture with VSS on Windows, folder exclusion via NTFS bitmap and automatic pruning on restore.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">▣</span>
+            <h3>Proxmox VMs, LXC and P2V</h3>
+            <p>Direct backup via <code>qemu-nbd</code>/<code>vzdump</code> and automatic P2V creation of VMs from physical images with OVMF/SeaBIOS and vTPM.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">◈</span>
+            <h3>Official rescue ISO</h3>
+            <p>Hybrid BIOS+UEFI ISO with NetBird, NTP for S3, an interactive wizard, SHA-256 verification and automatic EFI boot repair.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">▤</span>
+            <h3>SQL Server</h3>
+            <p>FULL, DIFF, LOG and COPY_ONLY with COMPRESSION and CHECKSUM; VERIFYONLY, DBCC CHECKDB and PITR with <code>STOPAT</code>.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">◫</span>
+            <h3>PostgreSQL</h3>
+            <p><code>pg_dump</code> in custom format, verified with <code>pg_restore --list</code>, restored with <code>createdb</code> or <code>--clean</code>.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">◉</span>
+            <h3>Files and remote screen</h3>
+            <p>Real Kopia with dedup and client-side encryption, plus an in-browser remote console (JPEG tiles and terminal) and a panel in English and Spanish.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">⏱</span>
+            <h3>S3 Object Lock and resume</h3>
+            <p>Multipart upload compatible with Ceph/Hetzner, GOVERNANCE retention and exact multi-day resume reusing already-uploaded segments.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">✦</span>
+            <h3>Alerts and verification</h3>
+            <p>Bit-for-bit physical verification, alert deduplication, signed webhook and email with retries. When something fails, you know.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">↑</span>
+            <h3>Signed updates</h3>
+            <p>Release channel with Ed25519: the server notifies and you decide. Agents update while idle, after verifying SHA-256.</p>
+          </article>
+        </div>
+
+        <p class="roadmap-note reveal">
+          In progress: physical PostgreSQL PITR (<code>pg_basebackup</code> + WAL), 3-2-1 replication to S3
+          and automatic boot verification.
+        </p>
+      </div>
+    </section>
+
+    <!-- ENGINES -->
+    <section class="section" id="motores">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">03 — Data engines</p>
+          <h2>Databases treated like what they are.</h2>
+          <p class="section-sub">
+            The engine runs inside the agent, on the database host. The control plane orchestrates:
+            native backup → transfer to the target → catalog with the metadata to restore.
+          </p>
+        </header>
+
+        <div class="engines">
+          <article class="engine reveal">
+            <header>
+              <h3>SQL Server</h3>
+              <span class="chip">Windows</span>
+            </header>
+            <ul class="ticks">
+              <li>Auto-discovery of instances and the <code>BackupDirectory</code></li>
+              <li>FULL → DIFF → LOG chains computed by LSN continuity</li>
+              <li>PITR with point-in-time and a target on another instance</li>
+              <li>Native encryption with <code>.cer/.pvk</code> certificate escrow</li>
+              <li><code>master</code> database runbook with <code>bdr-sql runbook-master</code></li>
+            </ul>
+            <div class="code">
+              <div class="code-head"><span>API</span></div>
+              <pre><code>POST /api/v1/admin/sql/{backup,restore,verify,checkdb}
+POST /api/v1/admin/sql/restore-chain
+GET  /api/v1/admin/sql/restore-points</code></pre>
+            </div>
+          </article>
+
+          <article class="engine reveal">
+            <header>
+              <h3>PostgreSQL</h3>
+              <span class="chip">Linux · Windows</span>
+            </header>
+            <ul class="ticks">
+              <li>Auto-discovery of ports and clusters</li>
+              <li>Compressed <code>pg_dump --format=custom</code>, verified on every job</li>
+              <li>Restore into a clean engine or with <code>--clean --if-exists</code></li>
+              <li>Credentials only in the agent environment, never through the API</li>
+              <li>Database inventory and restore point catalog</li>
+            </ul>
+            <div class="code">
+              <div class="code-head"><span>API</span></div>
+              <pre><code>POST /api/v1/admin/pg/{dump,restore,verify,inventory}
+GET  /api/v1/admin/pg/restore-points
+POST /api/v1/admin/pg/discover</code></pre>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECURITY -->
+    <section class="section section-alt" id="seguridad">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">04 — Security</p>
+          <h2>Backups are the last line of defense. Protect them.</h2>
+          <p class="section-sub">
+            Documented threat model, secure defaults and no master key
+            on the protected machines.
+          </p>
+        </header>
+
+        <div class="security-grid">
+          <div class="sec-item reveal"><h3>Mandatory mTLS</h3><p>Every agent identifies itself with its own certificate. No valid identity, no API.</p></div>
+          <div class="sec-item reveal"><h3>RBAC + TOTP</h3><p>Sessions with a second factor, separated roles and a hash-chained audit of every action.</p></div>
+          <div class="sec-item reveal"><h3>AES-256-GCM</h3><p>Secrets and state encrypted at rest; the repository uses client-side encryption.</p></div>
+          <div class="sec-item reveal"><h3>Signed channel</h3><p>The release catalog is verified with Ed25519 embedded in the binary.</p></div>
+          <div class="sec-item reveal"><h3>Key escrow</h3><p>SQL encryption certificates sealed on the control plane, with an alert if they go missing.</p></div>
+          <div class="sec-item reveal"><h3>No telemetry</h3><p>Your server doesn't phone home. It only checks the release channel you choose.</p></div>
+        </div>
+
+        <blockquote class="quote reveal">
+          <p>"100% auditable code, open standards and zero per-workload cost."</p>
+          <footer>— The three design principles of the project</footer>
+        </blockquote>
+      </div>
+    </section>
+
+    <!-- INSTALLATION -->
+    <section class="section" id="instalacion">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">05 — Installation</p>
+          <h2>From zero to the first verified backup.</h2>
+          <p class="section-sub">
+            The installer generates the secrets, registers the service and initializes the
+            Kopia repository exactly once. Always review the script before running it.
+          </p>
+        </header>
+
+        <div class="install-grid">
+          <article class="install reveal">
+            <header><h3>Linux / macOS</h3><span class="chip">server</span></header>
+            <div class="code">
+              <div class="code-head">
+                <span>bash</span>
+                <button class="copy" type="button" data-copy="cmd-linux">Copy</button>
+              </div>
+              <pre><code id="cmd-linux">curl -fsSL https://github.com/juansoler/bdr/releases/latest/download/install-linux.sh -o install-linux.sh
+less install-linux.sh
+sudo bash install-linux.sh</code></pre>
+            </div>
+            <p class="install-note">No sudo (minimal Debian, Proxmox): run the script directly as root.</p>
+          </article>
+
+          <article class="install reveal">
+            <header><h3>Windows</h3><span class="chip">server</span></header>
+            <div class="code">
+              <div class="code-head">
+                <span>powershell</span>
+                <button class="copy" type="button" data-copy="cmd-win">Copy</button>
+              </div>
+              <pre><code id="cmd-win">irm https://github.com/juansoler/bdr/releases/latest/download/install-windows.ps1 -OutFile install-windows.ps1
+notepad install-windows.ps1
+.\install-windows.ps1</code></pre>
+            </div>
+            <p class="install-note">PowerShell as administrator. The service registers with automatic recovery.</p>
+          </article>
+
+          <article class="install reveal">
+            <header><h3>Docker Compose</h3><span class="chip">full stack</span></header>
+            <div class="code">
+              <div class="code-head">
+                <span>bash</span>
+                <button class="copy" type="button" data-copy="cmd-docker">Copy</button>
+              </div>
+              <pre><code id="cmd-docker">git clone https://github.com/juansoler/bdr.git && cd bdr/deploy
+cp .env.example .env && chmod 600 .env   # then fill it in
+docker compose -f docker-compose.prod.yml config -q
+docker compose -f docker-compose.prod.yml run --rm kopia-init
+docker compose -f docker-compose.prod.yml up -d</code></pre>
+            </div>
+            <p class="install-note">Ships with Caddy ready for Let's Encrypt (by default it issues an internal <code>tls internal</code> certificate; remove that line from the <code>Caddyfile</code> for a public certificate). Secrets and the domain go in <code>.env</code>, created from the <code>.env.example</code> template.</p>
+          </article>
+        </div>
+
+        <ol class="steps reveal">
+          <li>
+            <span class="step-num">1</span>
+            <div><h3>Open the panel</h3><p>Browse to <code>http://&lt;server&gt;:8080</code> and sign in with the token from <code>/etc/bdr/bdr.env</code>, or create a user account with optional TOTP.</p></div>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <div><h3>Add your first machine</h3><p>Under <strong>Computers → Add computer</strong>, an installer with a single-use token is generated for Linux, Windows or macOS.</p></div>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <div><h3>Run and verify</h3><p>Run a backup, open the restore point and check that it is listed as recoverable. That is the only status that matters.</p></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ROADMAP -->
+    <section class="section section-alt" id="roadmap">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">06 — Roadmap</p>
+          <h2>What's here and what's coming.</h2>
+        </header>
+
+        <ul class="roadmap">
+          <li class="reveal">
+            <span class="rm-phase">Phase 1</span>
+            <div><h3>File backup MVP</h3><p>Agents, plans, Kopia, panel and alerts.</p></div>
+            <span class="chip chip-ok">Done</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Phase 1.5</span>
+            <div><h3>PostgreSQL, mTLS and KRS</h3><p>Strict mTLS, PostgreSQL state and Kopia Repository Server.</p></div>
+            <span class="chip chip-ok">Done</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Phase 2</span>
+            <div><h3>Full images, VSS, P2V and ISO</h3><p>Windows VSS capture with folder exclusions, P2V to Proxmox and a hybrid rescue ISO.</p></div>
+            <span class="chip chip-ok">Done</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Phase 2b</span>
+            <div><h3>Database engines</h3><p>SQL Server and PostgreSQL: native backups, LSN/PITR chains, encryption with certificate escrow. Core complete.</p></div>
+            <span class="chip chip-ok">Core ready</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Phase 3</span>
+            <div><h3>3-2-1 and high availability</h3><p>Automated replication to S3 with Object Lock, boot verification and HA.</p></div>
+            <span class="chip chip-next">Next</span>
+          </li>
+          <li class="reveal">
+            <span class="rm-phase">Phase 4</span>
+            <div><h3>CBT and instant restore</h3><p>Changed Block Tracking, instant restore and multi-tenancy.</p></div>
+            <span class="chip">Planned</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section cta">
+      <div class="wrap cta-inner reveal">
+        <div>
+          <h2>Start with one backup.<br>Verify that it restores.</h2>
+          <p>Apache-2.0, no per-workload licenses and no vendor lock-in.</p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-signal" href="#instalacion">Install now</a>
+          <a class="btn btn-outline" href="https://github.com/juansoler/bdr">Documentation</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-grid">
+      <div>
+        <a class="brand" href="./">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M16 2 3.5 7v9.5C3.5 24.4 8.8 30 16 32c7.2-2 12.5-7.6 12.5-15.5V7L16 2Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10.5 16.4l3.6 3.6 7.4-7.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/>
+          </svg>
+          <span class="brand-word">BDR<span class="brand-sub">self-hosted</span></span>
+        </a>
+        <p class="footer-tag">Backup and disaster recovery, on your own infrastructure.</p>
+      </div>
+
+      <nav aria-label="Documentation">
+        <h2>Documentation</h2>
+        <ul>
+          <li><a href="https://github.com/juansoler/bdr#readme">README</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/DEVELOPMENT.md">Development</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/docs/04-arquitectura.md">Architecture</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/docs/13-seguridad.md">Security</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/deploy/PRODUCTION.md">Production</a></li>
+        </ul>
+      </nav>
+
+      <nav aria-label="Project">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/juansoler/bdr">Repository</a></li>
+          <li><a href="https://github.com/juansoler/bdr/releases">Releases</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/CHANGELOG.md">Changelog</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/SECURITY.md">Security</a></li>
+        </ul>
+      </nav>
+
+      <div>
+        <h2>Licenses</h2>
+        <ul>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/LICENSE">Apache License 2.0</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></li>
+          <li>Kopia · Apache-2.0</li>
+          <li>Next.js · MIT</li>
+          <li>Fonts · SIL OFL 1.1:
+            <a href="../fonts/OFL-BarlowCondensed.txt">Barlow</a> ·
+            <a href="../fonts/OFL-IBMPlexSans.txt">Plex Sans</a> ·
+            <a href="../fonts/OFL-IBMPlexMono.txt">Plex Mono</a>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="wrap footer-bottom">
+      <span>© <span id="year">2026</span> BDR Self-Hosted · v__BDR_VERSION__</span>
+      <span>Made with ❤️ and zero per-workload cost.</span>
+    </div>
+  </footer>
+
+  <div id="copy-status" class="sr-only" role="status" aria-live="polite"></div>
+  <script src="../main.js" defer></script>
+</body>
+</html>

@@ -20,6 +20,13 @@ Full images · files · Proxmox VMs · SQL Server · PostgreSQL · P2V · client
 
 🌐 **[Project website](https://juansoler.github.io/bdr/)** — capabilities, security and installation on a single page.
 
+## 📸 Screenshots
+
+| | |
+|---|---|
+| ![Protection summary dashboard](docs/screenshots/dashboard.png) | ![Agents with inventory](docs/screenshots/agents.png) |
+| ![Agent detail](docs/screenshots/agent-detail.png) | ![Mobile dashboard](docs/screenshots/dashboard-mobile.png) |
+
 </div>
 
 ---

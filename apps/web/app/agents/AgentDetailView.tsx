@@ -39,9 +39,11 @@ import {
   shortId,
   timeAgo,
 } from "@/lib/format";
+import { useT } from "@/lib/language-context";
 
 export function AgentDetailView({ id }: { id: string }) {
   const { token } = useAuth();
+  const t = useT();
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,11 +76,11 @@ export function AgentDetailView({ id }: { id: string }) {
       setDetail(d);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the agent details.");
+      setError(err instanceof Error ? err.message : t("Could not load the agent details.", "No se pudieron cargar los detalles del equipo."));
     } finally {
       setLoading(false);
     }
-  }, [id, token]);
+  }, [id, token, t]);
 
   useEffect(() => {
     load();
@@ -97,13 +99,13 @@ export function AgentDetailView({ id }: { id: string }) {
         token,
         { method: "POST", body: "{}" },
       );
-      setNotice(`Job ${shortId(out.job_id)} queued.`);
+      setNotice(t(`Job ${shortId(out.job_id)} queued.`, `Trabajo ${shortId(out.job_id)} en cola.`));
       await load();
     } catch (err) {
       if (err instanceof ApiError && err.code === "E_PLAN_REQUIRED") {
-        setError("This agent has no plan assigned. Create or assign a plan first.");
+        setError(t("This agent has no plan assigned. Create or assign a plan first.", "Este equipo no tiene ningún plan asignado. Crea o asigna un plan primero."));
       } else {
-        setError(err instanceof Error ? err.message : "Could not start the backup.");
+        setError(err instanceof Error ? err.message : t("Could not start the backup.", "No se pudo iniciar la copia de seguridad."));
       }
     } finally {
       setBusy(false);
@@ -121,13 +123,13 @@ export function AgentDetailView({ id }: { id: string }) {
         token,
         { method: "POST", body: "{}" },
       );
-      setNotice(out.message || "Update requested.");
+      setNotice(out.message || t("Update requested.", "Actualización solicitada."));
       await load();
     } catch (err) {
       if (err instanceof ApiError && err.code === "E_UPGRADE_NONE") {
         setNotice(err.message);
       } else {
-        setError(err instanceof Error ? err.message : "Could not request the update.");
+        setError(err instanceof Error ? err.message : t("Could not request the update.", "No se pudo solicitar la actualización."));
       }
     } finally {
       setUpgrading(false);
@@ -146,11 +148,11 @@ export function AgentDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader
-          kicker="02 / Agent details"
-          title="Agent"
+          kicker={t("02 / Agent details", "02 / Detalles del equipo")}
+          title={t("Agent", "Equipo")}
           actions={
             <Link href="/agents">
-              <Button variant="secondary">← Back to agents</Button>
+              <Button variant="secondary">{t("← Back to agents", "← Volver a equipos")}</Button>
             </Link>
           }
         />
@@ -172,40 +174,46 @@ export function AgentDetailView({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="02 / Agent details"
+        kicker={t("02 / Agent details", "02 / Detalles del equipo")}
         title={agent.hostname}
-        description={`Enrolled ${timeAgo(agent.enrolled_at)} · agent v${agent.agent_version || "—"} · ${agent.os_version || agent.os_family} ${agent.arch}`}
+        description={t(
+          `Enrolled ${timeAgo(agent.enrolled_at)} · agent v${agent.agent_version || "—"} · ${agent.os_version || agent.os_family} ${agent.arch}`,
+          `De alta ${timeAgo(agent.enrolled_at)} · agente v${agent.agent_version || "—"} · ${agent.os_version || agent.os_family} ${agent.arch}`,
+        )}
         actions={
           <>
             <Link href="/agents">
-              <Button variant="quiet">← Agents</Button>
+              <Button variant="quiet">{t("← Agents", "← Equipos")}</Button>
             </Link>
             <Button variant="secondary" onClick={load} loading={loading}>
-              Refresh
+              {t("Refresh", "Actualizar")}
             </Button>
             {!revoked ? (
               <>
                 <Button variant="secondary" onClick={backupNow} loading={busy}>
-                  Backup now
+                  {t("Backup now", "Copiar ahora")}
                 </Button>
                 <Button variant="secondary" onClick={() => setShowTerminal(true)}>
-                  Open console
+                  {t("Open console", "Abrir consola")}
                 </Button>
                 <Button variant="secondary" onClick={() => setShowScreen(true)}>
-                  View screen
+                  {t("View screen", "Ver pantalla")}
                 </Button>
                 {ctlVersion && agent.agent_version && agent.agent_version !== ctlVersion ? (
                   <Button variant="secondary" onClick={forceUpgrade} loading={upgrading}>
-                    Force update{ctlVersion ? ` to v${ctlVersion}` : ""}
+                    {t(
+                      `Force update${ctlVersion ? ` to v${ctlVersion}` : ""}`,
+                      `Forzar actualización${ctlVersion ? ` a la v${ctlVersion}` : ""}`,
+                    )}
                   </Button>
                 ) : null}
                 {agent.status === "offline" ? (
                   <Button variant="secondary" onClick={() => setShowReconnect(true)}>
-                    Reconnect
+                    {t("Reconnect", "Reconectar")}
                   </Button>
                 ) : null}
                 <Button variant="danger" onClick={() => setShowRevoke(true)}>
-                  Revoke
+                  {t("Revoke", "Revocar")}
                 </Button>
               </>
             ) : null}
@@ -221,8 +229,10 @@ export function AgentDetailView({ id }: { id: string }) {
       ) : null}
       {revoked ? (
         <div className="border border-neutral-500/30 bg-white/5 px-4 py-3 font-mono text-xs text-slate-400">
-          Agent revoked{agent.revoked_at ? ` on ${formatDateTime(agent.revoked_at)}` : ""}
-          {agent.revoked_reason ? ` — ${agent.revoked_reason}` : ""}.
+          {t(
+            `Agent revoked${agent.revoked_at ? ` on ${formatDateTime(agent.revoked_at)}` : ""}${agent.revoked_reason ? ` — ${agent.revoked_reason}` : ""}.`,
+            `Equipo revocado${agent.revoked_at ? ` el ${formatDateTime(agent.revoked_at)}` : ""}${agent.revoked_reason ? ` — ${agent.revoked_reason}` : ""}.`,
+          )}
         </div>
       ) : null}
 
@@ -232,17 +242,17 @@ export function AgentDetailView({ id }: { id: string }) {
             <div className="flex items-center justify-between border-b border-ink-700 px-5 py-4">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Protection
+                  {t("Protection", "Protección")}
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Active plans
+                  {t("Active plans", "Planes activos")}
                 </h2>
               </div>
               <Link
                 href="/plans"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                Plans →
+                {t("Plans →", "Planes →")}
               </Link>
             </div>
             <div className="p-2 sm:p-3">
@@ -250,11 +260,14 @@ export function AgentDetailView({ id }: { id: string }) {
                 <div className="p-3">
                   <EmptyState
                     index="00 / PLANS"
-                    title="No plan assigned"
-                    description="This agent will not run backups until you assign a plan (directly or via a group)."
+                    title={t("No plan assigned", "Sin plan asignado")}
+                    description={t(
+                      "This agent will not run backups until you assign a plan (directly or via a group).",
+                      "Este equipo no ejecutará copias hasta que le asignes un plan (directamente o a través de un grupo).",
+                    )}
                     action={
                       <Link href="/plans">
-                        <Button size="sm">Go to plans</Button>
+                        <Button size="sm">{t("Go to plans", "Ir a planes")}</Button>
                       </Link>
                     }
                   />
@@ -264,11 +277,11 @@ export function AgentDetailView({ id }: { id: string }) {
                   <table className="w-full min-w-[640px] border-collapse text-left">
                     <thead>
                       <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                        <th className="px-3 py-3 font-normal">Plan</th>
-                        <th className="px-3 py-3 font-normal">Via</th>
-                        <th className="px-3 py-3 font-normal">Schedule</th>
-                        <th className="px-3 py-3 font-normal">Retention</th>
-                        <th className="px-3 py-3 font-normal">Next run</th>
+                        <th className="px-3 py-3 font-normal">{t("Plan", "Plan")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Via", "Vía")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Schedule", "Programación")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Retention", "Retención")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Next run", "Próxima ejecución")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -281,17 +294,22 @@ export function AgentDetailView({ id }: { id: string }) {
                             <p className="text-slate-200">{ep.plan.name}</p>
                             <p className="mt-0.5 font-mono text-[10px] text-slate-600">
                               {ep.plan.kind === "image"
-                                ? `full machine image${ep.plan.excludes && ep.plan.excludes.length > 0 ? ` · excl: ${ep.plan.excludes.join(", ")}` : ""}`
+                                ? t(
+                                    `full machine image${ep.plan.excludes && ep.plan.excludes.length > 0 ? ` · excl: ${ep.plan.excludes.join(", ")}` : ""}`,
+                                    `imagen completa de la máquina${ep.plan.excludes && ep.plan.excludes.length > 0 ? ` · excluye: ${ep.plan.excludes.join(", ")}` : ""}`,
+                                  )
                                 : (ep.plan.paths ?? []).join(" · ")}
                             </p>
                           </td>
                           <td className="px-3 py-3">
                             <Badge tone={ep.via === "group" ? "ice" : "signal"}>
-                              {ep.via === "group" ? `group: ${ep.group_name ?? shortId(ep.group_id)}` : "direct"}
+                              {ep.via === "group"
+                                ? t(`group: ${ep.group_name ?? shortId(ep.group_id)}`, `grupo: ${ep.group_name ?? shortId(ep.group_id)}`)
+                                : t("direct", "directo")}
                             </Badge>
                           </td>
                           <td className="px-3 py-3 font-mono text-[10px] text-slate-500">
-                            {ep.plan.schedule || "manual only"}
+                            {ep.plan.schedule || t("manual only", "solo manual")}
                             {ep.plan.window ? (
                               <span className="text-slate-600">
                                 {" "}
@@ -318,17 +336,17 @@ export function AgentDetailView({ id }: { id: string }) {
             <div className="flex items-center justify-between border-b border-ink-700 px-5 py-4">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Activity
+                  {t("Activity", "Actividad")}
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Latest jobs
+                  {t("Latest jobs", "Últimos trabajos")}
                 </h2>
               </div>
               <Link
                 href="/jobs"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                View all →
+                {t("View all →", "Ver todos →")}
               </Link>
             </div>
             <div className="p-2 sm:p-3">
@@ -345,17 +363,17 @@ export function AgentDetailView({ id }: { id: string }) {
             <div className="flex items-center justify-between border-b border-ink-700 px-5 py-4">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Recovery
+                  {t("Recovery", "Recuperación")}
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Restore points
+                  {t("Restore points", "Puntos de restauración")}
                 </h2>
               </div>
               <Link
                 href="/restore-points"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                View all →
+                {t("View all →", "Ver todos →")}
               </Link>
             </div>
             <div className="p-2 sm:p-3">
@@ -363,8 +381,11 @@ export function AgentDetailView({ id }: { id: string }) {
                 <div className="p-3">
                   <EmptyState
                     index="00 / RPS"
-                    title="No backups yet"
-                    description="When the first backup finishes successfully, its restore point will appear here."
+                    title={t("No backups yet", "Aún sin copias")}
+                    description={t(
+                      "When the first backup finishes successfully, its restore point will appear here.",
+                      "Cuando la primera copia termine con éxito, su punto de restauración aparecerá aquí.",
+                    )}
                   />
                 </div>
               ) : (
@@ -372,10 +393,10 @@ export function AgentDetailView({ id }: { id: string }) {
                   <table className="w-full min-w-[640px] border-collapse text-left">
                     <thead>
                       <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                        <th className="px-3 py-3 font-normal">Date</th>
-                        <th className="px-3 py-3 font-normal">Source</th>
-                        <th className="px-3 py-3 font-normal">Size</th>
-                        <th className="px-3 py-3 font-normal">Verification</th>
+                        <th className="px-3 py-3 font-normal">{t("Date", "Fecha")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Source", "Origen")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Size", "Tamaño")}</th>
+                        <th className="px-3 py-3 font-normal">{t("Verification", "Verificación")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -391,7 +412,7 @@ export function AgentDetailView({ id }: { id: string }) {
                             <span className="block max-w-[280px] truncate">{rp.source_path}</span>
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 font-mono text-[10px] text-slate-400">
-                            {formatBytes(rp.size_bytes)} · {rp.files} files
+                            {formatBytes(rp.size_bytes)} · {rp.files} {t("files", "ficheros")}
                           </td>
                           <td className="px-3 py-3">
                             <VerifyBadge state={rp.verify_state} />
@@ -409,38 +430,38 @@ export function AgentDetailView({ id }: { id: string }) {
         <div className="space-y-6">
           <Card className="p-5">
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-              Status
+              {t("Status", "Estado")}
             </p>
             <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-              Contact
+              {t("Contact", "Contacto")}
             </h2>
             <div className="mt-4 space-y-3 font-mono text-[11px]">
-              <Row label="Status">
+              <Row label={t("Status", "Estado")}>
                 <StatusBadge status={agent.status} />
               </Row>
-              <Row label="Last contact">{timeAgo(agent.last_seen_at)}</Row>
-              <Row label="Next backup">{formatDateTime(agent.next_backup_at)}</Row>
-              <Row label="Last backup">
+              <Row label={t("Last contact", "Último contacto")}>{timeAgo(agent.last_seen_at)}</Row>
+              <Row label={t("Next backup", "Próxima copia")}>{formatDateTime(agent.next_backup_at)}</Row>
+              <Row label={t("Last backup", "Última copia")}>
                 {formatDateTime(agent.last_backup_at)}
                 {agent.last_backup_state === "failed" ? (
-                  <span className="text-danger"> · failed</span>
+                  <span className="text-danger"> · {t("failed", "fallida")}</span>
                 ) : null}
               </Row>
-              <Row label="Certificate">{formatDateTime(agent.cert_expires_at)}</Row>
-              <Row label="Repo user">{agent.repository_username || "—"}</Row>
-              <Row label="Primary IP">{primaryIP(inv)}</Row>
-              <Row label="Interfaces">
+              <Row label={t("Certificate", "Certificado")}>{formatDateTime(agent.cert_expires_at)}</Row>
+              <Row label={t("Repo user", "Usuario del repositorio")}>{agent.repository_username || "—"}</Row>
+              <Row label={t("Primary IP", "IP primaria")}>{primaryIP(inv)}</Row>
+              <Row label={t("Interfaces", "Interfaces")}>
                 {inv?.network?.length
-                  ? `${interfaceSummary(inv)} active of ${inv.network.length}`
+                  ? t(`${interfaceSummary(inv)} active of ${inv.network.length}`, `${interfaceSummary(inv)} activas de ${inv.network.length}`)
                   : "—"}
               </Row>
-              <Row label="Current job">{shortId(agent.current_job_id)}</Row>
+              <Row label={t("Current job", "Trabajo en curso")}>{shortId(agent.current_job_id)}</Row>
               {agent.upgrade_requested_at ? (
-                <Row label="Forced update">
-                  requested {timeAgo(agent.upgrade_requested_at)}
+                <Row label={t("Forced update", "Actualización forzada")}>
+                  {t(`requested ${timeAgo(agent.upgrade_requested_at)}`, `solicitada ${timeAgo(agent.upgrade_requested_at)}`)}
                 </Row>
               ) : null}
-              <Row label="Groups">
+              <Row label={t("Groups", "Grupos")}>
                 {(agent.groups ?? []).length > 0 ? (
                   <span className="flex flex-wrap justify-end gap-1">
                     {(agent.groups ?? []).map((g) => (
@@ -458,40 +479,40 @@ export function AgentDetailView({ id }: { id: string }) {
 
           <Card className="p-5">
             <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-              Inventory
+              {t("Inventory", "Inventario")}
             </p>
             <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-              Hardware
+              {t("Hardware", "Hardware")}
             </h2>
             {!inv ? (
               <p className="mt-4 border border-ink-700 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-slate-600">
-                No inventory received
+                {t("No inventory received", "Sin inventario recibido")}
               </p>
             ) : (
               <div className="mt-4 space-y-4">
                 <div className="grid grid-cols-2 gap-2">
-                  <Tile label="CPU" value={`${inv.cpu_cores} vCPU`} />
-                  <Tile label="RAM" value={`${Math.round(inv.ram_mb / 1024)} GB`} />
-                  <Tile label="System" value={inv.os_version || inv.os_family} />
-                  <Tile label="Architecture" value={inv.arch} />
-                  <Tile label="Primary IP" value={primaryIP(inv)} />
+                  <Tile label={t("CPU", "CPU")} value={`${inv.cpu_cores} vCPU`} />
+                  <Tile label={t("RAM", "RAM")} value={`${Math.round(inv.ram_mb / 1024)} GB`} />
+                  <Tile label={t("System", "Sistema")} value={inv.os_version || inv.os_family} />
+                  <Tile label={t("Architecture", "Arquitectura")} value={inv.arch} />
+                  <Tile label={t("Primary IP", "IP primaria")} value={primaryIP(inv)} />
                   <Tile
-                    label="Interfaces"
+                    label={t("Interfaces", "Interfaces")}
                     value={
                       inv.network?.length
-                        ? `${interfaceSummary(inv)} of ${inv.network.length}`
+                        ? t(`${interfaceSummary(inv)} of ${inv.network.length}`, `${interfaceSummary(inv)} de ${inv.network.length}`)
                         : "—"
                     }
                   />
                 </div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-slate-600">
-                  Collected {timeAgo(inv.collected_at)}
+                  {t(`Collected ${timeAgo(inv.collected_at)}`, `Recogido ${timeAgo(inv.collected_at)}`)}
                 </p>
 
                 {inv.disks && inv.disks.length > 0 ? (
                   <div>
                     <p className="mb-2 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                      Mounted volumes
+                      {t("Mounted volumes", "Volúmenes montados")}
                     </p>
                     <div className="space-y-2">
                       {inv.disks.map((d) => {
@@ -514,7 +535,7 @@ export function AgentDetailView({ id }: { id: string }) {
                               />
                             </div>
                             <p className="mt-1 font-mono text-[9px] text-slate-600">
-                              free {formatBytes(d.free_bytes)}
+                              {t(`free ${formatBytes(d.free_bytes)}`, `libres ${formatBytes(d.free_bytes)}`)}
                               {d.fs_type ? ` · ${d.fs_type}` : ""}
                             </p>
                           </div>
@@ -527,16 +548,16 @@ export function AgentDetailView({ id }: { id: string }) {
                 {inv.block_devices && inv.block_devices.length > 0 ? (
                   <div>
                     <p className="mb-2 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                      Block devices
+                      {t("Block devices", "Dispositivos de bloque")}
                     </p>
                     <div className="scroll-thin overflow-x-auto">
                       <table className="w-full border-collapse text-left">
                         <thead>
                           <tr className="border-b border-ink-700 font-mono text-[9px] uppercase tracking-[0.16em] text-slate-500">
-                            <th className="py-2 pr-3 font-normal">Name</th>
-                            <th className="py-2 pr-3 font-normal">Type</th>
-                            <th className="py-2 pr-3 font-normal">Size</th>
-                            <th className="py-2 font-normal">Mount</th>
+                            <th className="py-2 pr-3 font-normal">{t("Name", "Nombre")}</th>
+                            <th className="py-2 pr-3 font-normal">{t("Type", "Tipo")}</th>
+                            <th className="py-2 pr-3 font-normal">{t("Size", "Tamaño")}</th>
+                            <th className="py-2 font-normal">{t("Mount", "Montaje")}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -550,7 +571,7 @@ export function AgentDetailView({ id }: { id: string }) {
                 {inv.network && inv.network.length > 0 ? (
                   <div>
                     <p className="mb-2 font-mono text-[9px] uppercase tracking-widest2 text-slate-500">
-                      Network interfaces
+                      {t("Network interfaces", "Interfaces de red")}
                     </p>
                     <div className="space-y-2">
                       {inv.network.map((n) => (
@@ -572,7 +593,7 @@ export function AgentDetailView({ id }: { id: string }) {
                     {inv.encrypted_volumes.map((v) => (
                       <Badge key={v.volume} tone={v.locked ? "alert" : "signal"}>
                         {v.volume}: {v.kind}
-                        {v.locked ? " (locked)" : ""}
+                        {v.locked ? t(" (locked)", " (bloqueado)") : ""}
                       </Badge>
                     ))}
                   </div>
@@ -585,23 +606,23 @@ export function AgentDetailView({ id }: { id: string }) {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">
-                  Incidents
+                  {t("Incidents", "Incidencias")}
                 </p>
                 <h2 className="mt-1 font-display text-2xl uppercase tracking-wide text-slate-100">
-                  Open alerts
+                  {t("Open alerts", "Alertas abiertas")}
                 </h2>
               </div>
               <Link
                 href="/alerts"
                 className="font-mono text-[10px] uppercase tracking-widest2 text-slate-500 transition hover:text-signal"
               >
-                View all →
+                {t("View all →", "Ver todos →")}
               </Link>
             </div>
             <div className="mt-4 space-y-2">
               {alerts.length === 0 ? (
                 <p className="border border-signal/20 bg-signal/5 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
-                  No alerts for this agent
+                  {t("No alerts for this agent", "Sin alertas para este equipo")}
                 </p>
               ) : (
                 alerts.map((a) => (
@@ -615,7 +636,7 @@ export function AgentDetailView({ id }: { id: string }) {
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">{a.detail}</p>
                     ) : null}
                     <p className="mt-1 font-mono text-[9px] text-slate-600">
-                      last {timeAgo(a.last_at)}
+                      {t(`last ${timeAgo(a.last_at)}`, `última vez ${timeAgo(a.last_at)}`)}
                     </p>
                   </div>
                 ))
@@ -631,7 +652,7 @@ export function AgentDetailView({ id }: { id: string }) {
           agent={agent}
           onClose={() => setShowRevoke(false)}
           onDone={() => {
-            setNotice("Access revoked.");
+            setNotice(t("Access revoked.", "Acceso revocado."));
             return load();
           }}
         />
@@ -642,7 +663,7 @@ export function AgentDetailView({ id }: { id: string }) {
           agent={agent}
           onClose={() => setShowReconnect(false)}
           onReconnected={() => {
-            setNotice("Reconnect token generated. Run it on the machine and wait for the heartbeat.");
+            setNotice(t("Reconnect token generated. Run it on the machine and wait for the heartbeat.", "Token de reconexión generado. Ejecútalo en la máquina y espera el heartbeat."));
             void load();
           }}
         />
@@ -655,11 +676,11 @@ export function AgentDetailView({ id }: { id: string }) {
           <div className="w-full max-w-4xl h-[85vh] bg-ink-950 border border-ink-700 rounded overflow-hidden">
             <div className="flex items-center justify-between border-b border-ink-700 px-4 py-3">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">Terminal</span>
-                <span className="text-slate-300">Remote console</span>
+                <span className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">{t("Terminal", "Terminal")}</span>
+                <span className="text-slate-300">{t("Remote console", "Consola remota")}</span>
               </div>
               <Button variant="quiet" size="sm" onClick={() => setShowTerminal(false)}>
-                Close
+                {t("Close", "Cerrar")}
               </Button>
             </div>
             <TerminalConsole agentId={id} />
@@ -671,11 +692,11 @@ export function AgentDetailView({ id }: { id: string }) {
           <div className="w-full max-w-5xl h-[85vh] bg-ink-950 border border-ink-700 rounded overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-ink-700 px-4 py-3">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">Screen</span>
-                <span className="text-slate-300">Remote desktop</span>
+                <span className="font-mono text-[9px] uppercase tracking-widest2 text-signal/70">{t("Screen", "Pantalla")}</span>
+                <span className="text-slate-300">{t("Remote desktop", "Escritorio remoto")}</span>
               </div>
               <Button variant="quiet" size="sm" onClick={() => setShowScreen(false)}>
-                Close
+                {t("Close", "Cerrar")}
               </Button>
             </div>
             <div className="min-h-0 flex-1">

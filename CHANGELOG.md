@@ -2,6 +2,32 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.22.0] — 2026-12-14
+
+### Añadido
+
+- **Panel 100 % bilingüe**: completada la traducción al español de todas
+  las pantallas y modales que faltaban — alertas (~22 cadenas),
+  almacenamiento (~43), puntos de restauración y sus 5 modales (~149),
+  Proxmox/P2V (~97), SQL Server (~105), tarjeta de inventario del
+  detalle de equipo, tarjeta de limpieza de jobs incompletos (con
+  corrección del spanglish «el reattempt»), visor de escritorio remoto
+  y consola de terminal. Total: ~470 cadenas nuevas.
+- **Website público en inglés** (`juansoler.github.io/bdr/en/`):
+  traducción completa de la página, conmutador ES/EN en la barra,
+  alternates hreflang en ambos idiomas y en el `sitemap.xml`, y pulido
+  de accesibilidad: estado `aria-current` en la navegación, cierre del
+  menú móvil con Escape/clic fuera, anuncios `aria-live` al copiar,
+  `woff2` con `tech("variations")`, enlace a GitHub y versión visibles
+  también en el drawer móvil, JSON-LD con `softwareVersion` y chips del
+  og-image actualizadas (imágenes VSS, Proxmox/P2V, ISO de rescate).
+- **Gobernanza bilingüe con inglés canónico**: `SECURITY.md`,
+  `CONTRIBUTING.md` y `CODE_OF_CONDUCT.md` en inglés; versiones españolas
+  en `*.es.md` enlazadas (con la errata «Especies de credenciales»
+  corregida a «Exposición de credenciales»).
+- **Capturas de pantalla del panel** en el README (dashboard, equipos,
+  detalle con inventario, vista móvil), generadas del panel real.
+
 ## [0.21.4] — 2026-12-14
 
 ### Añadido

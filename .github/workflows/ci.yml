@@ -97,6 +97,8 @@ jobs:
           test -f _site/index.html
           grep -q 'id="main"' _site/index.html
           ! grep -R -q '__BDR_' _site
+      - name: Comprobar artefacto completo (en/, hreflang, marcadores)
+        run: ./scripts/check-site-artifact.sh
 
   docker-agents:
     name: Docker — etapa agents (regresión de COPY y GOOS/GOARCH)
