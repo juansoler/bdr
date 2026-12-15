@@ -4,6 +4,16 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.1] - 2026-12-15
+
+### Corregido
+
+- **Panel: el botón «Cruce» faltaba en los puntos de VM de Proxmox** (`kind
+  "vm"`): la restauración cross estaba cableada solo para puntos de imagen y
+  VMware, y los puntos Proxmox —el caso de uso principal VMware→Proxmox—
+  mostraban únicamente el enlace "restaurar en Proxmox". Ahora el botón
+  aparece junto a él (LXC sigue excluido del cross).
+
 ## [0.25.0] - 2026-12-15
 
 ### Añadido

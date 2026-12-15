@@ -306,12 +306,24 @@ export default function RestorePointsPage() {
                                 {t("restore in PostgreSQL →", "restaurar en PostgreSQL →")}
                               </Link>
                             ) : rp.kind === "vm" || rp.kind === "lxc" ? (
-                              <Link
-                                href="/proxmox"
-                                className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
-                              >
-                                {t("restore in Proxmox →", "restaurar en Proxmox →")}
-                              </Link>
+                              <div className="flex items-center justify-end gap-2">
+                                {rp.kind === "vm" && (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => setCross(rp)}
+                                    title={t("Restore on another hypervisor (VMware ↔ Proxmox)", "Restaurar en otro hipervisor (VMware ↔ Proxmox)")}
+                                  >
+                                    {t("Cross", "Cruce")}
+                                  </Button>
+                                )}
+                                <Link
+                                  href="/proxmox"
+                                  className="font-mono text-[10px] uppercase tracking-widest2 text-signal hover:text-slate-200"
+                                >
+                                  {t("restore in Proxmox →", "restaurar en Proxmox →")}
+                                </Link>
+                              </div>
                             ) : (
                               <>
                                 {rp.kind === "image" ? (
