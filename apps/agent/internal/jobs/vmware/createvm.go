@@ -27,6 +27,15 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	if vmMeta == nil || len(vmMeta.Disks) == 0 {
 		return nil, Errorf(CodeCreate, "el manifiesto no tiene discos")
 	}
+	// Firmware del restore: el del manifiesto (hints); el vTPM solo aplica
+	// con EFI, así que se decide ANTES de componer los dispositivos.
+	firmwareMode := ""
+	switch manifest.RestoreHints.ExpectedFirmware {
+	case "efi":
+		firmwareMode = string(types.GuestOsDescriptorFirmwareTypeEfi)
+	case "bios":
+		firmwareMode = string(types.GuestOsDescriptorFirmwareTypeBios)
+	}
 	ds, err := c.datastoreByMoRef(ctx, dsMoref)
 	if err != nil {
 		return nil, err
@@ -43,15 +52,27 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 		label := fmt.Sprintf("%s controller %d", strings.ToUpper(ctl.Type), ctl.BusNumber)
 		switch ctl.Type {
 		case "scsi":
-			sc := &types.VirtualLsiLogicSASController{}
-			sc.Key = newKey
-			sc.BusNumber = ctl.BusNumber
-			sc.SharedBus = types.VirtualSCSISharingNoSharing // vacío no parsea en hostd
-			if ctl.SharedBus != "" {
-				sc.SharedBus = types.VirtualSCSISharing(ctl.SharedBus)
+			// Variant decide el modelo: paravirtual (pvscsi, más
+			// rendimiento, puede exigir drivers en el invitado) o LSI Logic
+			// SAS (seguro por defecto).
+			if strings.EqualFold(ctl.Variant, "paravirtual") {
+				pv := &types.ParaVirtualSCSIController{}
+				pv.Key = newKey
+				pv.BusNumber = ctl.BusNumber
+				pv.SharedBus = types.VirtualSCSISharingNoSharing
+				pv.DeviceInfo = &types.Description{Label: "PARAVIRTUAL controller " + fmt.Sprint(ctl.BusNumber), Summary: ctl.Variant}
+				dev = pv
+			} else {
+				sc := &types.VirtualLsiLogicSASController{}
+				sc.Key = newKey
+				sc.BusNumber = ctl.BusNumber
+				sc.SharedBus = types.VirtualSCSISharingNoSharing // vacío no parsea en hostd
+				if ctl.SharedBus != "" {
+					sc.SharedBus = types.VirtualSCSISharing(ctl.SharedBus)
+				}
+				sc.DeviceInfo = &types.Description{Label: label, Summary: ctl.Variant}
+				dev = sc
 			}
-			sc.DeviceInfo = &types.Description{Label: label, Summary: ctl.Variant}
-			dev = sc
 		case "sata":
 			sa := &types.VirtualAHCIController{}
 			sa.Key = newKey
@@ -133,6 +154,21 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 		})
 	}
 
+	// vTPM opcional (restore cross desde VMs con vTPM): exige firmware EFI;
+	// el estado criptográfico del origen NO migra (BitLocker puede pedir la
+	// clave de recuperación). En ESXi standalone requiere un key provider
+	// local configurado; si el host no lo tiene, CreateVM fallará con un
+	// error claro.
+	if vmMeta.TPM && firmwareMode == string(types.GuestOsDescriptorFirmwareTypeEfi) {
+		tpm := &types.VirtualTPM{}
+		tpm.Key = 7500
+		tpm.DeviceInfo = &types.Description{Label: "Trusted Platform Module", Summary: "vTPM 2.0 (sin estado migrado)"}
+		change = append(change, &types.VirtualDeviceConfigSpec{
+			Operation: types.VirtualDeviceConfigSpecOperationAdd,
+			Device:    tpm,
+		})
+	}
+
 	spec := types.VirtualMachineConfigSpec{
 		Name:     finalName,
 		GuestId:  "otherGuest64",
@@ -143,11 +179,8 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 		},
 		DeviceChange: change,
 	}
-	switch manifest.RestoreHints.ExpectedFirmware {
-	case "efi":
-		spec.Firmware = string(types.GuestOsDescriptorFirmwareTypeEfi)
-	case "bios":
-		spec.Firmware = string(types.GuestOsDescriptorFirmwareTypeBios)
+	if firmwareMode != "" {
+		spec.Firmware = firmwareMode
 	}
 
 	pool, err := c.defaultPool(ctx)

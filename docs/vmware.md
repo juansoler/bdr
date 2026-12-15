@@ -1,4 +1,4 @@
-# Proveedor VMware (ESXi/vCenter) — fases 6-10
+# Proveedor VMware (ESXi/vCenter) — fases 6-10 y restauración cross-hipervisor
 
 > Estado: implementado en la rama `feat/vmware-provider`. Este documento
 > describe el comportamiento REAL del código (no el deseado). Referencias
@@ -289,7 +289,47 @@ restauración (nueva VM o in situ con confirmación destructiva).
   aplican a quien instala ESXi, no a una herramienta externa que habla con su
   API documentada (la misma que usan vCenter y el resto del ecosistema).
 
-## 14. Fase 11 (futuro, no implementado)
+## 14. Restauración cross-hipervisor (VMware ↔ Proxmox ↔ físico)
+
+Los tres proveedores capturan **contenido de disco raw**: la restauración
+cruzada comparte la vía de subida/escritura y solo sintetiza la topología de
+la VM. El endpoint unificado es `POST /api/v1/admin/restore/cross` (fase C2)
+y el asistente vive en *Puntos de restauración → botón «Cruce»* (fase C3).
+
+| Origen → Destino | Job | Topología |
+|---|---|---|
+| VMware → Proxmox | `RESTORE_VM` (agente del nodo PVE) | `synthesizeVMwareToPVE`: bloque `VM` desde el bloque `vmware` |
+| Proxmox → VMware | `RESTORE_VMWARE` (worker con datastore HTTP + `CreateVM_Task`) | `synthesizeCrossToVMware`: bloque `vmware` desde `qm config` |
+| Físico/VSS → VMware | `RESTORE_VMWARE` | ídem, desde `restore_hints` + `security` |
+| Físico/VSS → Proxmox | `RESTORE_VM` (P2V clásico) | ya existente (`synthesizeP2VConfig`) |
+
+Reglas y limitaciones (todas advertidas en el asistente y en el resultado):
+
+1. **Siempre se crea una VM nueva** (`mode=new`): el `in_place` entre
+   hipervisores no existe. LXC excluido (vzdump no es contenido raw).
+2. **La controladora/bus lo elige el operador**: → Proxmox: `sata` (Windows
+   arranca sin drivers), `scsi` (virtio-scsi, Linux), `virtio` (VirtIO Block,
+   Linux); → VMware: `lsilogicsas` (arranca siempre), `pvscsi` (rápida,
+   puede exigir drivers), `sata` (universal). Nunca hay un default silencioso
+   en el endpoint: el asistente pregunta.
+3. **El storage/datastore destino también lo pregunta el asistente**: en
+   VMware desde el inventario del destino (con espacio libre), en Proxmox del
+   `pvesm` del nodo. Sin valor por defecto en el endpoint.
+4. **vTPM**: se crea **vacío** (el estado criptográfico no cruza
+   hipervisores); BitLocker puede pedir la clave de recuperación. En VMware
+   exige firmware EFI y key provider local en el host.
+5. **EFI/NVRAM**: el efidisk0/NVRAM se regenera; en el primer arranque puede
+   haber que elegir el dispositivo de arranque en el menú (OVMF/BIOS boot
+   manager).
+6. **NICs**: MACs nuevas y desconectadas por defecto (evita conflictos de IP
+   con la máquina original si sigue viva).
+7. **Discos excluidos**: los RDM/raw de VMware no están en el backup y se
+   advierten por nombre.
+8. Windows puede pedir re-activación al cambiar el hardware virtual.
+9. La ISO de rescate/break-glass cross queda como trabajo futuro (los
+   manifiestos ya son descubribles por `DiscoverStorageManifests`).
+
+## 15. Fase 11 (futuro, no implementado)
 
 - Retención de cadena completa (extensión de Object Lock por blob heredado).
 - Lectura incremental real del origen (VDDK o disklib alternativo).

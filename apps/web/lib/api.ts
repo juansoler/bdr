@@ -1015,7 +1015,18 @@ export interface VMwareInventorySnapshot {
   InstanceID: string;
   CollectedAt: string;
   Type?: string;
-  Data: { vms?: VMwareVM[] } | string;
+  Data: {
+    vms?: VMwareVM[];
+    datastores?: {
+      moref_id: string;
+      name: string;
+      type?: string;
+      capacity_bytes?: number;
+      free_bytes?: number;
+      accessible?: boolean;
+    }[];
+    networks?: { moref_id?: string; name?: string }[];
+  } | string;
 }
 
 // Metadatos VMware de un punto de restauración (cadena incremental CBT).
@@ -1058,6 +1069,43 @@ export interface VMwarePlanView {
 
 export interface VMwarePlanList {
   items: VMwarePlanView[];
+}
+
+// Restauración cross-hipervisor (VMware ↔ Proxmox ↔ físico).
+export interface RestoreCrossRequest {
+  restore_point_id: string;
+  storage_target_id?: string;
+  target_type: "vmware" | "pve";
+  target_instance_id: string;
+  target_name?: string;
+  connect_nics_on_boot?: boolean;
+  verify?: boolean;
+  start_after_restore?: boolean;
+  // → VMware
+  target_datastore?: string;
+  target_host?: string;
+  target_pool?: string;
+  target_datacenter?: string;
+  disk_controller?: "lsilogicsas" | "pvscsi" | "sata";
+  network?: string;
+  cores?: number;
+  memory_mib?: number;
+  tpm?: boolean;
+  // → Proxmox
+  node?: string;
+  target_storage?: string;
+  target_vmid?: number;
+  disk_bus?: "sata" | "scsi" | "virtio";
+  net_bridge?: string;
+  net_model?: "e1000" | "virtio";
+  firmware?: "uefi" | "bios";
+  secure_boot?: boolean;
+}
+
+export interface RestoreCrossResponse {
+  job_id: string;
+  state: string;
+  warnings?: string[];
 }
 
 export interface PVEStorageItem {

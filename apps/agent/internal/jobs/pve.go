@@ -479,22 +479,44 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 
 	var p2vDiskKeys map[int]string
 	isP2V := manifest.VM == nil
+	isCrossVMware := false
 	if isP2V {
 		if manifest.Kind != "image" {
-			return nil, &CodeError{Code: "E_VALIDATION", Message: "the manifest is neither a VM nor a machine image"}
+			// Un manifiesto v2 de VMware también puede restaurarse en
+			// Proxmox (cross-hipervisor): la topología se sintetiza del
+			// bloque vmware y el contenido del disco es raw como en el P2V.
+			if manifest.SchemaVersion == pkgimg.SchemaVersionV2 && manifest.Provider == pkgimg.ProviderVMware && manifest.Kind == "vm" {
+				if payload.Mode != "new" {
+					return nil, &CodeError{Code: "E_VALIDATION",
+						Message: "restoring a VMware backup in Proxmox requires mode=new (cross-hypervisor restore always creates a new VM)"}
+				}
+				isCrossVMware = true
+			} else {
+				return nil, &CodeError{Code: "E_VALIDATION", Message: "the manifest is neither a VM nor a machine image"}
+			}
 		}
 		if payload.Mode != "new" {
 			return nil, &CodeError{Code: "E_VALIDATION", Message: "restoring a full image in Proxmox requires mode=new"}
 		}
 		storage := strings.TrimSpace(payload.TargetStorage)
-		if storage == "" {
+		if storage == "" && !isCrossVMware {
 			storage, err = defaultPVEImageStorage()
 			if err != nil {
 				return nil, &CodeError{Code: "E_VM_CREATE", Message: err.Error()}
 			}
 			payload.TargetStorage = storage
 		}
-		vmMeta, keyMap, serr := synthesizeP2VConfig(manifest, payload, storage)
+		var vmMeta *pkgimg.VM
+		var keyMap map[int]string
+		var serr error
+		if isCrossVMware {
+			// El storage es OBLIGATORIO en cross: el asistente lo pregunta
+			// (sin valor seguro por defecto que pueda llenar un storage
+			// equivocado).
+			vmMeta, keyMap, serr = synthesizeVMwareToPVE(manifest, payload, storage)
+		} else {
+			vmMeta, keyMap, serr = synthesizeP2VConfig(manifest, payload, storage)
+		}
 		if serr != nil {
 			return nil, &CodeError{Code: "E_VALIDATION", Message: serr.Error()}
 		}

@@ -199,6 +199,181 @@ func sanitizePVEName(raw string) string {
 	return out
 }
 
+// synthesizeVMwareToPVE construye la configuración de una VM Proxmox a partir
+// de un manifiesto v2 de VMware (restauración cross-hipervisor): la topología
+// origen (CPU/RAM/firmware/Secure Boot/vTPM/invitado) viene del bloque vmware,
+// y el operador puede sobrescribir bus de disco, red y tamaños por payload.
+// Devuelve el bloque VM y el mapa diskIndex -> clave qm para escribir los
+// segmentos sin pisar efidisk0 ni tpmstate0. Las NICs nacen DESCONECTADAS
+// (link_down=1) salvo petición explícita: la VM de VMware puede seguir viva y
+// una IP duplicada rompería la red.
+func synthesizeVMwareToPVE(manifest pkgimg.Manifest, payload contracts.RestoreVMJobPayload, storage string) (*pkgimg.VM, map[int]string, error) {
+	vmMeta := manifest.VMware
+	if vmMeta == nil || len(manifest.Disks) == 0 {
+		return nil, nil, fmt.Errorf("the VMware manifest has no disks to restore")
+	}
+	if strings.TrimSpace(storage) == "" {
+		return nil, nil, fmt.Errorf("a Proxmox storage is required to create the restored VM")
+	}
+
+	isWindows := strings.EqualFold(manifest.Host.OSFamily, "windowsGuest") ||
+		strings.Contains(strings.ToLower(manifest.Host.OSFamily), "windows")
+
+	firmware := strings.TrimSpace(strings.ToLower(payload.Firmware))
+	if firmware == "" {
+		firmware = strings.TrimSpace(strings.ToLower(vmMeta.Firmware))
+	}
+	if firmware != "bios" {
+		firmware = "uefi"
+	}
+
+	// Bus elegido en el asistente: sata (seguro para Windows sin drivers),
+	// scsi (virtio-scsi, recomendado para Linux) o virtio (VirtIO Block,
+	// Linux con drivers).
+	bus := strings.TrimSpace(strings.ToLower(payload.DiskBus))
+	if bus == "" {
+		if isWindows {
+			bus = "sata"
+		} else {
+			bus = "scsi"
+		}
+	}
+	switch bus {
+	case "sata":
+		if len(manifest.Disks) > 6 {
+			return nil, nil, fmt.Errorf("the QEMU SATA controller supports at most 6 disks (manifest has %d); use scsi or virtio", len(manifest.Disks))
+		}
+	case "scsi", "virtio":
+	default:
+		return nil, nil, fmt.Errorf("unsupported disk bus for cross-restore to Proxmox: %q (use sata, scsi or virtio)", bus)
+	}
+
+	// Tamaño: override del operador, si no el del origen, si no defecto.
+	cores := payload.Cores
+	if cores <= 0 {
+		cores = vmMeta.Hardware.NumCPU
+	}
+	if cores <= 0 {
+		cores = 4
+	}
+	memMiB := payload.MemoryMiB
+	if memMiB <= 0 {
+		memMiB = int(vmMeta.Hardware.MemoryMB)
+	}
+	if memMiB <= 0 {
+		memMiB = 4096
+	}
+
+	bridge := strings.TrimSpace(payload.NetBridge)
+	if bridge == "" {
+		bridge = "vmbr0"
+	}
+	netModel := strings.TrimSpace(strings.ToLower(payload.NetModel))
+	if netModel == "" {
+		if isWindows {
+			netModel = "e1000"
+		} else {
+			netModel = "virtio"
+		}
+	}
+	if netModel != "e1000" && netModel != "virtio" {
+		return nil, nil, fmt.Errorf("unsupported network model for cross-restore to Proxmox: %q (use e1000 or virtio)", netModel)
+	}
+
+	vmName := sanitizePVEName(payload.TargetName)
+	if vmName == "" {
+		base := sanitizePVEName(vmMeta.Name)
+		if base == "" {
+			base = sanitizePVEName(manifest.Host.Hostname)
+		}
+		if base == "" {
+			base = "restored-vm"
+		}
+		vmName = base + "-pve"
+	}
+
+	cfg := map[string]string{
+		"name":    vmName,
+		"cores":   strconv.Itoa(cores),
+		"memory":  strconv.Itoa(memMiB),
+		"machine": "q35",
+		"cpu":     "host",
+		"scsihw":  "virtio-scsi-pci",
+	}
+	if isWindows {
+		cfg["ostype"] = "win11"
+	} else {
+		cfg["ostype"] = "l26"
+		cfg["serial0"] = "socket"
+	}
+
+	if firmware == "uefi" {
+		cfg["bios"] = "ovmf"
+		preEnrolled := "0"
+		if payload.SecureBoot != nil {
+			if *payload.SecureBoot {
+				preEnrolled = "1"
+			}
+		} else if vmMeta.SecureBoot {
+			preEnrolled = "1"
+		}
+		cfg["efidisk0"] = fmt.Sprintf("%s:1,efitype=4m,pre-enrolled-keys=%s", storage, preEnrolled)
+	} else {
+		cfg["bios"] = "seabios"
+	}
+
+	// vTPM: petición explícita del operador, o la VM origen lo tenía y es un
+	// Windows con EFI. El ESTADO del TPM de VMware NO migra: BitLocker puede
+	// pedir la clave de recuperación.
+	wantTPM := isWindows && firmware == "uefi" && vmMeta.TPM
+	if payload.TPM != nil {
+		wantTPM = *payload.TPM
+	}
+	if wantTPM {
+		cfg["tpmstate0"] = fmt.Sprintf("%s:1,version=v2.0", storage)
+	}
+
+	// NICs: una por cada red declarada en el bloque vmware (mínimo 1), todas
+	// en el bridge destino y desconectadas salvo petición.
+	nicCount := len(vmMeta.Networks)
+	if nicCount <= 0 {
+		nicCount = 1
+	}
+	for i := 0; i < nicCount && i < 8; i++ {
+		netSpec := fmt.Sprintf("%s,bridge=%s,link_down=1", netModel, bridge)
+		if payload.NetLinkDown != nil && !*payload.NetLinkDown {
+			netSpec = fmt.Sprintf("%s,bridge=%s", netModel, bridge)
+		}
+		cfg[fmt.Sprintf("net%d", i)] = netSpec
+	}
+
+	diskKeyMap := make(map[int]string, len(manifest.Disks))
+	bootKey := ""
+	for pos, d := range manifest.Disks {
+		k := fmt.Sprintf("%s%d", bus, pos)
+		gib := bytesToCeilGiB(d.TotalBytes)
+		spec := fmt.Sprintf("%s:%d", storage, gib)
+		if bus == "scsi" {
+			spec += ",discard=on,iothread=1"
+		} else if bus == "virtio" {
+			spec += ",discard=on"
+		}
+		cfg[k] = spec
+		diskKeyMap[d.Index] = k
+		if d.Index == manifest.RestoreHints.SystemDisk || bootKey == "" {
+			bootKey = k
+		}
+	}
+	if bootKey != "" {
+		cfg["boot"] = "order=" + bootKey
+	}
+
+	return &pkgimg.VM{
+		Name:   vmName,
+		Config: cfg,
+	}, diskKeyMap, nil
+}
+
 // defaultPVEImageStorage devuelve el primer storage activo del nodo con soporte
 // de imágenes de disco ("images") vía pvesm status.
 func defaultPVEImageStorage() (string, error) {

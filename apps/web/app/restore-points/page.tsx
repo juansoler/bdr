@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Modal } from "@/components/Modal";
+import { CrossRestoreModal } from "@/components/CrossRestoreModal";
 import { RescueMediaPanel, copyTextSafe } from "@/components/RescueMediaModal";
 import {
   Button,
@@ -58,6 +59,7 @@ export default function RestorePointsPage() {
   const [explore, setExplore] = useState<RestorePoint | null>(null);
   const [verify, setVerify] = useState<RestorePoint | null>(null);
   const [restore, setRestore] = useState<RestorePoint | null>(null);
+  const [cross, setCross] = useState<RestorePoint | null>(null);
   const [deleting, setDeleting] = useState<RestorePoint | null>(null);
 
   const load = useCallback(
@@ -320,6 +322,14 @@ export default function RestorePointsPage() {
                                     {t("Create VM in Proxmox", "Crear VM en Proxmox")}
                                   </Link>
                                 ) : null}
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => setCross(rp)}
+                                  title={t("Restore on another hypervisor (VMware ↔ Proxmox)", "Restaurar en otro hipervisor (VMware ↔ Proxmox)")}
+                                >
+                                  {t("Cross", "Cruce")}
+                                </Button>
                                 <Button size="sm" variant="primary" onClick={() => setRestore(rp)}>
                                   {rp.kind === "image" ? t("Restore machine", "Restaurar máquina") : t("Restore", "Restaurar")}
                                 </Button>
@@ -380,6 +390,14 @@ export default function RestorePointsPage() {
             onClose={() => setRestore(null)}
           />
         )
+      ) : null}
+      {cross ? (
+        <CrossRestoreModal
+          token={token}
+          rp={cross}
+          onClose={() => setCross(null)}
+          onQueued={setNotice}
+        />
       ) : null}
       {deleting ? (
         <DeleteModal

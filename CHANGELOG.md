@@ -4,6 +4,40 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.0] - 2026-12-15
+
+### Añadido
+
+- **Restauración cross-hipervisor: VMware ↔ Proxmox ↔ físico (fase C1-C3)**.
+  Los tres proveedores capturan contenido de disco raw, así que la
+  restauración cruzada comparte la vía de escritura y sintetiza la topología:
+  - **VMware → Proxmox**: `RESTORE_VM` en el agente del nodo PVE acepta
+    manifiestos v2 de VMware y sintetiza el bloque `VM` (firmware
+    EFI/SeaBIOS con efidisk0, Secure Boot pre-cargado, vTPM opcional,
+    bus sata/scsi/virtio, NICs con `link_down`, orden de arranque).
+  - **Proxmox → VMware** y **imagen física/VSS → VMware**: `RESTORE_VMWARE`
+    acepta manifiestos v1 (`kind=vm` con su `qm config`, y `kind=image` con
+    restore hints) y sintetiza el bloque vmware (controladora elegida por el
+    operador — LSI Logic SAS / Paravirtual / SATA, con soporte real de
+    `pvscsi` en el ConfigSpec —, NICs con MACs nuevas desconectadas, vTPM
+    opcional bajo EFI) reutilizando íntegra la vía restore-new (datastore
+    HTTP + `CreateVM_Task`).
+  - **Endpoint unificado `POST /api/v1/admin/restore/cross`**: el servidor
+    lee el manifiesto del punto, valida la combinación origen→destino
+    (rechazo explícito de LXC y del `in_place` entre proveedores), genera
+    advertencias de compatibilidad (drivers, vTPM/BitLocker, NVRAM/EFI,
+    activación de Windows, discos RDM excluidos) y despacha el job. El
+    payload VMware usa como instancia el DESTINO (credenciales por rol sin
+    cambios).
+  - **Asistente unificado en el panel** (*Puntos de restauración → «Cruce»*):
+    elige destino (instancia VMware o PVE), pregunta controladora/bus de
+    disco con recomendaciones según el SO invitado, selector de
+    **datastore** (del inventario VMware, con espacio libre) y de
+    **storage/volumen** (de `pvesm` del nodo), y muestra las advertencias
+    antes de lanzar y las del servidor al confirmar.
+  - Tests: síntesis en ambos sentidos con manifiestos sintéticos, rechazos
+    y despacho del endpoint (incluye advertencias y campos del payload).
+
 ## [0.24.1] - 2026-12-14
 
 ### Añadido

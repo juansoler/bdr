@@ -228,6 +228,8 @@ func (s *Server) Handler() http.Handler {
 	// Planes programados de backup VMware (fase 9).
 	mux.HandleFunc("/api/v1/admin/vmware/plans", s.handleVMwarePlans)
 	mux.HandleFunc("/api/v1/admin/vmware/plans/", s.handleVMwarePlanByID)
+	// Restauración cross-hipervisor unificada (VMware ↔ Proxmox ↔ físico).
+	mux.HandleFunc("/api/v1/admin/restore/cross", s.handleRestoreCross)
 	mux.HandleFunc("GET /api/v1/admin/config/backup", s.handleConfigBackup)
 	mux.HandleFunc("POST /api/v1/admin/config/restore", s.handleConfigRestore)
 	mux.HandleFunc("/api/v1/admin/proxmox/manifest/", s.handleProxmoxManifestRoute)

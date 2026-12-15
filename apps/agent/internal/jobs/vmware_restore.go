@@ -306,9 +306,27 @@ func (r *VMwareRunner) RestoreVM(ctx context.Context, creds *contracts.Repositor
 	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto inválido: " + err.Error()}
 	}
-	if manifest.SchemaVersion != pkgimg.SchemaVersionV2 || manifest.Provider != pkgimg.ProviderVMware {
-		return nil, &CodeError{Code: "E_VALIDATION",
-			Message: fmt.Sprintf("el punto no es VMware v2 (schema %d, provider %q)", manifest.SchemaVersion, manifest.Provider)}
+	if manifest.SchemaVersion == pkgimg.SchemaVersionV2 && manifest.Provider == pkgimg.ProviderVMware {
+		// Restore normal VMware→VMware: la topología del manifiesto manda.
+		// (El bloque cross de abajo NO aplica.)
+	} else {
+		// Restore cross-hipervisor: v1 kind=vm (Proxmox) o kind=image
+		// (física/VSS) → la topología se sintetiza y SIEMPRE se crea una VM
+		// nueva (in_place entre hipervisores no tiene sentido).
+		if payload.Mode == "in_place" {
+			return nil, &CodeError{Code: "E_VALIDATION",
+				Message: "el restore cross-hipervisor siempre crea una VM nueva (mode=new): el modo in_place solo aplica entre puntos del mismo proveedor"}
+		}
+		if manifest.Kind != "vm" && manifest.Kind != "image" {
+			return nil, &CodeError{Code: "E_VALIDATION",
+				Message: fmt.Sprintf("el punto %q no es restaurable en VMware (solo VMs de Proxmox o imágenes físicas)", manifest.Kind)}
+		}
+		payload.Mode = "new"
+		vmMeta, serr := synthesizeCrossToVMware(manifest, payload)
+		if serr != nil {
+			return nil, serr
+		}
+		manifest.VMware = vmMeta
 	}
 	if err := manifest.VerifyStructure(); err != nil {
 		return nil, &CodeError{Code: "E_VMWARE_VERIFY", Message: "estructura del manifiesto: " + err.Error()}

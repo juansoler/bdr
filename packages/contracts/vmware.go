@@ -313,8 +313,82 @@ type RestoreVMwareJobPayload struct {
 	// verifican por SHA-256 al generar los VMDK).
 	VerifyAfterRestore bool `json:"verify_after_restore,omitempty"`
 	// StartAfterRestore: nil o true = encender la VM restaurada (con las
+	// NICs según ConnectNICsOnBoot).
 	// NICs desconectadas salvo ConnectNICsOnBoot).
 	StartAfterRestore *bool `json:"start_after_restore,omitempty"`
+
+	// --- Restore cross-hipervisor (fase C1): solo aplican cuando la
+	// topología se SINTETIZA (manifiesto origen no VMware: imagen física o
+	// VM Proxmox v1). En un restore normal v2 se ignoran y manda el
+	// manifiesto. ---
+	// DiskController: "lsilogicsas" (seguro) | "pvscsi" (paravirtual, puede
+	// exigir drivers en el invitado) | "sata" (universal, lento).
+	DiskController string `json:"disk_controller,omitempty"`
+	// Network: nombre de la red estándar/portgroup destino ("VM Network" si
+	// vacío). MACs siempre nuevas.
+	Network string `json:"network,omitempty"`
+	// Cores/MemoryMiB: override del tamaño de la VM sintetizada (0 = valor
+	// deducido del origen o por defecto 4 vCPU / 4096 MiB).
+	Cores     int `json:"cores,omitempty"`
+	MemoryMiB int `json:"memory_mib,omitempty"`
+	// TPM: añadir dispositivo vTPM 2.0 (exige firmware EFI y TPM 2.0 físico
+	// en el host; sin ello el guest puede fallar al crear la VM). El ESTADO
+	// del TPM del origen no migra: BitLocker puede pedir la clave de
+	// recuperación.
+	TPM *bool `json:"tpm,omitempty"`
+}
+
+// RestoreCrossRequest es el cuerpo del asistente unificado de restauración
+// cross-hipervisor: POST /api/v1/admin/restore/cross. El servidor lee el
+// manifiesto del punto, valida la combinación origen→destino y despacha el
+// job (RESTORE_VMWARE o RESTORE_VM) con la topología sintetizada.
+type RestoreCrossRequest struct {
+	RestorePointID  string `json:"restore_point_id"`
+	StorageTargetID string `json:"storage_target_id,omitempty"` // vacío = el del punto
+	// TargetType: "vmware" | "pve". TargetInstanceID: instancia VMware
+	// (worker que ejecuta y destino de la VM) o instancia PVE (nodo con el
+	// agente instalado).
+	TargetType       string `json:"target_type"`
+	TargetInstanceID string `json:"target_instance_id"`
+	TargetName       string `json:"target_name,omitempty"`
+
+	// Comunes: NICs desconectadas salvo petición; verificación y arranque.
+	ConnectNICsOnBoot bool  `json:"connect_nics_on_boot,omitempty"`
+	Verify            *bool `json:"verify,omitempty"`
+	StartAfterRestore *bool `json:"start_after_restore,omitempty"`
+
+	// → VMware: datastore OBLIGATORIO (sin valor seguro por defecto);
+	// host/pool/datacenter opcionales ("Tipo:Valor" o nombre).
+	TargetDatastore  string `json:"target_datastore,omitempty"`
+	TargetHost       string `json:"target_host,omitempty"`
+	TargetPool       string `json:"target_pool,omitempty"`
+	TargetDatacenter string `json:"target_datacenter,omitempty"`
+	DiskController   string `json:"disk_controller,omitempty"` // lsilogicsas | pvscsi | sata
+	Network          string `json:"network,omitempty"`
+	Cores            int    `json:"cores,omitempty"`
+	MemoryMiB        int    `json:"memory_mib,omitempty"`
+	TPM              *bool  `json:"tpm,omitempty"`
+
+	// → Proxmox: nodo (vacío = el del agente), storage OBLIGATORIO para
+	// cross (p. ej. local-lvm), VMID opcional.
+	Node          string `json:"node,omitempty"`
+	TargetStorage string `json:"target_storage,omitempty"`
+	TargetVMID    int    `json:"target_vmid,omitempty"`
+	DiskBus       string `json:"disk_bus,omitempty"` // sata | scsi | virtio
+	NetBridge     string `json:"net_bridge,omitempty"`
+	NetModel      string `json:"net_model,omitempty"` // e1000 | virtio
+	Firmware      string `json:"firmware,omitempty"`  // uefi | bios
+	SecureBoot    *bool  `json:"secure_boot,omitempty"`
+}
+
+// RestoreCrossWarnings son las advertencias de compatibilidad que el
+// servidor devuelve al asistente ANTES de despachar (el panel las muestra
+// en el paso de confirmación).
+type RestoreCrossWarnings struct {
+	SourceProvider string   `json:"source_provider"` // vmware | pve | physical
+	TargetProvider string   `json:"target_provider"`
+	JobType        string   `json:"job_type"`
+	Warnings       []string `json:"warnings,omitempty"`
 }
 
 // RestoreVMwareJobResult es el resultado de un job RESTORE_VMWARE.

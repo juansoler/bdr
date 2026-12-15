@@ -494,6 +494,9 @@ type BackupRequest struct {
 type BackupResponse struct {
 	JobID string `json:"job_id"`
 	State string `json:"state"`
+	// Warnings: advertencias de compatibilidad del restore cross (el panel
+	// las muestra junto a la confirmación de lanzamiento).
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // JobView es un job.
