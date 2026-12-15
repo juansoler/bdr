@@ -4,6 +4,10 @@
 package jobs
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -340,3 +344,55 @@ func TestCrossManifestSealOrder(t *testing.T) {
 }
 
 func boolRef(v bool) *bool { return &v }
+
+// REGRESIÓN: el progreso del lector de blobs inundaba el log de eventos del
+// job (un evento por MiB en un restore de cientos de GB). notify() debe
+// acotar el ritmo (2 s / 64 MiB) sin perder bytes ni verificación.
+func TestDiskBlobReaderThrottlesProgress(t *testing.T) {
+	ctx := context.Background()
+	dest := newMemDest("vm/throttle/")
+
+	const streams = 4
+	const chunk = 256 << 10
+	var streamsOut []pkgimg.Stream
+	for i := 0; i < streams; i++ {
+		data := bytes.Repeat([]byte{byte(i + 1)}, chunk)
+		key := dest.Prefix() + fmt.Sprintf("throttle-%d", i)
+		if _, _, err := dest.putSegment(ctx, key, data, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		streamsOut = append(streamsOut, pkgimg.Stream{
+			Disk: 0, Name: fmt.Sprintf("disk0-seg%04d", i), Offset: int64(i * chunk),
+			Bytes: chunk, SHA256: sha256Hex(data), State: pkgimg.SegmentCompleted, Blob: key,
+		})
+	}
+	manifest := &pkgimg.Manifest{
+		ManifestID: "throttle-1", Kind: "vm",
+		Disks:   []pkgimg.Disk{{Index: 0, TotalBytes: streams * chunk}},
+		Streams: streamsOut,
+	}
+
+	calls := 0
+	rdr, err := newDiskBlobReader(ctx, dest, manifest, 0, func(read int64) { calls++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read int64
+	buf := make([]byte, 16<<10)
+	for {
+		n, rerr := rdr.Read(buf)
+		read += int64(n)
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			t.Fatalf("read: %v", rerr)
+		}
+	}
+	if read != streams*chunk {
+		t.Fatalf("bytes leídos %d ≠ %d", read, streams*chunk)
+	}
+	if calls != 1 {
+		t.Fatalf("notify inunda el log: %d llamadas para %d MiB (quería 1)", calls, streams*chunk>>20)
+	}
+}

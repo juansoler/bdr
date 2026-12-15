@@ -12,6 +12,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
 	"github.com/juansoler/bdr/packages/contracts"
@@ -81,6 +82,11 @@ type diskBlobReader struct {
 	off     int64 // bytes consumidos del stream actual
 	readAll int64
 	onRead  func(read int64)
+	// Ritmo de los avisos de progreso: por chunk se inunda el log de
+	// eventos del job (un evento por MiB en un restore largo). Solo se
+	// reporta cada 2 segundos o cada 64 MiB desde el último aviso.
+	lastNotify     time.Time
+	lastNotifyKeep int64
 }
 
 // sha256wrapper oculta el tipo concreto del hasher (el tipo concreto de
@@ -94,6 +100,23 @@ type sha256wrapper struct {
 
 func (w *sha256wrapper) Write(p []byte) (int, error) { return w.inner.Write(p) }
 func (w *sha256wrapper) Sum() []byte                 { return w.inner.Sum(nil) }
+
+// notify invoca onRead con un ritmo acotado (ver diskBlobReader). El último
+// aviso del disco no se garantiza: el caller avanza el porcentaje por disco,
+// no por bytes.
+func (d *diskBlobReader) notify() {
+	if d.onRead == nil {
+		return
+	}
+	now := time.Now()
+	if !d.lastNotify.IsZero() && now.Sub(d.lastNotify) < 2*time.Second &&
+		d.readAll-d.lastNotifyKeep < 64<<20 {
+		return
+	}
+	d.lastNotify = now
+	d.lastNotifyKeep = d.readAll
+	d.onRead(d.readAll)
+}
 
 func newDiskBlobReader(ctx context.Context, dest uploadDest, m *pkgimg.Manifest,
 	diskIndex int, onRead func(int64)) (*diskBlobReader, error) {
@@ -148,7 +171,7 @@ func (d *diskBlobReader) Read(p []byte) (int, error) {
 			d.off += int64(n)
 			d.readAll += int64(n)
 			if d.onRead != nil {
-				d.onRead(d.readAll)
+				d.notify()
 			}
 			if d.off >= s.Bytes {
 				d.pos++
@@ -175,7 +198,7 @@ func (d *diskBlobReader) Read(p []byte) (int, error) {
 			d.off += int64(n)
 			d.readAll += int64(n)
 			if d.onRead != nil {
-				d.onRead(d.readAll)
+				d.notify()
 			}
 			return n, nil
 		}

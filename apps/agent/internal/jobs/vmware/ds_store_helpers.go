@@ -45,6 +45,14 @@ ddb.geometry.cylinders = "1"
 // destino para el restore, resolviendo el datastore por MoRef o nombre.
 // El flat se sube en streaming con Content-Length exacto (capacity): el
 // lector src DEBE producir exactamente capacity bytes.
+//
+// El Timeout global del cliente HTTP de govmomi aplica al INTERCAMBIO
+// COMPLETO (incluido el cuerpo): con el default de 5 min, cualquier disco
+// mayor de unos cientos de MB moriría con "Client.Timeout exceeded while
+// awaiting headers" (el hostd responde las cabeceras al terminar de recibir
+// el fichero). Durante la subida se desactiva y se restaura al salir — el
+// flujo del restore es secuencial, no hay llamadas concurrentes sobre este
+// cliente, y la cancelación real viaja en el ctx.
 func (c *Client) UploadFlatDiskForRestore(ctx context.Context, dsMoref, dir, diskName string, capacity int64, src io.Reader) error {
 	if err := c.Connect(ctx); err != nil {
 		return err
@@ -53,12 +61,16 @@ func (c *Client) UploadFlatDiskForRestore(ctx context.Context, dsMoref, dir, dis
 	if err != nil {
 		return err
 	}
+	prevTimeout := c.vim().Client.Timeout
+	c.vim().Client.Timeout = 0
+	defer func() { c.vim().Client.Timeout = prevTimeout }()
+
 	descriptor := vmfsDiskDescriptor(diskName, capacity)
 	if err := ds.Upload(ctx, strings.NewReader(descriptor), dir+"/"+diskName+".vmdk", nil); err != nil {
 		return Wrap(err, CodeDatastore, "subir descriptor %s/%s.vmdk", dir, diskName)
 	}
 	if err := ds.Upload(ctx, src, dir+"/"+diskName+"-flat.vmdk", nil); err != nil {
-		return Wrap(err, CodeDatastore, "subir flat %s/%s-flat.vmdk (%d bytes)", dir, diskName, capacity)
+		return Wrap(err, CodeDatastore, "subir flat %s/%s-flat.vmdk (%d bytes): %v (revisa la conectividad del agente con el host: la velocidad de subida marca el RTO)", dir, diskName, capacity, err)
 	}
 	return nil
 }

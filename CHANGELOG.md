@@ -4,6 +4,22 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.5] - 2026-12-15
+
+### Corregido
+
+- **Cross: la subida de discos grandes moría con el timeout del cliente**
+  (`Client.Timeout exceeded while awaiting headers` a los 5 min): el Timeout
+  global del HTTP client de govmomi cubre el INTERCAMBIO COMPLETO —con el
+  cuerpo—, así que un disco de 32 GiB no cabe en ningún timeout fijo. La
+  subida al datastore desactiva el timeout durante la transferencia (se
+  restaura al salir; la cancelación real viaja en el ctx y el flujo es
+  secuencial).
+- **Progreso del restore sin inundación**: el lector de blobs avisaba por
+  MiB leído (cientos de eventos por disco). Ahora el ritmo está acotado
+  (2 s / 64 MiB) sin afectar a la verificación SHA-256 por blob
+  (`TestDiskBlobReaderThrottlesProgress`).
+
 ## [0.25.4] - 2026-12-15
 
 ### Corregido
