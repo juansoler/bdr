@@ -115,6 +115,7 @@ func TestRestoreCrossImageToVMware(t *testing.T) {
 		"target_name":        "srv-fisico-vmw",
 		"target_datastore":   "datastore",
 		"disk_controller":    "pvscsi",
+		"firmware":           "efi",
 		"network":            "LAB Net",
 		"cores":              4,
 		"memory_mib":         8192,
@@ -132,8 +133,29 @@ func TestRestoreCrossImageToVMware(t *testing.T) {
 	var payload contracts.RestoreVMwareJobPayload
 	readJobPayload(t, st, resp.JobID, &payload)
 	if payload.Mode != "new" || payload.TargetDatastore != "datastore" ||
-		payload.DiskController != "pvscsi" || payload.Network != "LAB Net" {
+		payload.DiskController != "pvscsi" || payload.Network != "LAB Net" ||
+		payload.Firmware != "efi" {
 		t.Fatalf("payload cross vmware: %+v", payload)
+	}
+
+	// Rechazo: vTPM con firmware BIOS.
+	status, body = postCross(t, ts, map[string]any{
+		"restore_point_id": "rp-img", "target_type": "vmware",
+		"target_instance_id": "inst-vmw-dest", "target_datastore": "datastore",
+		"disk_controller": "sata", "firmware": "bios", "tpm": true,
+	})
+	if status != http.StatusBadRequest {
+		t.Fatalf("vTPM con BIOS debe rechazarse: %d %s", status, body)
+	}
+
+	// Rechazo: firmware inválido.
+	status, _ = postCross(t, ts, map[string]any{
+		"restore_point_id": "rp-img", "target_type": "vmware",
+		"target_instance_id": "inst-vmw-dest", "target_datastore": "datastore",
+		"disk_controller": "sata", "firmware": "itanic",
+	})
+	if status != http.StatusBadRequest {
+		t.Fatalf("firmware inválido debe rechazarse: %d", status)
 	}
 	if payload.InstanceID != "inst-vmw-dest" {
 		t.Fatalf("InstanceID debe ser la instancia destino: %+v", payload)

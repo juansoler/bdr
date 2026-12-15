@@ -145,20 +145,25 @@ func synthesizeCrossToVMware(manifest *pkgimg.Manifest, payload contracts.Restor
 		})
 	}
 
-	// Firmware: el declarado en el manifiesto (hints); sin él, BIOS (la
-	// salvaguarda de MBR-sin-ESP del P2V a Proxmox no aplica aquí: CreateVM
-	// con firmware EFI sobre un disco BIOS no arranca).
-	firmware := strings.ToLower(strings.TrimSpace(manifest.RestoreHints.ExpectedFirmware))
-	if firmware == "" && manifest.Security.BootMode != "" {
-		firmware = strings.ToLower(manifest.Security.BootMode)
-	}
+	// Firmware: el pedido por el operador (asistente cross) manda; si no, el
+	// declarado en el manifiesto (hints/Security); si no, BIOS.
+	firmware := strings.ToLower(strings.TrimSpace(payload.Firmware))
 	switch firmware {
-	case "", "bios":
-		firmware = "bios"
 	case "efi", "uefi":
 		firmware = "efi"
-	default:
+	case "bios":
 		firmware = "bios"
+	default:
+		firmware = strings.ToLower(strings.TrimSpace(manifest.RestoreHints.ExpectedFirmware))
+		if firmware == "" && manifest.Security.BootMode != "" {
+			firmware = strings.ToLower(manifest.Security.BootMode)
+		}
+		switch firmware {
+		case "efi", "uefi":
+			firmware = "efi"
+		default:
+			firmware = "bios"
+		}
 	}
 
 	tpm := false

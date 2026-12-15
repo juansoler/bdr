@@ -159,6 +159,15 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(req.DiskController) == "" {
 				return fmt.Errorf("disk_controller es obligatorio (lsilogicsas | pvscsi | sata): el asistente pregunta la controladora")
 			}
+			firmware := strings.ToLower(strings.TrimSpace(req.Firmware))
+			switch firmware {
+			case "", "efi", "bios":
+			default:
+				return fmt.Errorf("firmware inválido: %q (efi | bios)", req.Firmware)
+			}
+			if req.TPM != nil && *req.TPM && firmware == "bios" {
+				return fmt.Errorf("el vTPM exige firmware EFI: elige UEFI en el asistente o desmarca el vTPM")
+			}
 			payload, _ := json.Marshal(contracts.RestoreVMwareJobPayload{
 				// InstanceID = instancia destino: el agente pide sus
 				// credenciales (rol source) y restoreNew las usa como
@@ -173,6 +182,7 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 				TargetDatacenter:   req.TargetDatacenter,
 				TargetName:         req.TargetName,
 				DiskController:     strings.ToLower(strings.TrimSpace(req.DiskController)),
+				Firmware:           firmware,
 				Network:            req.Network,
 				Cores:              req.Cores,
 				MemoryMiB:          req.MemoryMiB,

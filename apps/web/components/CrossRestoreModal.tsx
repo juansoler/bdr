@@ -162,6 +162,7 @@ export function CrossRestoreModal({
       if (targetType === "vmware") {
         req.target_datastore = datastore.trim();
         req.disk_controller = controller;
+        req.firmware = firmware;
         req.network = network.trim() || undefined;
         req.cores = Number(cores) || undefined;
         req.memory_mib = Number(memory) || undefined;
@@ -248,7 +249,7 @@ export function CrossRestoreModal({
         {!targetType && (
           <div className="grid gap-2 sm:grid-cols-2">
             <button
-              onClick={() => { setTargetType("vmware"); setController("lsilogicsas"); }}
+              onClick={() => { setTargetType("vmware"); setController("lsilogicsas"); setFirmware("uefi"); }}
               className={cx("rounded-lg border border-line px-4 py-3 text-left transition hover:border-signal/60")}
             >
               <div className="font-medium">VMware ESXi / vCenter</div>
@@ -322,8 +323,35 @@ export function CrossRestoreModal({
                     <Input value={memory} onChange={(e) => setMemory(e.target.value)} inputMode="numeric" placeholder="4096" />
                   </Field>
                 </div>
+                <Field label={t("Firmware", "Firmware")} hint={t(
+                  "UEFI for modern VMs and required for vTPM; choose BIOS only if the original VM booted with BIOS",
+                  "UEFI para VMs modernas y obligatorio para vTPM; elige BIOS solo si la VM original arrancaba con BIOS",
+                )}>
+                  <Select
+                    value={firmware}
+                    onChange={(e) => {
+                      const next = e.target.value as typeof firmware;
+                      setFirmware(next);
+                      // El vTPM exige EFI: si se pide TPM con BIOS, se sube a UEFI.
+                      if (next === "bios") setTpm(false);
+                      if (next === "uefi" && tpm) setTpm(true);
+                    }}
+                  >
+                    <option value="uefi">UEFI {tpm ? "(vTPM)" : ""}</option>
+                    <option value="bios">BIOS (SeaBIOS-like)</option>
+                  </Select>
+                </Field>
                 <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" checked={tpm} onChange={(e) => setTpm(e.target.checked)} className="mt-1" />
+                  <input
+                    type="checkbox"
+                    checked={tpm}
+                    disabled={firmware === "bios"}
+                    onChange={(e) => {
+                      setTpm(e.target.checked);
+                      if (e.target.checked) setFirmware("uefi");
+                    }}
+                    className="mt-1"
+                  />
                   <span>{t("Add vTPM 2.0 device (requires EFI + host TPM; the TPM state does not migrate)", "Añadir dispositivo vTPM 2.0 (exige EFI y TPM en el host; el estado del TPM no migra)")}</span>
                 </label>
               </>

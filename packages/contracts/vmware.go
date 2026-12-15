@@ -324,6 +324,10 @@ type RestoreVMwareJobPayload struct {
 	// DiskController: "lsilogicsas" (seguro) | "pvscsi" (paravirtual, puede
 	// exigir drivers en el invitado) | "sata" (universal, lento).
 	DiskController string `json:"disk_controller,omitempty"`
+	// Firmware: "efi" | "bios" — override del firmware de la VM sintetizada
+	// (los manifiestos v1 de Proxmox no lo declaran). Vacío = derivar del
+	// manifiesto, si no BIOS.
+	Firmware string `json:"firmware,omitempty"`
 	// Network: nombre de la red estándar/portgroup destino ("VM Network" si
 	// vacío). MACs siempre nuevas.
 	Network string `json:"network,omitempty"`

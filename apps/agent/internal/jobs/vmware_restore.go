@@ -306,6 +306,15 @@ func (r *VMwareRunner) RestoreVM(ctx context.Context, creds *contracts.Repositor
 	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto inválido: " + err.Error()}
 	}
+	// Integridad PRIMERO: el sello cubre el JSON completo del manifiesto, así
+	// que cualquier mutación posterior (síntesis cross) debe hacerse DESPUÉS
+	// de verificar. En orden inverso el SHA-256 nunca cuadraría.
+	if err := manifest.VerifyStructure(); err != nil {
+		return nil, &CodeError{Code: "E_VMWARE_VERIFY", Message: "estructura del manifiesto: " + err.Error()}
+	}
+	if err := manifest.ValidateForRestore(); err != nil {
+		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto: " + err.Error()}
+	}
 	if manifest.SchemaVersion == pkgimg.SchemaVersionV2 && manifest.Provider == pkgimg.ProviderVMware {
 		// Restore normal VMware→VMware: la topología del manifiesto manda.
 		// (El bloque cross de abajo NO aplica.)
@@ -327,12 +336,6 @@ func (r *VMwareRunner) RestoreVM(ctx context.Context, creds *contracts.Repositor
 			return nil, serr
 		}
 		manifest.VMware = vmMeta
-	}
-	if err := manifest.VerifyStructure(); err != nil {
-		return nil, &CodeError{Code: "E_VMWARE_VERIFY", Message: "estructura del manifiesto: " + err.Error()}
-	}
-	if err := manifest.ValidateForRestore(); err != nil {
-		return nil, &CodeError{Code: "E_VALIDATION", Message: "manifiesto: " + err.Error()}
 	}
 	if err := r.checkIncrementalChain(ctx, dest, manifest); err != nil {
 		return nil, err

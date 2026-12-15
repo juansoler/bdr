@@ -4,6 +4,24 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.3] - 2026-12-15
+
+### Corregido
+
+- **Restore cross: el sello del manifiesto fallaba siempre** (`E_VMWARE_VERIFY:
+  el manifiesto ha sido alterado`): la vía cross mutaba el manifiesto
+  (síntesis del bloque vmware) ANTES de verificar el sello SHA-256, así que
+  la verificación se hacía sobre un manifiesto ya modificado y nunca
+  cuadraba. Ahora la verificación de integridad y la validación van primero
+  y la síntesis después (test de regresión `TestCrossManifestSealOrder`).
+- **Selector de firmware en el asistente cross hacia VMware**: los
+  manifiestos v1 de Proxmox no declaran firmware y caían a BIOS, de modo que
+  el vTPM se rechazaba siempre (`el vTPM exige firmware EFI`) sin forma de
+  elegir UEFI. Ahora el asistente pregunta UEFI/BIOS (por defecto UEFI), el
+  servidor lo valida y lo traspasa al agente, que lo aplica en la síntesis;
+  activar el vTPM sube automáticamente a UEFI y con BIOS el vTPM queda
+  deshabilitado.
+
 ## [0.25.2] - 2026-12-15
 
 ### Añadido

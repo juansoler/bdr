@@ -6,6 +6,7 @@ package jobs
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
@@ -130,8 +131,7 @@ func TestSynthesizeVMwareToPVE(t *testing.T) {
 	}
 }
 
-func TestSynthesizeCrossToVMware(t *testing.T) {
-	// Imagen física (v1): firmware EFI + Secure Boot por hints.
+func TestSynthesizeCrossToVMware(t *testing.T) { // Imagen física (v1): firmware EFI + Secure Boot por hints.
 	imageManifest := &pkgimg.Manifest{
 		SchemaVersion: pkgimg.SchemaVersion,
 		ManifestID:    "img-cross-1",
@@ -251,6 +251,91 @@ func TestSynthesizeCrossToVMware(t *testing.T) {
 	}
 	if vmMeta3.Controllers[0].Type != "sata" || vmMeta3.Disks[0].ControllerType != "sata" {
 		t.Fatalf("controladora sata: %+v", vmMeta3.Controllers)
+	}
+}
+
+// El override de firmware del operador manda sobre los hints del manifiesto:
+// sin él, una VM de Proxmox (sin hints) caería a BIOS y el vTPM sería
+// imposible. Con EFI + vTPM la síntesis incluye el flag TPM.
+func TestSynthesizeCrossToVMwareFirmwareOverride(t *testing.T) {
+	// VM Proxmox sin hints de firmware: por defecto BIOS, con override → EFI.
+	pveManifest := &pkgimg.Manifest{
+		SchemaVersion: pkgimg.SchemaVersion, ManifestID: "pve-fw", RunID: "r", AgentID: "a",
+		Kind: "vm", ImageMode: pkgimg.ModeRawDisk, Consistency: "crash_consistent",
+		Host:  pkgimg.Host{Hostname: "srv-fw", OSFamily: "linux"},
+		Disks: []pkgimg.Disk{{Index: 0, TotalBytes: 1 << 30}},
+		VM:    &pkgimg.VM{VMID: 101, Name: "srv-fw", Config: map[string]string{"cores": "2"}},
+	}
+	bios, err := synthesizeCrossToVMware(pveManifest, contracts.RestoreVMwareJobPayload{TargetDatastore: "ds"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bios.Firmware != "bios" {
+		t.Fatalf("default sin hints: %q", bios.Firmware)
+	}
+	efi, err := synthesizeCrossToVMware(pveManifest, contracts.RestoreVMwareJobPayload{
+		TargetDatastore: "ds", Firmware: "efi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if efi.Firmware != "efi" {
+		t.Fatalf("override EFI: %q", efi.Firmware)
+	}
+	if _, err = synthesizeCrossToVMware(pveManifest, contracts.RestoreVMwareJobPayload{
+		TargetDatastore: "ds", Firmware: "efi", TPM: boolRef(true),
+	}); err != nil {
+		t.Fatalf("vTPM con EFI override debe pasar: %v", err)
+	}
+	if _, err = synthesizeCrossToVMware(pveManifest, contracts.RestoreVMwareJobPayload{
+		TargetDatastore: "ds", Firmware: "bios", TPM: boolRef(true),
+	}); err == nil {
+		t.Fatal("vTPM con BIOS override debe rechazarse")
+	}
+	// "uefi" como sinónimo de efi en el override.
+	uefi, err := synthesizeCrossToVMware(pveManifest, contracts.RestoreVMwareJobPayload{
+		TargetDatastore: "ds", Firmware: "uefi",
+	})
+	if err != nil || uefi.Firmware != "efi" {
+		t.Fatalf("override uefi: %q, %v", uefi.Firmware, err)
+	}
+}
+
+// REGRESIÓN (job c708de43): la vía cross mutaba el manifiesto (síntesis del
+// bloque vmware) ANTES de verificar el sello, así que manifest_sha256 nunca
+// cuadraba. La puerta real (RestoreVM) debe verificar el manifiesto
+// INTACTO primero; este test documenta el contrato: el manifiesto sellado
+// pasa VerifyStructure antes de la síntesis y deja de pasarla después.
+func TestCrossManifestSealOrder(t *testing.T) {
+	pveManifest := &pkgimg.Manifest{
+		SchemaVersion: pkgimg.SchemaVersion, ManifestID: "pve-seal", RunID: "r", AgentID: "a",
+		Kind: "vm", ImageMode: pkgimg.ModeRawDisk, Consistency: "crash_consistent",
+		CapturedAt: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC).Format(time.RFC3339),
+		Host:       pkgimg.Host{Hostname: "srv-seal", OSFamily: "linux"},
+		Disks:      []pkgimg.Disk{{Index: 0, Table: "gpt", TotalBytes: 1 << 30}},
+		Streams: []pkgimg.Stream{
+			{Disk: 0, Name: "disk0-seg0000", Offset: 0, Bytes: 1 << 30, State: pkgimg.SegmentCompleted, Zero: true},
+		},
+		VM: &pkgimg.VM{VMID: 101, Name: "srv-seal", Config: map[string]string{"cores": "2"}},
+	}
+	sealed, err := pveManifest.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pkgimg.UnManifestForRestore(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.VerifyStructure(); err != nil {
+		t.Fatalf("el manifiesto sellado intacto debe verificar: %v", err)
+	}
+	vmMeta, serr := synthesizeCrossToVMware(m, contracts.RestoreVMwareJobPayload{TargetDatastore: "ds"})
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	m.VMware = vmMeta // exactamente lo que hace la puerta tras verificar
+	if err := m.VerifyStructure(); err == nil {
+		t.Fatal("tras mutar el manifiesto el sello DEBE fallar: por eso la verificación va antes de la síntesis")
 	}
 }
 
