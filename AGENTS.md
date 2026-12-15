@@ -71,6 +71,16 @@ para que cualquier corrección o feature llegue publicada.
 - Layout `/opt/bdr/bin` + `/opt/bdr/agents` con **chown al usuario del
   servicio**: la auto-actualización renombra ficheros dentro del directorio
   del binario (no basta con permisos del fichero).
+- **Panel exportado ≠ placeholder commiteado**: el repo lleva en
+  `apps/server/internal/webui/out/index.html` un PLACEHOLDER mínimo, nunca
+  el export compilado de Next (sus chunks `/_next/` no existen en un
+  checkout limpio y `TestPlaceholderNotCompiledExport` rompe el CI de ambos
+  GOOS). El workflow de Release compila el panel por sí mismo. Tras exportar
+  el panel en local (`npm run build` + copiar a `webui/out`), **restaura el
+  placeholder antes de commitear**:
+  `git restore --source=<commit verde> apps/server/internal/webui/out/index.html`,
+  o evita `git add -A` justo después de un export. Mordido dos veces (fase 9
+  y 0.25.x).
 - Docker multi-stage: para cruzar artefactos entre fases usa `COPY --from`
   — un `cp` de `RUN` no ve el filesystem de otra fase.
 - `govulncheck` en CI debe ir **fijado a versión** (no `@latest`): no
