@@ -4,6 +4,21 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.4] - 2026-12-15
+
+### Corregido
+
+- **Cross: el datastore destino de ESXi 9 no se resolvía** (`el datastore
+  destino "6b200a04-…" no existe`): el inventario serializa el VALOR del
+  MoRef y en ESXi 9 es un UUID sin el prefijo `Datastore:`; la resolución
+  lo trataba como nombre. Ahora `datastoreByMoRef` resuelve MoRef completo,
+  valor desnudo del MoRef (validando su existencia por PropertyCollector) y
+  nombre de inventario como fallback — test contra vcsim
+  `TestDatastoreByMoRefAndName`.
+- **El asistente cross rechazaba UEFI** (`firmware inválido: "uefi"`): el
+  servidor solo aceptaba `efi|bios` y el asistente envía `uefi`. Ahora se
+  normaliza el alias en el dispatch.
+
 ## [0.25.3] - 2026-12-15
 
 ### Corregido

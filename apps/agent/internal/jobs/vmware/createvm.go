@@ -203,9 +203,19 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 }
 
 // datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id") o nombre.
+// Acepta también el VALOR del MoRef sin tipo ("6b200a04-…" en ESXi 9,
+// "datastore-15" en vCenter): el inventario serializa ds.Self.Value y el
+// asistente cross lo envía tal cual.
 func (c *Client) datastoreByMoRef(ctx context.Context, dsMoref string) (*object.Datastore, error) {
 	if strings.Contains(dsMoref, ":") {
 		return object.NewDatastore(c.vim(), parseMoRef(dsMoref)), nil
+	}
+	// Probar primero como MoRef del tipo Datastore (validando que el objeto
+	// existe); si no, como nombre de inventario.
+	ref := types.ManagedObjectReference{Type: "Datastore", Value: dsMoref}
+	dsByRef := object.NewDatastore(c.vim(), ref)
+	if name, err := dsByRef.ObjectName(ctx); err == nil && name != "" {
+		return dsByRef, nil
 	}
 	finder := c.finderFor(ctx)
 	ds, err := finder.Datastore(ctx, dsMoref)

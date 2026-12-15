@@ -160,6 +160,9 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("disk_controller es obligatorio (lsilogicsas | pvscsi | sata): el asistente pregunta la controladora")
 			}
 			firmware := strings.ToLower(strings.TrimSpace(req.Firmware))
+			if firmware == "uefi" {
+				firmware = "efi" // alias del asistente
+			}
 			switch firmware {
 			case "", "efi", "bios":
 			default:
