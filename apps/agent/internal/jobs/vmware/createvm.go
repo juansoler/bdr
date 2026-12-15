@@ -29,15 +29,21 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	if vmMeta == nil || len(vmMeta.Disks) == 0 {
 		return nil, Errorf(CodeCreate, "el manifiesto no tiene discos")
 	}
-	// Firmware del restore: el del manifiesto (hints); el vTPM solo aplica
-	// con EFI, así que se decide ANTES de componer los dispositivos.
+	// Firmware del restore: el bloque vmware manda (en cross lo fija la
+	// elección del asistente); si no, los hints del manifiesto. El vTPM solo
+	// aplica con EFI, así que se decide ANTES de componer los dispositivos.
 	firmwareMode := ""
-	switch manifest.RestoreHints.ExpectedFirmware {
-	case "efi":
+	fwSrc := manifest.RestoreHints.ExpectedFirmware
+	if vmMeta.Firmware != "" {
+		fwSrc = vmMeta.Firmware
+	}
+	switch fwSrc {
+	case "efi", "uefi":
 		firmwareMode = string(types.GuestOsDescriptorFirmwareTypeEfi)
 	case "bios":
 		firmwareMode = string(types.GuestOsDescriptorFirmwareTypeBios)
 	}
+
 	ds, err := c.datastoreByMoRef(ctx, dsMoref)
 	if err != nil {
 		return nil, err

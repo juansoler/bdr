@@ -4,6 +4,29 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.7] - 2026-12-15
+
+### Corregido
+
+- **CRÍTICO — restore VMware: los discos restaurados se registraban con 0 MB
+  y la VM no arrancaba** (`No se pueden enumerar todos los discos` /
+  `DiskLib_Check: The file specified is not a virtual disk (15)`): la
+  plantilla del descriptor VMDK vmfs escribía el tipo de extent ENTRECOMILLADO
+  (`RW n "vmfs" "<flat>"`) cuando el formato VMDK exige el token SIN comillas
+  (`RW n VMFS "<flat>"`). DiskLib rechazaba el descriptor y hostd registraba
+  discos de capacidad 0 aunque el flat se subiera byte-exacto. El formato
+  canónico se ha tomado del generador de VMDK del propio govmomi
+  (`RW n VMFS "<flat>"` + `ddb.virtualHWVersion` + geometría calculada con
+  tope 16383 cilindros). Golden test del formato.
+  Afecta a las tres vías que suben discos por datastore HTTP: restore new,
+  restore in_place y cross (la fase 6 "validada E2E" no llegó a validar la
+  enumeración de discos — detectado en el primer cross real con
+  `vmkfstools -i` y `DiskLib_Check`).
+- **Cross: la elección de firmware UEFI/BIOS del asistente se ignoraba**:
+  `CreateVMFromManifest` leía el firmware de `RestoreHints` (vacío en
+  manifiestos v1 de Proxmox) y caía a BIOS. Ahora el bloque vmware
+  sintetizado manda sobre los hints.
+
 ## [0.25.6] - 2026-12-15
 
 ### Corregido

@@ -20,7 +20,21 @@ import (
 
 // vmfsDiskDescriptor genera el descriptor VMDK de un disco vmfs que apunta
 // a su flat en el mismo directorio.
+//
+// Formato EXACTO que DiskLib acepta: el token de tipo de extent va SIN
+// comillas (`RW <n> VMFS "<flat>"`) y el DDB lleva virtualHWVersion. Con el
+// tipo entrecomillado (`"vmfs"`) DiskLib_Check devuelve "The file specified
+// is not a virtual disk (15)" y la VM registra discos de 0 MB que no
+// enumeran (regresión detectada en el primer cross real).
 func vmfsDiskDescriptor(diskName string, capacity int64) string {
+	sectors := capacity / 512
+	cylinders := sectors / (16 * 63)
+	if cylinders < 1 {
+		cylinders = 1
+	}
+	if cylinders > 16383 {
+		cylinders = 16383 // tope del BIOS LSI Logic
+	}
 	return fmt.Sprintf(`# Disk DescriptorFile
 version=1
 encoding="UTF-8"
@@ -29,16 +43,17 @@ parentCID=ffffffff
 createType="vmfs"
 
 # Extent description
-RW %d "vmfs" "%s-flat.vmdk"
+RW %d VMFS "%s-flat.vmdk"
 
 # The Disk Data Base
 #DDB
 
-ddb.adapterType = "lsilogic"
-ddb.geometry.sectors = "63"
+ddb.virtualHWVersion = "14"
+ddb.geometry.cylinders = "%d"
 ddb.geometry.heads = "16"
-ddb.geometry.cylinders = "1"
-`, capacity/512, diskName)
+ddb.geometry.sectors = "63"
+ddb.adapterType = "lsilogic"
+`, sectors, diskName, cylinders)
 }
 
 // UploadFlatDiskForRestore sube el disco (descriptor+flat) al datastore del
