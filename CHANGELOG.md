@@ -4,6 +4,23 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.6] - 2026-12-15
+
+### Corregido
+
+- **Cross: la VM restaurada no se creaba por una ruta de datastore inválida**
+  (`Invalid datastore path '[] 105-vmw/105-vmw.vmx'`): al resolver el
+  datastore por VALOR desnudo de MoRef (lo que envía el asistente desde el
+  inventario), el objeto de govmomi quedaba sin `InventoryPath` y
+  `ds.Path()` componía `[] ruta` — hostd lo rechaza. La subida de discos no
+  fallaba porque `Datastore.Upload` usa un service ticket que resuelve por
+  API. Ahora el resolver obtiene el nombre real por PropertyCollector y
+  devuelve el objeto del FINDER (con `InventoryPath` correcto). Test sim que
+  exige `Path() == "[<nombre>] ruta"`.
+- **Metadatos de versión**: los binarios de v0.25.5 se auto-reportaban como
+  0.25.4 (la etiqueta saltó sin bump de `packages/version`). Corregido aquí;
+  tras actualizar a 0.25.6 la notificación de actualización desaparece.
+
 ## [0.25.5] - 2026-12-15
 
 ### Corregido

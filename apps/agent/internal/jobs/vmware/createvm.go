@@ -12,6 +12,8 @@ import (
 
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/vmware/govmomi/object"
+	"github.com/vmware/govmomi/property"
+	"github.com/vmware/govmomi/vim25/mo"
 	"github.com/vmware/govmomi/vim25/types"
 )
 
@@ -202,20 +204,27 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	return c.findVMByName(ctx, finalName)
 }
 
-// datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id") o nombre.
-// Acepta también el VALOR del MoRef sin tipo ("6b200a04-…" en ESXi 9,
-// "datastore-15" en vCenter): el inventario serializa ds.Self.Value y el
-// asistente cross lo envía tal cual.
+// datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id"), por
+// VALOR desnudo del MoRef ("6b200a04-…" en ESXi 9, "datastore-15" en
+// vCenter) o por nombre de inventario.
+//
+// Importante: cuando se resuelve por referencia, el objeto de govmomi no
+// lleva InventoryPath y `ds.Path()` compone "[] ruta" (Common.Name() vacío)
+// — hostd rechaza esa ruta al crear la VM. Así que tras validar la
+// existencia por PropertyCollector se devuelve el objeto resuelto por el
+// FINDER (con InventoryPath correcto).
 func (c *Client) datastoreByMoRef(ctx context.Context, dsMoref string) (*object.Datastore, error) {
 	if strings.Contains(dsMoref, ":") {
 		return object.NewDatastore(c.vim(), parseMoRef(dsMoref)), nil
 	}
-	// Probar primero como MoRef del tipo Datastore (validando que el objeto
-	// existe); si no, como nombre de inventario.
 	ref := types.ManagedObjectReference{Type: "Datastore", Value: dsMoref}
-	dsByRef := object.NewDatastore(c.vim(), ref)
-	if name, err := dsByRef.ObjectName(ctx); err == nil && name != "" {
-		return dsByRef, nil
+	var dss []mo.Datastore
+	if err := (&propertyCollector{pc: property.DefaultCollector(c.vim())}).retrieve(
+		ctx, []types.ManagedObjectReference{ref}, []string{"name"}, &dss,
+	); err == nil && len(dss) == 1 && dss[0].Name != "" {
+		if ds, ferr := c.finderFor(ctx).Datastore(ctx, dss[0].Name); ferr == nil {
+			return ds, nil
+		}
 	}
 	finder := c.finderFor(ctx)
 	ds, err := finder.Datastore(ctx, dsMoref)

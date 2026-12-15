@@ -6,6 +6,7 @@ package vmware
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -23,16 +24,18 @@ func TestDatastoreByMoRefAndName(t *testing.T) {
 	ds := inv.Datastores[0]
 
 	// 1. Valor desnudo del MoRef (el caso del asistente cross en ESXi 9).
+	// El objeto devuelto DEBE llevar InventoryPath: CreateVMFromManifest
+	// compone la ruta vmx con ds.Path() y un objeto por ref sin InventoryPath
+	// produce "[] ruta" que hostd rechaza (regresión job cross real).
 	got, err := c.datastoreByMoRef(ctx, ds.MoRefID)
 	if err != nil {
 		t.Fatalf("valor desnudo del MoRef %q: %v", ds.MoRefID, err)
 	}
-	name, err := got.ObjectName(ctx)
-	if err != nil {
-		t.Fatal(err)
+	if !strings.HasPrefix(got.Path("vm/105-vmw.vmx"), "["+ds.Name+"] ") {
+		t.Fatalf("Path() del objeto resuelto por MoRef no lleva el nombre del datastore: %q", got.Path("vm/105-vmw.vmx"))
 	}
-	if name != ds.Name {
-		t.Fatalf("datastore por MoRef: %q ≠ %q", name, ds.Name)
+	if got.Path("vm/105-vmw.vmx") != "["+ds.Name+"] vm/105-vmw.vmx" {
+		t.Fatalf("ruta vmx mal compuesta: %q", got.Path("vm/105-vmw.vmx"))
 	}
 
 	// 2. MoRef completo con tipo ("Datastore:valor").
