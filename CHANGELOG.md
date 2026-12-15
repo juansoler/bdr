@@ -4,6 +4,24 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.8] - 2026-12-15
+
+### Corregido
+
+- **Cross: el vTPM fallaba tras subir los discos** (`The virtual machine must
+  be encrypted in order to add a Trusted Platform Module`): el flujo correcto
+  en ESXi standalone es crear la VM → **cifrarla** (`CryptoSpecEncrypt` con
+  una clave del key provider) → añadir el vTPM por ReconfigVM. Ahora:
+  - **Pre-vuelo ANTES de subir**: se genera la clave contra el gestor
+    criptográfico del host; sin key provider operativo el job aborta en
+    segundos con la remediación (antes moría tras horas de subida).
+  - Secuencia post-creación: cifrar → añadir vTPM, con destrucción de la VM
+    y limpieza del datastore en cualquier fallo.
+  - Advertencia en el log si la VM origen tenía vTPM y no se pide
+    (BitLocker puede pedir su clave de recuperación).
+  Requisito del operador para vTPM: key provider nativo configurado y por
+  defecto en el ESXi con claves generadas.
+
 ## [0.25.7] - 2026-12-15
 
 ### Corregido

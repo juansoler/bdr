@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	pkgimg "github.com/juansoler/bdr/packages/image"
+	"github.com/vmware/govmomi/crypto"
 	"github.com/vmware/govmomi/object"
 	"github.com/vmware/govmomi/property"
 	"github.com/vmware/govmomi/vim25/mo"
@@ -162,19 +163,13 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 		})
 	}
 
-	// vTPM opcional (restore cross desde VMs con vTPM): exige firmware EFI;
-	// el estado criptográfico del origen NO migra (BitLocker puede pedir la
-	// clave de recuperación). En ESXi standalone requiere un key provider
-	// local configurado; si el host no lo tiene, CreateVM fallará con un
-	// error claro.
+	// vTPM: ya NO se añade en el CreateVM — el flujo correcto es crear la
+	// VM, CIFRARLA (CryptoSpecEncrypt con una clave del key provider del
+	// host) y después reconfigurar añadiendo el dispositivo vTPM. La
+	// secuencia vive en restoreNew (vmware_restore.go); aquí solo se
+	// registra la intención.
 	if vmMeta.TPM && firmwareMode == string(types.GuestOsDescriptorFirmwareTypeEfi) {
-		tpm := &types.VirtualTPM{}
-		tpm.Key = 7500
-		tpm.DeviceInfo = &types.Description{Label: "Trusted Platform Module", Summary: "vTPM 2.0 (sin estado migrado)"}
-		change = append(change, &types.VirtualDeviceConfigSpec{
-			Operation: types.VirtualDeviceConfigSpecOperationAdd,
-			Device:    tpm,
-		})
+		_ = vmMeta.TPM // la secuencia post-create la hace restoreNew
 	}
 
 	spec := types.VirtualMachineConfigSpec{
@@ -210,8 +205,64 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	return c.findVMByName(ctx, finalName)
 }
 
-// datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id"), por
-// VALOR desnudo del MoRef ("6b200a04-…" en ESXi 9, "datastore-15" en
+// GenerateCryptoKey genera una clave de cifrado contra el gestor
+// criptográfico del host. Es el PRE-VUELO del vTPM: sin un key provider
+// operativo, el CreateVM/ReconfigVM con vTPM falla — y sin este chequeo el
+// fallo llegaría tras haber subido los discos (horas de transferencia).
+func (c *Client) GenerateCryptoKey(ctx context.Context) (string, error) {
+	km := crypto.NewManagerKmip(c.vim())
+	keyID, err := km.GenerateKey(ctx, "")
+	if err != nil {
+		return "", Errorf(CodeCreate,
+			"el host no tiene un key provider operativo para el vTPM: configúralo en el ESXi (Manage → Security & Compliance → Key Management, proveedor nativo por defecto y claves generadas) o desmarca el vTPM en el asistente: %v", err)
+	}
+	return keyID, nil
+}
+
+// EncryptVM reconfigura la VM con CryptoSpecEncrypt (paso previo OBLIGATORIO
+// para poder añadir un vTPM: "The virtual machine must be encrypted in order
+// to add a Trusted Platform Module").
+func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine, keyID string) error {
+	spec := types.VirtualMachineConfigSpec{
+		Crypto: &types.CryptoSpecEncrypt{
+			CryptoKeyId: types.CryptoKeyId{KeyId: keyID},
+		},
+	}
+	task, err := vm.Reconfigure(ctx, spec)
+	if err != nil {
+		return Classify(err, c.URL)
+	}
+	if err := task.Wait(ctx); err != nil {
+		return Classify(err, c.URL)
+	}
+	return nil
+}
+
+// AddTPMDevice reconfigura la VM para añadir el dispositivo vTPM 2.0. La VM
+// DEBE estar cifrada (EncryptVM) y con firmware EFI.
+func (c *Client) AddTPMDevice(ctx context.Context, vm *object.VirtualMachine) error {
+	tpm := &types.VirtualTPM{}
+	tpm.Key = 7500
+	tpm.DeviceInfo = &types.Description{Label: "Trusted Platform Module", Summary: "vTPM 2.0 (sin estado migrado del origen)"}
+	spec := types.VirtualMachineConfigSpec{
+		DeviceChange: []types.BaseVirtualDeviceConfigSpec{
+			&types.VirtualDeviceConfigSpec{
+				Operation: types.VirtualDeviceConfigSpecOperationAdd,
+				Device:    tpm,
+			},
+		},
+	}
+	task, err := vm.Reconfigure(ctx, spec)
+	if err != nil {
+		return Classify(err, c.URL)
+	}
+	if err := task.Wait(ctx); err != nil {
+		return Classify(err, c.URL)
+	}
+	return nil
+}
+
+// datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id"), por// VALOR desnudo del MoRef ("6b200a04-…" en ESXi 9, "datastore-15" en
 // vCenter) o por nombre de inventario.
 //
 // Importante: cuando se resuelve por referencia, el objeto de govmomi no

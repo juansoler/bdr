@@ -415,6 +415,17 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	if supported == 0 {
 		return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED", Message: "el manifiesto no tiene discos respaldables"}
 	}
+	// Pre-vuelo del vTPM: generar la clave de cifrado ANTES de subir nada.
+	// Sin key provider operativo el fallo llegaría tras horas de subida.
+	var cryptoKeyID string
+	if payload.TPM != nil && *payload.TPM && manifest.VMware != nil && manifest.VMware.TPM {
+		cryptoKeyID, err = t.GenerateCryptoKey(ctx)
+		if err != nil {
+			return nil, toCodeError(err)
+		}
+		progress(3, "key provider operativo: clave de cifrado generada para el vTPM", 0)
+	}
+
 	var bytesDone int64
 	diskIdx := 0
 	for i, d := range manifest.VMware.Disks {
@@ -451,6 +462,42 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 			r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
 		}
 		return nil, toCodeError(err)
+	}
+
+	// vTPM (cross desde VMs con TPM): la VM debe estar CIFRADA antes de
+	// añadir el dispositivo. La clave ya se generó en el pre-vuelo. El
+	// estado criptográfico del origen NO migra: BitLocker puede pedir su
+	// clave de recuperación. Cualquier fallo aquí destruye la VM y su
+	// directorio (cleanup garantizado).
+	if manifest.VMware.TPM && (payload.TPM == nil || !*payload.TPM) {
+		r.Log.Warn("la VM origen tenía vTPM y NO se añade al restore (pide vTPM en el asistente si el guest lo necesita): BitLocker puede pedir su clave de recuperación",
+			"vm", finalName)
+	}
+	if payload.TPM != nil && *payload.TPM && manifest.VMware.TPM {
+		progress(85, "cifrando la VM restaurada (requisito del vTPM)", bytesDone)
+		if eerr := t.EncryptVM(ctx, restored, cryptoKeyID); eerr != nil {
+			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			defer ccancel()
+			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {
+				r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
+			}
+			if derr := t.DestroyVM(cctx, restored.Reference().Value); derr != nil {
+				r.Log.Warn("no se pudo destruir la VM restaurada tras el fallo de cifrado", "error", derr.Error())
+			}
+			return nil, toCodeError(eerr)
+		}
+		progress(88, "añadiendo el dispositivo vTPM 2.0", bytesDone)
+		if terr := t.AddTPMDevice(ctx, restored); terr != nil {
+			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			defer ccancel()
+			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {
+				r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
+			}
+			if derr := t.DestroyVM(cctx, restored.Reference().Value); derr != nil {
+				r.Log.Warn("no se pudo destruir la VM restaurada tras el fallo del vTPM", "error", derr.Error())
+			}
+			return nil, toCodeError(terr)
+		}
 	}
 
 	// Verificación opcional post-restore (relectura del disco desde ESXi).
