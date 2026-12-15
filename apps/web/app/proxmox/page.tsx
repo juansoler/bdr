@@ -52,10 +52,31 @@ export default function ProxmoxPage() {
   const [rps, setRps] = useState<Record<string, RestorePointViewList | null>>({});
   const [restoreFor, setRestoreFor] = useState<{ rp: string; vmid: number; kind: string } | null>(null);
   const [restoreMode, setRestoreMode] = useState<"in_place" | "new">("in_place");
+  const [restoreStorage, setRestoreStorage] = useState("");
+  const [restoreStorages, setRestoreStorages] = useState<{ storage: string; avail: number; type: string }[]>([]);
   const [restoreTargetInstance, setRestoreTargetInstance] = useState("");
   const [restoreVerify, setRestoreVerify] = useState(true);
   const [restoreName, setRestoreName] = useState("");
   const [restoreVMID, setRestoreVMID] = useState("");
+
+  // Storages del nodo destino para el modo new (el backend remapea todos
+  // los discos, incluidos efidisk0/tpmstate0, al storage elegido).
+  useEffect(() => {
+    if (restoreMode !== "new" || !restoreTargetInstance) {
+      setRestoreStorages([]);
+      return;
+    }
+    api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${restoreTargetInstance}/storage`, token)
+      .then((list) => {
+        setRestoreStorages(
+          (list.items ?? []).filter(
+            (s) => s.content.includes("images") || s.content.includes("rootdir"),
+          ),
+        );
+      })
+      .catch(() => setRestoreStorages([]));
+  }, [restoreMode, restoreTargetInstance, token]);
+
   const [backupPrompt, setBackupPrompt] = useState<{ instanceId: string; vmid: number; name: string } | null>(null);
   const [backupConsistency, setBackupConsistency] = useState<"snapshot" | "shutdown">("snapshot");
 
@@ -383,6 +404,7 @@ export default function ProxmoxPage() {
           mode,
           target_vmid: mode === "in_place" ? vmid : (Number(restoreVMID) || 0),
           target_name: mode === "new" ? restoreName : undefined,
+          target_storage: mode === "new" ? (restoreStorage || undefined) : undefined,
           verify: restoreVerify,
         }),
       });
@@ -390,6 +412,7 @@ export default function ProxmoxPage() {
       setRestoreFor(null);
       setRestoreName("");
       setRestoreVMID("");
+      setRestoreStorage("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : tr("Could not start the restore.", "No se pudo iniciar la restauración."));
     } finally {
@@ -871,6 +894,27 @@ export default function ProxmoxPage() {
                       <Field label={tr("VMID (optional)", "VMID (opcional)")} hint={tr("Empty = the node picks the next free one", "Vacío = el nodo elige el siguiente libre")}>
                         <Input value={restoreVMID} onChange={(e) => setRestoreVMID(e.target.value)}
                           placeholder="110" inputMode="numeric" />
+                      </Field>
+                      <Field label={tr("Storage / volume", "Storage / volumen")} hint={tr(
+                        "Where the disks (and efidisk/tpmstate) are created. Empty = the original storage from the manifest.",
+                        "Dónde se crean los discos (y efidisk/tpmstate). Vacío = el storage original del manifiesto.",
+                      )}>
+                        {restoreStorages.length ? (
+                          <select
+                            value={restoreStorage}
+                            onChange={(e) => setRestoreStorage(e.target.value)}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            <option value="">{tr("— original from manifest —", "— el original del manifiesto —")}</option>
+                            {restoreStorages.map((s) => (
+                              <option key={s.storage} value={s.storage}>
+                                {s.storage} ({s.type}) · {s.avail >= 1 << 30 ? `${(s.avail / (1 << 30)).toFixed(0)} GiB` : `${(s.avail / (1 << 20)).toFixed(0)} MB`} {tr("free", "libres")}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Input value={restoreStorage} onChange={(e) => setRestoreStorage(e.target.value)} placeholder="local-lvm" />
+                        )}
                       </Field>
                       </>
                     ) : null}

@@ -4,6 +4,18 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.2] - 2026-12-15
+
+### Añadido
+
+- **Panel Proxmox: selector de storage/volumen al restaurar en modo new**
+  (VM y LXC): elige dónde se crean los discos —y efidisk0/tpmstate0—,
+  poblado con los storages del nodo y su espacio libre. Vacío = el storage
+  original del manifiesto (comportamiento anterior). El backend ya remapeaba
+  todos los discos al storage elegido (`buildNewVMCreatePlan`); ahora es
+  alcanzable desde el panel, con pre-vuelo de espacio sobre el storage
+  elegido.
+
 ## [0.25.1] - 2026-12-15
 
 ### Corregido
