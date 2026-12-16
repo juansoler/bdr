@@ -4,6 +4,19 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.12] - 2026-12-16
+
+### Corregido
+
+- **Cross: el dispatch ya no lee el manifiesto del storage desde el
+  servidor** (`no se pudo leer el manifiesto del punto: Service is unable to
+  handle request` — algunos S3-compatibles rechazan los GET del plano de
+  control aunque el agente acceda sin problema). El proveedor de origen se
+  determina por CATÁLOGO (`rp.Kind`: vmware | vm | image | lxc) y el agente,
+  que ya lee el manifiesto por su cuenta, sigue validando y emitiendo los
+  avisos que dependen del contenido (SO invitado, RDM, firmware real) en el
+  resultado del job.
+
 ## [0.25.11] - 2026-12-16
 
 ### Corregido
