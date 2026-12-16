@@ -415,15 +415,14 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	if supported == 0 {
 		return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED", Message: "el manifiesto no tiene discos respaldables"}
 	}
-	// Pre-vuelo del vTPM: generar la clave de cifrado ANTES de subir nada.
-	// Sin key provider operativo el fallo llegaría tras horas de subida.
-	var cryptoKeyID string
-	if payload.TPM != nil && *payload.TPM && manifest.VMware != nil && manifest.VMware.TPM {
-		cryptoKeyID, err = t.GenerateCryptoKey(ctx)
-		if err != nil {
+	// Pre-vuelo del vTPM: comprobar el key provider predeterminado ANTES de
+	// subir nada (el fallo de cifrado llegaría tras horas de transferencia).
+	hasTPM := payload.TPM != nil && *payload.TPM && manifest.VMware != nil && manifest.VMware.TPM
+	if hasTPM {
+		if err := t.HasDefaultKeyProvider(ctx); err != nil {
 			return nil, toCodeError(err)
 		}
-		progress(3, "key provider operativo: clave de cifrado generada para el vTPM", 0)
+		progress(3, "key provider predeterminado operativo: la VM se cifrará para el vTPM", 0)
 	}
 
 	var bytesDone int64
@@ -475,7 +474,7 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	}
 	if payload.TPM != nil && *payload.TPM && manifest.VMware.TPM {
 		progress(85, "cifrando la VM restaurada (requisito del vTPM)", bytesDone)
-		if eerr := t.EncryptVM(ctx, restored, cryptoKeyID); eerr != nil {
+		if eerr := t.EncryptVM(ctx, restored); eerr != nil {
 			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 			defer ccancel()
 			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {

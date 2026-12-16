@@ -205,48 +205,41 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	return c.findVMByName(ctx, finalName)
 }
 
-// GenerateCryptoKey genera una clave de cifrado contra el gestor
-// criptográfico del host. Es el PRE-VUELO del vTPM: sin un key provider
-// operativo, el CreateVM/ReconfigVM con vTPM falla — y sin este chequeo el
-// fallo llegaría tras haber subido los discos (horas de transferencia).
+// HasDefaultKeyProvider comprueba que el vCenter tiene un key provider
+// marcado como PREDOMINANTE. Es el PRE-VUELO del vTPM: sin él, el
+// ReconfigVM de cifrado falla — y sin este chequeo el fallo llegaría tras
+// haber subido los discos (horas de transferencia).
 //
-// La generación de claves (GenerateKey) es un método del gestor KMIP del
-// VCENTER: un host ESXi gestionado por vCenter no la expone en su propio
-// /sdk (su gestor es HostCryptoManager), aunque reciba las claves
-// distribuidas. Por eso, si el destino es un host ESXi directo, el error
-// redirige al operador a restaurar a través de una instancia vCenter.
-func (c *Client) GenerateCryptoKey(ctx context.Context) (string, error) {
+// La generación de claves (GenerateKey) NO aplica a Native Key Providers
+// ("Cannot generate keys with native key provider"): el cifrado de la VM
+// usa el CryptoSpecEncrypt con KeyId VACÍO y vCenter deriva la clave del
+// proveedor predeterminado (como hace la UI al crear VMs con vTPM).
+func (c *Client) HasDefaultKeyProvider(ctx context.Context) error {
 	if c.Type() == "esxi" {
-		return "", Errorf(CodeCreate,
-			"el destino es un host ESXi gestionado por un vCenter: la generación de claves para el vTPM es un servicio del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
+		return Errorf(CodeCreate,
+			"el destino es un host ESXi gestionado por un vCenter: el cifrado y el vTPM son servicios del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
 	}
 	km := crypto.NewManagerKmip(c.vim())
-	// Los vCenter modernos exigen el key provider EXPLÍCITO en GenerateKey:
-	// se usa el marcado como predeterminado. Si no hay ninguno predeterminado
-	// el error pide marcarlo en el vCenter (Key Management → Set as default).
-	providerID := ""
-	if id, derr := km.GetDefaultKmsClusterID(ctx, nil, true); derr == nil {
-		providerID = strings.TrimSpace(id)
-	}
-	keyID, err := km.GenerateKey(ctx, providerID)
+	id, err := km.GetDefaultKmsClusterID(ctx, nil, true)
 	if err != nil {
-		if providerID == "" {
-			return "", Errorf(CodeCreate,
-				"el vCenter no tiene un key provider marcado como PREDOMINANTE: en Datastores → Key Management marca tu proveedor nativo como predeterminado (Set as default) y genera claves, o desmarca el vTPM en el asistente: %v", err)
-		}
-		return "", Errorf(CodeCreate,
-			"el vCenter no pudo generar la clave en el key provider %q: revisa que tenga claves generadas y esté en estado normal, o desmarca el vTPM en el asistente: %v", providerID, err)
+		return Errorf(CodeCreate,
+			"no se pudo consultar el key provider predeterminado del vCenter (Datastores → Key Management): %v", err)
 	}
-	return keyID, nil
+	if strings.TrimSpace(id) == "" {
+		return Errorf(CodeCreate,
+			"el vCenter no tiene un key provider marcado como PREDOMINANTE: en Datastores → Key Management marca tu proveedor (p. ej. el Native Key Provider) como predeterminado (Set as default), o desmarca el vTPM en el asistente")
+	}
+	return nil
 }
 
 // EncryptVM reconfigura la VM con CryptoSpecEncrypt (paso previo OBLIGATORIO
 // para poder añadir un vTPM: "The virtual machine must be encrypted in order
-// to add a Trusted Platform Module").
-func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine, keyID string) error {
+// to add a Trusted Platform Module"). Con KeyId VACÍO vCenter deriva la clave
+// del key provider predeterminado (incluido el Native Key Provider).
+func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error {
 	spec := types.VirtualMachineConfigSpec{
 		Crypto: &types.CryptoSpecEncrypt{
-			CryptoKeyId: types.CryptoKeyId{KeyId: keyID},
+			CryptoKeyId: types.CryptoKeyId{KeyId: ""},
 		},
 	}
 	task, err := vm.Reconfigure(ctx, spec)

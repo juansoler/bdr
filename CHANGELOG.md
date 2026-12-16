@@ -4,6 +4,21 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.13] - 2026-12-16
+
+### Corregido
+
+- **Cross: el pre-vuelo del vTPM usaba `GenerateKey`, que NO aplica a Native
+  Key Providers** (`A specified parameter was not correct: keyProvider.id` —
+  y con el proveedor explícito, `Cannot generate keys with native key
+  provider`): las claves de las VMs con vTPM sobre NKP las deriva vCenter
+  internamente. Flujo corregido según el API de vSphere: pre-vuelo que
+  comprueba que existe key provider PREDOMINANTE (GetDefaultKmsCluster) y,
+  tras crear la VM, cifrado con `CryptoSpecEncrypt{KeyId: ""}` (vCenter
+  deriva la clave del proveedor predeterminado — el mismo flujo que la UI de
+  vCenter al añadir vTPM a una VM) y a continuación el ReconfigVM del
+  dispositivo vTPM.
+
 ## [0.25.12] - 2026-12-16
 
 ### Corregido
