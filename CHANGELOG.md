@@ -4,6 +4,17 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.11] - 2026-12-16
+
+### Corregido
+
+- **Cross: el pre-vuelo del vTPM pedía `GenerateKey` sin indicar el key
+  provider** y los vCenter modernos exigen el proveedor EXPLÍCITO
+  (`A specified parameter was not correct: keyProvider.id`). Ahora se usa el
+  key provider marcado como PREDOMINANTE (GetDefaultKmsCluster); si no hay
+  ninguno, el error pide marcarlo en el vCenter
+  (Datastores → Key Management → Set as default).
+
 ## [0.25.10] - 2026-12-16
 
 ### Añadido

@@ -221,10 +221,21 @@ func (c *Client) GenerateCryptoKey(ctx context.Context) (string, error) {
 			"el destino es un host ESXi gestionado por un vCenter: la generación de claves para el vTPM es un servicio del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
 	}
 	km := crypto.NewManagerKmip(c.vim())
-	keyID, err := km.GenerateKey(ctx, "")
+	// Los vCenter modernos exigen el key provider EXPLÍCITO en GenerateKey:
+	// se usa el marcado como predeterminado. Si no hay ninguno predeterminado
+	// el error pide marcarlo en el vCenter (Key Management → Set as default).
+	providerID := ""
+	if id, derr := km.GetDefaultKmsClusterID(ctx, nil, true); derr == nil {
+		providerID = strings.TrimSpace(id)
+	}
+	keyID, err := km.GenerateKey(ctx, providerID)
 	if err != nil {
+		if providerID == "" {
+			return "", Errorf(CodeCreate,
+				"el vCenter no tiene un key provider marcado como PREDOMINANTE: en Datastores → Key Management marca tu proveedor nativo como predeterminado (Set as default) y genera claves, o desmarca el vTPM en el asistente: %v", err)
+		}
 		return "", Errorf(CodeCreate,
-			"el vCenter no tiene un key provider operativo para el vTPM: configúralo en el vCenter (Datastore → Key Management → proveedor nativo como predeterminado y claves generadas) o desmarca el vTPM en el asistente: %v", err)
+			"el vCenter no pudo generar la clave en el key provider %q: revisa que tenga claves generadas y esté en estado normal, o desmarca el vTPM en el asistente: %v", providerID, err)
 	}
 	return keyID, nil
 }
