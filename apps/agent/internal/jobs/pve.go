@@ -237,19 +237,141 @@ func waitNBDSize(ctx context.Context, dev string, min int64) int64 {
 	return blockDeviceSize(dev)
 }
 
-// BackupVM captura los discos de la VM al bucket del destino.
-func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCredentials,
-	payload contracts.BackupVMJobPayload, progress func(percent int, msg string, bytesDone int64)) (res json.RawMessage, err error) {
+// preparedPVEDisks contiene la configuración y los discos listos para lectura
+// tras aplicar el modo de consistencia pedido (shutdown o snapshot).
+type preparedPVEDisks struct {
+	Config      map[string]string
+	Name        string
+	Disks       []vmDisk
+	Consistency string
+	cleanup     func()
+}
 
-	cfgOut, err := runProbe(60, "qm", "config", strconv.Itoa(payload.VMID))
+// preparePVEDisks lee la configuración de la VM, resuelve sus discos y aplica
+// el modo de consistencia ("shutdown" o "snapshot"). Si restartAfterShutdown es
+// true (backup frío), rearranca la VM al ejecutar cleanup; en migraciones se
+// pasa false para dejarla apagada y evitar conflictos de red en el destino.
+func (r *VMRunner) preparePVEDisks(ctx context.Context, vmid int, nameOverride, consistencyMode string, restartAfterShutdown bool,
+	progress func(percent int, msg string, bytesDone int64)) (*preparedPVEDisks, error) {
+
+	cfgOut, err := runProbe(60, "qm", "config", strconv.Itoa(vmid))
 	if err != nil {
 		return nil, &CodeError{Code: "E_VM_CONFIG", Message: err.Error()}
 	}
 	cfg := parseQMConfig(cfgOut)
-	name := payload.Name
+	name := nameOverride
 	if name == "" {
 		name = cfg["name"]
 	}
+
+	disks, err := disksFromConfig(ctx, cfg)
+	if err != nil {
+		return nil, &CodeError{Code: "E_VM_DISKS", Message: err.Error()}
+	}
+	if len(disks) == 0 {
+		return nil, &CodeError{Code: "E_VM_DISKS", Message: "the VM has no capturable disks"}
+	}
+
+	var cleanups []func()
+	runCleanups := func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
+	}
+
+	consistency := "cold_stopped"
+	captureDisks := disks
+	if statusOut, serr := runProbe(30, "qm", "status", strconv.Itoa(vmid)); serr == nil && parseQMStatus(statusOut) == "running" {
+		if consistencyMode == "shutdown" {
+			progress(0, fmt.Sprintf("shutting down VM %d for cold operation", vmid), 0)
+			r.Log.Info("shutting down VM", "vmid", vmid)
+			if _, sdErr := runProbe(210, "qm", "shutdown", strconv.Itoa(vmid), "--timeout", "180"); sdErr != nil {
+				return nil, &CodeError{Code: "E_VM_SHUTDOWN", Message: fmt.Sprintf("could not shut down VM %d cleanly: %v", vmid, sdErr)}
+			}
+			if restartAfterShutdown {
+				cleanups = append(cleanups, func() {
+					if ctx.Err() != nil {
+						return
+					}
+					r.Log.Info("restarting VM after cold backup", "vmid", vmid)
+					if _, stErr := runProbe(120, "qm", "start", strconv.Itoa(vmid)); stErr != nil {
+						r.Log.Warn("could not restart VM after cold backup", "vmid", vmid, "err", stErr)
+					}
+				})
+			}
+			consistency = "cold_shutdown"
+		} else {
+			cleanupOrphanBDRSnapshots(vmid, r.Log)
+			okHeadroom, reason := snapshotStorageHasHeadroom(disks)
+			if !okHeadroom {
+				warnMsg := fmt.Sprintf("skipping snapshot (%s); continuing live read (live_unquiesced)", reason)
+				progress(0, warnMsg, 0)
+				r.Log.Warn(warnMsg, "vmid", vmid)
+				consistency = "live_unquiesced"
+			} else {
+				snapName := fmt.Sprintf("bdr-snap-%d", time.Now().UTC().Unix())
+				_, freezeErr := runProbe(30, "qm", "guest", "cmd", strconv.Itoa(vmid), "fsfreeze-freeze")
+				froze := freezeErr == nil
+				_, snapErr := runProbe(120, "qm", "snapshot", strconv.Itoa(vmid), snapName, "--vmstate", "0")
+				if froze {
+					_, _ = runProbe(30, "qm", "guest", "cmd", strconv.Itoa(vmid), "fsfreeze-thaw")
+				}
+				if snapErr != nil {
+					warnMsg := fmt.Sprintf("storage does not support snapshots (%v); continuing live read (live_unquiesced)", snapErr)
+					progress(0, warnMsg, 0)
+					r.Log.Warn(warnMsg, "vmid", vmid)
+					consistency = "live_unquiesced"
+				} else {
+					cleanups = append(cleanups, func() {
+						if _, derr := runProbe(120, "qm", "delsnapshot", strconv.Itoa(vmid), snapName, "--force"); derr != nil {
+							r.Log.Warn("could not remove temporary snapshot", "vmid", vmid, "snapshot", snapName, "err", derr)
+						}
+					})
+					snapDisks, diskCleanup, rerr := resolveSnapshotDisks(vmid, snapName, disks, r.Log)
+					if rerr != nil {
+						warnMsg := fmt.Sprintf("snapshot created but could not expose snapshot volumes (%v); continuing live read (live_unquiesced)", rerr)
+						progress(0, warnMsg, 0)
+						r.Log.Warn(warnMsg, "vmid", vmid)
+						consistency = "live_unquiesced"
+					} else {
+						cleanups = append(cleanups, diskCleanup)
+						captureDisks = snapDisks
+						if froze {
+							consistency = "quiesced"
+						} else {
+							consistency = "crash_consistent"
+						}
+						r.Log.Info("capturing from Proxmox snapshot", "vmid", vmid, "snapshot", snapName, "consistency", consistency)
+					}
+				}
+			}
+		}
+	}
+
+	return &preparedPVEDisks{
+		Config:      cfg,
+		Name:        name,
+		Disks:       captureDisks,
+		Consistency: consistency,
+		cleanup:     runCleanups,
+	}, nil
+}
+
+// BackupVM captura los discos de la VM al bucket del destino.
+func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCredentials,
+	payload contracts.BackupVMJobPayload, progress func(percent int, msg string, bytesDone int64)) (res json.RawMessage, err error) {
+
+	prep, err := r.preparePVEDisks(ctx, payload.VMID, payload.Name, payload.ConsistencyMode, true, progress)
+	if err != nil {
+		return nil, err
+	}
+	defer prep.cleanup()
+	cfg := prep.Config
+	name := prep.Name
+	captureDisks := prep.Disks
+	consistency := prep.Consistency
+	disks := captureDisks
+
 	// Los objetos se agrupan como
 	// backup/<nodo-proxmox>/<vm>/<fecha>/vm/<segmentos y manifiesto>.
 	guest := name
@@ -267,82 +389,6 @@ func (r *VMRunner) BackupVM(ctx context.Context, creds *contracts.RepositoryCred
 		progress(0, fmt.Sprintf("resuming in %s (%d objects, %s already in target)", dest.Prefix(), objs, humanBytes(existingBytes)), 0)
 	}
 	start := time.Now()
-
-	disks, err := disksFromConfig(ctx, cfg)
-	if err != nil {
-		return nil, &CodeError{Code: "E_VM_DISKS", Message: err.Error()}
-	}
-	if len(disks) == 0 {
-		return nil, &CodeError{Code: "E_VM_DISKS", Message: "the VM has no capturable disks"}
-	}
-
-	consistency := "cold_stopped"
-	captureDisks := disks
-	if statusOut, serr := runProbe(30, "qm", "status", strconv.Itoa(payload.VMID)); serr == nil && parseQMStatus(statusOut) == "running" {
-		if payload.ConsistencyMode == "shutdown" {
-			progress(0, fmt.Sprintf("shutting down VM %d for cold backup", payload.VMID), 0)
-			r.Log.Info("shutting down VM for cold backup", "vmid", payload.VMID)
-			if _, sdErr := runProbe(210, "qm", "shutdown", strconv.Itoa(payload.VMID), "--timeout", "180"); sdErr != nil {
-				return nil, &CodeError{Code: "E_VM_SHUTDOWN", Message: fmt.Sprintf("could not shut down VM %d cleanly: %v", payload.VMID, sdErr)}
-			}
-			// Garantiza que la VM vuelva a arrancar al terminar el backup (éxito o error).
-			defer func() {
-				if ctx.Err() != nil {
-					return
-				}
-				r.Log.Info("restarting VM after cold backup", "vmid", payload.VMID)
-				if _, stErr := runProbe(120, "qm", "start", strconv.Itoa(payload.VMID)); stErr != nil {
-					r.Log.Warn("could not restart VM after cold backup", "vmid", payload.VMID, "err", stErr)
-				}
-			}()
-			consistency = "cold_shutdown"
-		} else {
-			cleanupOrphanBDRSnapshots(payload.VMID, r.Log)
-			okHeadroom, reason := snapshotStorageHasHeadroom(disks)
-			if !okHeadroom {
-				warnMsg := fmt.Sprintf("skipping snapshot (%s); continuing live backup (live_unquiesced)", reason)
-				progress(0, warnMsg, 0)
-				r.Log.Warn(warnMsg, "vmid", payload.VMID)
-				consistency = "live_unquiesced"
-			} else {
-				snapName := fmt.Sprintf("bdr-snap-%d", time.Now().UTC().Unix())
-				_, freezeErr := runProbe(30, "qm", "guest", "cmd", strconv.Itoa(payload.VMID), "fsfreeze-freeze")
-				froze := freezeErr == nil
-				_, snapErr := runProbe(120, "qm", "snapshot", strconv.Itoa(payload.VMID), snapName, "--vmstate", "0")
-				if froze {
-					_, _ = runProbe(30, "qm", "guest", "cmd", strconv.Itoa(payload.VMID), "fsfreeze-thaw")
-				}
-				if snapErr != nil {
-					warnMsg := fmt.Sprintf("storage does not support snapshots (%v); continuing live backup (live_unquiesced)", snapErr)
-					progress(0, warnMsg, 0)
-					r.Log.Warn(warnMsg, "vmid", payload.VMID)
-					consistency = "live_unquiesced"
-				} else {
-					defer func() {
-						if _, derr := runProbe(120, "qm", "delsnapshot", strconv.Itoa(payload.VMID), snapName, "--force"); derr != nil {
-							r.Log.Warn("could not remove temporary snapshot", "vmid", payload.VMID, "snapshot", snapName, "err", derr)
-						}
-					}()
-					snapDisks, diskCleanup, rerr := resolveSnapshotDisks(payload.VMID, snapName, disks, r.Log)
-					if rerr != nil {
-						warnMsg := fmt.Sprintf("snapshot created but could not expose snapshot volumes (%v); continuing live backup (live_unquiesced)", rerr)
-						progress(0, warnMsg, 0)
-						r.Log.Warn(warnMsg, "vmid", payload.VMID)
-						consistency = "live_unquiesced"
-					} else {
-						defer diskCleanup()
-						captureDisks = snapDisks
-						if froze {
-							consistency = "quiesced"
-						} else {
-							consistency = "crash_consistent"
-						}
-						r.Log.Info("capturing from Proxmox snapshot", "vmid", payload.VMID, "snapshot", snapName, "consistency", consistency)
-					}
-				}
-			}
-		}
-	}
 
 	manifest := &pkgimg.Manifest{
 		SchemaVersion:            1,

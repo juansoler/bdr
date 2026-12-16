@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -577,27 +578,27 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 
 	a.log.Info("job recibido", "job_id", job.ID, "type", job.Type)
 
-	// Si el plan apunta a un destino de almacenamiento propio, las
-	// credenciales son del repositorio de ese destino (Kopia S3); si no,
-	// las del repo primario.
-	targetID := storageTargetFromJob(*job)
+	// Los jobs de migración directa no usan el storage de backup (S3/Kopia).
 	var creds *contracts.RepositoryCredentials
-	var err error
-	if targetID != "" {
-		a.log.Info("using target repository", "target", targetID)
-		creds, err = a.client.RepositoryCredentialsFor(ctx, targetID)
-	} else {
-		creds, err = a.client.RepositoryCredentials(ctx)
-	}
-	if err != nil {
-		a.completeWithError(ctx, job.ID, jobs.ErrorCode(err), "could not obtain repository credentials: "+err.Error())
-		return
-	}
-	if creds == nil {
-		a.log.Info("repository not configured on the server; local Kopia configuration will be used")
-	}
-	if creds != nil {
-		a.log.Debug("credenciales de repositorio recibidas", "kind", creds.Kind, "version", creds.Version)
+	if !isDirectMigrationJob(job.Type) {
+		targetID := storageTargetFromJob(*job)
+		var err error
+		if targetID != "" {
+			a.log.Info("using target repository", "target", targetID)
+			creds, err = a.client.RepositoryCredentialsFor(ctx, targetID)
+		} else {
+			creds, err = a.client.RepositoryCredentials(ctx)
+		}
+		if err != nil {
+			a.completeWithError(ctx, job.ID, jobs.ErrorCode(err), "could not obtain repository credentials: "+err.Error())
+			return
+		}
+		if creds == nil {
+			a.log.Info("repository not configured on the server; local Kopia configuration will be used")
+		}
+		if creds != nil {
+			a.log.Debug("credenciales de repositorio recibidas", "kind", creds.Kind, "version", creds.Version)
+		}
 	}
 
 	// Jobs del proveedor VMware: las credenciales de la instancia NO viajan
@@ -630,15 +631,24 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 				vmwareTarget = vt
 			}
 		}
+	} else if job.Type == contracts.JobTypeMigratePVEToVMware {
+		vt, terr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
+		if terr != nil {
+			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
+				"could not obtain VMware credentials for the migration target: "+terr.Error())
+			return
+		}
+		vmwareTarget = vt
 	}
 
 	batcher := newLogBatcher(a.client, job.ID, a.log)
 	defer batcher.Close()
 
 	opts := jobs.RunOptions{
-		Credentials:  creds,
-		VMware:       vmwareCreds,
-		VMwareTarget: vmwareTarget,
+		Credentials:   creds,
+		VMware:        vmwareCreds,
+		VMwareTarget:  vmwareTarget,
+		MigrateStream: a.client,
 		Progress: func(p jobs.Progress) {
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
@@ -731,11 +741,21 @@ func (a *Agent) clearActive(jobID string) {
 // capabilities anuncia los motores que este binario soporta. La negociación
 // permite al servidor negarse a asignar jobs a agentes sin el motor pedido.
 func (a *Agent) capabilities() []string {
-	return []string{
+	caps := []string{
 		contracts.CapabilityVMware,
 		// Fase 8: backup incremental por CBT (QueryChangedDiskAreas).
 		contracts.CapabilityVMwareCBT,
 	}
+	if runtime.GOOS == "linux" {
+		caps = append(caps, contracts.CapabilityMigratePVEVMware, contracts.CapabilityMigratePVEPVE)
+	}
+	return caps
+}
+
+func isDirectMigrationJob(jobType string) bool {
+	return jobType == contracts.JobTypeMigratePVEToVMware ||
+		jobType == contracts.JobTypeMigratePVESend ||
+		jobType == contracts.JobTypeMigratePVERecv
 }
 
 // storageTargetFromJob extrae el destino de almacenamiento del payload

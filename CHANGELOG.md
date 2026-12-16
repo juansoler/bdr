@@ -4,6 +4,28 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.26.0] - 2026-12-16
+
+### Añadido
+
+- **Migración directa de VMs Proxmox → VMware (ESXi / vCenter)** sin pasar
+  por el storage de backup (`MIGRATE_PVE_VMWARE`, capacidad
+  `migrate:pve-vmware:v1`): el agente del nodo Proxmox origen lee los discos
+  vía `qemu-nbd` y hace streaming directo al datastore HTTP destino con
+  credenciales efímeras (`role=target`), cálculo de SHA-256 al vuelo, creación
+  de la VM destino y limpieza automática del datastore ante fallo o cancelación.
+- **Migración directa de VMs Proxmox → Proxmox** sin pasar por el storage de
+  backup (`MIGRATE_PVE_SEND` / `MIGRATE_PVE_RECV`, capacidad
+  `migrate:pve-pve:v1`): nuevo protocolo `packages/migratestream` con
+  compresión `zstd`, omisión de bloques de ceros (preservando
+  thin-provisioning) y verificación SHA-256 por disco, conectado a través de un
+  relay en memoria en `bdr-control` (`io.Pipe`, 0 bytes en disco) con
+  cancelación coordinada entre emisor y receptor.
+- **Asistente de migración directa en el panel web de Proxmox**: permite
+  migrar VMs QEMU hacia VMware o hacia otro Proxmox en modo frío (`shutdown`,
+  dejando la VM origen apagada) o `snapshot` (clonación sin corte), sin
+  eliminar nunca automáticamente la VM origen.
+
 ## [0.25.13] - 2026-12-16
 
 ### Corregido

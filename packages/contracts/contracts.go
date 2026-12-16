@@ -48,7 +48,13 @@ const (
 	JobTypePGInventory   = "PG_INVENTORY"
 	JobTypeSQLDiscover   = "SQL_DISCOVER"
 	JobTypePGDiscover    = "PG_DISCOVER"
+	JobTypeMigratePVESend = "MIGRATE_PVE_SEND"
+	JobTypeMigratePVERecv = "MIGRATE_PVE_RECV"
 )
+
+// CapabilityMigratePVEPVE indica que el agente soporta migración directa
+// Proxmox → Proxmox mediante relay en streaming por bdr-control.
+const CapabilityMigratePVEPVE = "migrate:pve-pve:v1"
 
 // Estados de job (docs/06-api.md §5).
 const (
@@ -1260,4 +1266,77 @@ type RepoCredsView struct {
 // AgentPlansResponse es la respuesta de GET /api/v1/agent/plans.
 type AgentPlansResponse struct {
 	Items []PlanView `json:"items"`
+}
+
+// --- Migración directa de VMs Proxmox (sin storage de backup) ---
+
+// PVEMigrateRequest es el cuerpo de POST /api/v1/admin/proxmox/instances/{id}/vms/{vmid}/migrate.
+type PVEMigrateRequest struct {
+	TargetKind       string `json:"target_kind"`                // "vmware" | "proxmox"
+	TargetInstanceID string `json:"target_instance_id"`         // ID de instancia VMware o Proxmox destino
+	ConsistencyMode  string `json:"consistency_mode,omitempty"` // "shutdown" (defecto) | "snapshot"
+	TargetName       string `json:"target_name,omitempty"`
+	// Campos específicos para target_kind = "vmware":
+	TargetDatastore string `json:"target_datastore,omitempty"`
+	DiskController  string `json:"disk_controller,omitempty"` // "lsilogicsas" | "pvscsi" | "sata"
+	Network         string `json:"network,omitempty"`
+	ConnectNICs     bool   `json:"connect_nics,omitempty"`
+	Firmware        string `json:"firmware,omitempty"` // "" | "bios" | "efi"
+	Cores           int    `json:"cores,omitempty"`
+	MemoryMiB       int    `json:"memory_mib,omitempty"`
+	PowerOn         bool   `json:"power_on,omitempty"`
+	// Campos específicos para target_kind = "proxmox":
+	TargetStorage string `json:"target_storage,omitempty"`
+	TargetVMID    int    `json:"target_vmid,omitempty"`
+	StartAfter    bool   `json:"start_after,omitempty"`
+}
+
+// PVEMigrateResponse es la respuesta 202 Accepted al iniciar una migración.
+type PVEMigrateResponse struct {
+	TargetKind string `json:"target_kind"`
+	JobID      string `json:"job_id,omitempty"`      // PVE → VMware
+	SessionID  string `json:"session_id,omitempty"`  // PVE → PVE
+	SendJobID  string `json:"send_job_id,omitempty"` // PVE → PVE
+	RecvJobID  string `json:"recv_job_id,omitempty"` // PVE → PVE
+}
+
+// MigratePVESendJobPayload es el payload del job MIGRATE_PVE_SEND (origen PVE).
+type MigratePVESendJobPayload struct {
+	InstanceID      string `json:"instance_id"`
+	Node            string `json:"node,omitempty"`
+	VMID            int    `json:"vmid"`
+	Name            string `json:"name,omitempty"`
+	ConsistencyMode string `json:"consistency_mode,omitempty"` // "shutdown" | "snapshot"
+	SessionID       string `json:"session_id"`
+}
+
+// MigratePVERecvJobPayload es el payload del job MIGRATE_PVE_RECV (destino PVE).
+type MigratePVERecvJobPayload struct {
+	InstanceID    string `json:"instance_id"`
+	TargetStorage string `json:"target_storage"`
+	TargetVMID    int    `json:"target_vmid,omitempty"` // 0 = automático
+	TargetName    string `json:"target_name,omitempty"`
+	StartAfter    bool   `json:"start_after,omitempty"`
+	SessionID     string `json:"session_id"`
+	SourceJobID   string `json:"source_job_id"`
+}
+
+// MigratePVESendJobResult es el resultado de MIGRATE_PVE_SEND.
+type MigratePVESendJobResult struct {
+	SessionID        string            `json:"session_id"`
+	Consistency      string            `json:"consistency"`
+	Disks            []ImageDiskResult `json:"disks"`
+	BytesSentRaw     int64             `json:"bytes_sent_raw"`
+	BytesSentWire    int64             `json:"bytes_sent_wire,omitempty"`
+	DurationSec      float64           `json:"duration_sec"`
+}
+
+// MigratePVERecvJobResult es el resultado de MIGRATE_PVE_RECV.
+type MigratePVERecvJobResult struct {
+	SessionID     string            `json:"session_id"`
+	TargetVMID    int               `json:"target_vmid"`
+	TargetName    string            `json:"target_name"`
+	TargetStorage string            `json:"target_storage"`
+	Disks         []ImageDiskResult `json:"disks"`
+	DurationSec   float64           `json:"duration_sec"`
 }

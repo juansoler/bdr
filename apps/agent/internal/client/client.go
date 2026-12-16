@@ -284,6 +284,61 @@ func (c *Client) VMwareCredentials(ctx context.Context, jobID, role string) (*co
 	return &out, nil
 }
 
+// streamHTTPClient devuelve un cliente sin Timeout global (controlado por ctx)
+// que reutiliza el transporte mTLS vigente del agente.
+func (c *Client) streamHTTPClient() *http.Client {
+	c.mu.RLock()
+	hc := c.http
+	c.mu.RUnlock()
+	return &http.Client{Transport: hc.Transport, Timeout: 0}
+}
+
+// PushMigrateStream envía el stream de migración PVE→PVE al relay del plano de control.
+func (c *Client) PushMigrateStream(ctx context.Context, sessionID string, body io.Reader) error {
+	u := *c.base
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/agent/migrate-streams/" + url.PathEscape(sessionID) + "/push"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("User-Agent", "bdr-agent/"+version.Version)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+
+	resp, err := c.streamHTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return parseError(resp)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponse))
+	return nil
+}
+
+// PullMigrateStream abre el stream de descarga desde el relay del plano de control.
+func (c *Client) PullMigrateStream(ctx context.Context, sessionID string) (io.ReadCloser, error) {
+	u := *c.base
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/agent/migrate-streams/" + url.PathEscape(sessionID) + "/pull"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "bdr-agent/"+version.Version)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+
+	resp, err := c.streamHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		return nil, parseError(resp)
+	}
+	return resp.Body, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, out any, auth bool) error {
 	var reader io.Reader
 	if body != nil {

@@ -1,0 +1,166 @@
+package jobs
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"sync"
+	"testing"
+
+	"github.com/juansoler/bdr/packages/contracts"
+	"github.com/juansoler/bdr/packages/logging"
+	"github.com/juansoler/bdr/packages/migratestream"
+)
+
+type pipeStreamClient struct {
+	pr *io.PipeReader
+	pw *io.PipeWriter
+}
+
+func newPipeStreamClient() *pipeStreamClient {
+	pr, pw := io.Pipe()
+	return &pipeStreamClient{pr: pr, pw: pw}
+}
+
+func (p *pipeStreamClient) PushMigrateStream(ctx context.Context, sessionID string, body io.Reader) error {
+	_, err := io.Copy(p.pw, body)
+	if err != nil {
+		_ = p.pw.CloseWithError(err)
+		return err
+	}
+	return p.pw.Close()
+}
+
+func (p *pipeStreamClient) PullMigrateStream(ctx context.Context, sessionID string) (io.ReadCloser, error) {
+	return p.pr, nil
+}
+
+type fakeRecvDiskTarget struct {
+	buf   []byte
+	seeks int
+}
+
+func (f *fakeRecvDiskTarget) WriteAt(p []byte, off int64) (int, error) {
+	copy(f.buf[off:], p)
+	return len(p), nil
+}
+
+func (f *fakeRecvDiskTarget) SeekZero(off, length int64) error {
+	f.seeks++
+	return nil
+}
+
+type fakeRecvProvisioner struct {
+	targets   map[string]*fakeRecvDiskTarget
+	destroyed bool
+	finalized bool
+}
+
+func (f *fakeRecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migratestream.Header, payload contracts.MigratePVERecvJobPayload) (
+	int, string, func(string), func() error,
+	func(d migratestream.DiskHeader) (migratestream.DiskTarget, func() error, error), error) {
+
+	f.targets = make(map[string]*fakeRecvDiskTarget, len(hdr.Disks))
+	for _, d := range hdr.Disks {
+		f.targets[d.Key] = &fakeRecvDiskTarget{buf: make([]byte, d.VirtualBytes)}
+	}
+	destroy := func(string) { f.destroyed = true }
+	finalize := func() error { f.finalized = true; return nil }
+	openDisk := func(d migratestream.DiskHeader) (migratestream.DiskTarget, func() error, error) {
+		return f.targets[d.Key], func() error { return nil }, nil
+	}
+	return 205, payload.TargetName, destroy, finalize, openDisk, nil
+}
+
+func TestMigratePVESendRecvEndToEnd(t *testing.T) {
+	srcRunner := NewVMRunner(t.TempDir(), logging.NewWithWriter(io.Discard, "error"))
+	dstRunner := NewVMRunner(t.TempDir(), logging.NewWithWriter(io.Discard, "error"))
+
+	// 2 MiB: 1 MiB datos + 1 MiB ceros (para verificar zero-skipping).
+	d0 := make([]byte, 2*1024*1024)
+	for i := 0; i < 1024*1024; i++ {
+		d0[i] = byte((i*13 + 5) % 251)
+	}
+	prep := &preparedPVEDisks{
+		Name: "app-pve",
+		Config: map[string]string{
+			"name":   "app-pve",
+			"cores":  "4",
+			"memory": "4096",
+		},
+		Disks: []vmDisk{
+			{Key: "scsi0", Volid: "local-lvm:vm-100-disk-0", Virtual: int64(len(d0))},
+		},
+		Consistency: "cold_shutdown",
+		cleanup:     func() {},
+	}
+
+	stream := newPipeStreamClient()
+	prov := &fakeRecvProvisioner{}
+
+	var (
+		wg      sync.WaitGroup
+		sendRaw json.RawMessage
+		sendErr error
+		recvRaw json.RawMessage
+		recvErr error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		sendRaw, sendErr = srcRunner.migratePVESendWithOpener(
+			context.Background(),
+			stream,
+			contracts.MigratePVESendJobPayload{InstanceID: "pve-1", VMID: 100, SessionID: "sess-1"},
+			prep,
+			func(ctx context.Context, d vmDisk) (io.ReadCloser, int64, func(), error) {
+				return io.NopCloser(bytes.NewReader(d0)), int64(len(d0)), func() {}, nil
+			},
+			func(int, string, int64) {},
+		)
+	}()
+	go func() {
+		defer wg.Done()
+		recvRaw, recvErr = dstRunner.migratePVERecvWithProvisioner(
+			context.Background(),
+			stream,
+			contracts.MigratePVERecvJobPayload{InstanceID: "pve-2", TargetStorage: "local-zfs", TargetName: "app-migrated", SessionID: "sess-1"},
+			prov,
+			func(int, string, int64) {},
+		)
+	}()
+	wg.Wait()
+
+	if sendErr != nil {
+		t.Fatalf("MigratePVESend: %v", sendErr)
+	}
+	if recvErr != nil {
+		t.Fatalf("MigratePVERecv: %v", recvErr)
+	}
+
+	var sRes contracts.MigratePVESendJobResult
+	var rRes contracts.MigratePVERecvJobResult
+	_ = json.Unmarshal(sendRaw, &sRes)
+	_ = json.Unmarshal(recvRaw, &rRes)
+
+	if sRes.BytesSentWire >= sRes.BytesSentRaw {
+		t.Fatalf("expected wire bytes (%d) < raw bytes (%d)", sRes.BytesSentWire, sRes.BytesSentRaw)
+	}
+	if rRes.TargetVMID != 205 || rRes.TargetName != "app-migrated" || !prov.finalized || prov.destroyed {
+		t.Fatalf("unexpected recv state: res=%+v finalized=%v destroyed=%v", rRes, prov.finalized, prov.destroyed)
+	}
+	gotTarget := prov.targets["scsi0"]
+	if gotTarget.seeks != 1 {
+		t.Fatalf("expected 1 zero-seek, got %d", gotTarget.seeks)
+	}
+	if !bytes.Equal(gotTarget.buf, d0) {
+		t.Fatalf("migrated disk content mismatch")
+	}
+	sum := sha256.Sum256(d0)
+	if rRes.Disks[0].SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("SHA256 mismatch")
+	}
+}

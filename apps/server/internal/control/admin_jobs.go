@@ -457,6 +457,7 @@ func (s *Server) jobCancel(w http.ResponseWriter, r *http.Request, id string) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.cancelMigratePeer(r.Context(), id, "migración cancelada por el usuario")
 	s.audit(r, a, "job.cancel_requested", "job", id, "ok", nil)
 	w.WriteHeader(http.StatusAccepted)
 }

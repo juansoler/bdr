@@ -775,6 +775,14 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 		if finished != nil && finished.Type == contracts.JobTypeRestoreFile && req.State == store.JobSucceeded {
 			s.Logger.Info("restauración completada", "job_id", jobID, "agent_id", agent.ID)
 		}
+		if finished != nil && (req.State == store.JobFailed || req.State == store.JobCanceled) &&
+			(finished.Type == contracts.JobTypeMigratePVESend || finished.Type == contracts.JobTypeMigratePVERecv) {
+			reason := "el job pareja terminó en estado " + req.State
+			if req.ErrorMessage != "" {
+				reason += ": " + req.ErrorMessage
+			}
+			s.cancelMigratePeer(r.Context(), jobID, reason)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Acción no encontrada")

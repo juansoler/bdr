@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -117,16 +118,25 @@ type Progress struct {
 	BytesTotal int64
 }
 
+// MigrateStreamClient abstrae el cliente de relay del agente para
+// migraciones directas Proxmox → Proxmox.
+type MigrateStreamClient interface {
+	PushMigrateStream(ctx context.Context, sessionID string, body io.Reader) error
+	PullMigrateStream(ctx context.Context, sessionID string) (io.ReadCloser, error)
+}
+
 // RunOptions reúne las dependencias de una ejecución de job.
 type RunOptions struct {
 	Credentials *contracts.RepositoryCredentials
 	// VMware: credenciales efímeras de la instancia VMware origen que el
 	// agente obtiene del plano de control (solo jobs del proveedor VMware).
-	// VMwareTarget: credenciales del destino (restore cross-vCenter, fase 10).
-	VMware       *contracts.VMwareCredentials
-	VMwareTarget *contracts.VMwareCredentials
-	Progress     func(Progress)
-	Log          func(level, message string)
+	// VMwareTarget: credenciales del destino (restore cross-vCenter, fase 10,
+	// y migración directa Proxmox → VMware).
+	VMware        *contracts.VMwareCredentials
+	VMwareTarget  *contracts.VMwareCredentials
+	MigrateStream MigrateStreamClient
+	Progress      func(Progress)
+	Log           func(level, message string)
 }
 
 // Executor ejecuta jobs BACKUP_FILE y RESTORE_FILE.
@@ -141,6 +151,32 @@ type Executor struct {
 	pgRunner    PGRunner
 	// vmwareRunner: proveedor VMware (opcional).
 	vmwareRunner VMwareOperator
+	// vmMigrator: migración directa de VMs Proxmox (opcional; por defecto
+	// si vmRunner implementa VMMigrator se usa automáticamente).
+	vmMigrator VMMigrator
+}
+
+// VMMigrator ejecuta migraciones directas de VMs Proxmox sin storage de backup.
+type VMMigrator interface {
+	MigratePVEToVMware(ctx context.Context, vmTarget *contracts.VMwareCredentials,
+		payload contracts.MigratePVEToVMwareJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigratePVESend(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigratePVESendJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigratePVERecv(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigratePVERecvJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+}
+
+// SetVMMigrator inyecta el ejecutor de migraciones Proxmox.
+func (e *Executor) SetVMMigrator(m VMMigrator) { e.vmMigrator = m }
+
+func (e *Executor) migrator() VMMigrator {
+	if e.vmMigrator != nil {
+		return e.vmMigrator
+	}
+	if m, ok := e.vmRunner.(VMMigrator); ok {
+		return m
+	}
+	return nil
 }
 
 // NewExecutor crea un ejecutor.
@@ -164,6 +200,12 @@ func (e *Executor) Execute(ctx context.Context, job contracts.JobView, opts RunO
 		return e.executeBackupVM(ctx, job, opts)
 	case contracts.JobTypeRestoreVM:
 		return e.executeRestoreVM(ctx, job, opts)
+	case contracts.JobTypeMigratePVEToVMware:
+		return e.executeMigratePVEToVMware(ctx, job, opts)
+	case contracts.JobTypeMigratePVESend:
+		return e.executeMigratePVESend(ctx, job, opts)
+	case contracts.JobTypeMigratePVERecv:
+		return e.executeMigratePVERecv(ctx, job, opts)
 	case contracts.JobTypeVMwareTest:
 		return e.executeVMwareTest(ctx, job, opts)
 	case contracts.JobTypeVMwareInventory:
@@ -318,6 +360,51 @@ func (e *Executor) executeRestoreLXC(ctx context.Context, job contracts.JobView,
 		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return e.lxcRunner.RestoreLXC(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePVEToVMware(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m := e.migrator()
+	if m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox VM migration"}
+	}
+	var payload contracts.MigratePVEToVMwareJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigratePVEToVMware(ctx, opts.VMwareTarget, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePVESend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m := e.migrator()
+	if m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox VM migration"}
+	}
+	var payload contracts.MigratePVESendJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigratePVESend(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePVERecv(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m := e.migrator()
+	if m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox VM migration"}
+	}
+	var payload contracts.MigratePVERecvJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigratePVERecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
 	})

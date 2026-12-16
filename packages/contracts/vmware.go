@@ -22,6 +22,9 @@ const (
 	JobTypeVMwareBackup = "BACKUP_VMWARE"
 	// JobTypeVMwareRestore restaura un punto (new o in_place).
 	JobTypeVMwareRestore = "RESTORE_VMWARE"
+	// JobTypeMigratePVEToVMware migra una VM de Proxmox directamente a
+	// ESXi/vCenter en streaming sin pasar por el storage de backup.
+	JobTypeMigratePVEToVMware = "MIGRATE_PVE_VMWARE"
 )
 
 // Tipos de instancia VMware.
@@ -46,6 +49,9 @@ const (
 	// CapabilityVMwareCBT se anuncia cuando el agente soporta incremental
 	// CBT (se activa al cerrar la fase 8).
 	CapabilityVMwareCBT = "vmware:cbt"
+	// CapabilityMigratePVEVMware indica que el agente soporta migrar VMs
+	// Proxmox directamente hacia VMware (ESXi/vCenter).
+	CapabilityMigratePVEVMware = "migrate:pve-vmware:v1"
 )
 
 // VMwareJobs es el conjunto de tipos de job del proveedor VMware.
@@ -614,4 +620,37 @@ type VMwareInventoryJobResult struct {
 		Networks    int `json:"networks"`
 	} `json:"counts"`
 	InventoryGzipB64 string `json:"inventory_gzip_b64"`
+}
+
+// MigratePVEToVMwareJobPayload es el payload de un job MIGRATE_PVE_VMWARE:
+// el agente del nodo Proxmox origen lee los discos vía qemu-nbd y los sube
+// en streaming directo al datastore HTTP del ESXi/vCenter destino sin pasar
+// por el storage de backup. Las credenciales VMware no viajan aquí: el agente
+// las solicita con role=target.
+type MigratePVEToVMwareJobPayload struct {
+	InstanceID       string `json:"instance_id"` // PVE origen
+	Node             string `json:"node,omitempty"`
+	VMID             int    `json:"vmid"`
+	Name             string `json:"name,omitempty"`
+	ConsistencyMode  string `json:"consistency_mode,omitempty"` // "shutdown" | "snapshot"
+	TargetInstanceID string `json:"target_instance_id"`         // VMware destino
+	TargetDatastore  string `json:"target_datastore"`
+	TargetName       string `json:"target_name,omitempty"`
+	DiskController   string `json:"disk_controller,omitempty"` // "lsilogicsas" | "pvscsi" | "sata"
+	Network          string `json:"network,omitempty"`
+	ConnectNICs      bool   `json:"connect_nics,omitempty"`
+	Firmware         string `json:"firmware,omitempty"` // "" (auto) | "bios" | "efi"
+	Cores            int    `json:"cores,omitempty"`
+	MemoryMiB        int    `json:"memory_mib,omitempty"`
+	PowerOn          bool   `json:"power_on,omitempty"`
+}
+
+// MigratePVEToVMwareJobResult es el resultado de un job MIGRATE_PVE_VMWARE.
+type MigratePVEToVMwareJobResult struct {
+	TargetName      string            `json:"target_name"`
+	TargetMoRef     string            `json:"target_moref"`
+	TargetDatastore string            `json:"target_datastore"`
+	Consistency     string            `json:"consistency"`
+	Disks           []ImageDiskResult `json:"disks"`
+	DurationSec     float64           `json:"duration_sec"`
 }

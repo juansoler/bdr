@@ -118,6 +118,9 @@ type Server struct {
 	// ScreenAccess es el gestor de sesiones de acceso por pantalla
 	// (VNC/noVNC; subsistema independiente; comparte RBAC, mTLS y auditoría).
 	ScreenAccess *remoteaccess.ScreenManager
+	// MigrateRelay gestiona sesiones efímeras en memoria para migraciones
+	// directas Proxmox → Proxmox.
+	MigrateRelay *MigrateRelay
 }
 
 // New crea un servidor de control.
@@ -315,6 +318,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agent/jobs/lease", s.handleAgentLease)
 	mux.HandleFunc("/api/v1/agent/jobs/", s.handleAgentJobAction)
 	mux.HandleFunc("/api/v1/agent/repository-credentials", s.handleRepoCredentials)
+	mux.HandleFunc("PUT /api/v1/agent/migrate-streams/{session_id}/push", s.handleAgentMigrateStreamPush)
+	mux.HandleFunc("GET /api/v1/agent/migrate-streams/{session_id}/pull", s.handleAgentMigrateStreamPull)
 
 	// Panel web embebido: mismo origen que la API. Los assets del export
 	// estático y el fallback SPA se sirven desde el propio binario.
@@ -866,6 +871,12 @@ func (r *statusRecorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// Unwrap permite que http.NewResponseController acceda al ResponseWriter
+// subyacente para limpiar deadlines en streams largos (SSE / migrate-streams).
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
 }
 
 func (s *Server) requestID(next http.Handler) http.Handler {

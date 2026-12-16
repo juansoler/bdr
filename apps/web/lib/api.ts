@@ -1123,6 +1123,34 @@ export interface PVEStorageList {
   items: PVEStorageItem[];
 }
 
+export interface PVEMigrateRequest {
+  target_kind: "vmware" | "proxmox";
+  target_instance_id: string;
+  consistency_mode?: "shutdown" | "snapshot";
+  target_name?: string;
+  // VMware
+  target_datastore?: string;
+  disk_controller?: "lsilogicsas" | "pvscsi" | "sata";
+  network?: string;
+  connect_nics?: boolean;
+  firmware?: "" | "bios" | "efi";
+  cores?: number;
+  memory_mib?: number;
+  power_on?: boolean;
+  // Proxmox
+  target_storage?: string;
+  target_vmid?: number;
+  start_after?: boolean;
+}
+
+export interface PVEMigrateResponse {
+  target_kind: "vmware" | "proxmox";
+  job_id?: string;
+  session_id?: string;
+  send_job_id?: string;
+  recv_job_id?: string;
+}
+
 export interface StorageTargetView {
   id: string;
   name: string;

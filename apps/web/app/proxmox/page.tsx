@@ -9,12 +9,17 @@ import {
   type PVEInstanceSummary,
   type PVEStorageItem,
   type PVEStorageList,
+  type PVEMigrateRequest,
+  type PVEMigrateResponse,
   type PVEVMList,
   type RestorePoint,
   type RestorePointList,
   type RestorePointViewList,
   type StorageTargetList,
   type StorageTargetView,
+  type VMwareInstanceList,
+  type VMwareInstanceView,
+  type VMwareInventorySnapshot,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
@@ -79,6 +84,64 @@ export default function ProxmoxPage() {
 
   const [backupPrompt, setBackupPrompt] = useState<{ instanceId: string; vmid: number; name: string } | null>(null);
   const [backupConsistency, setBackupConsistency] = useState<"snapshot" | "shutdown">("snapshot");
+
+  // Asistente de migración directa (sin pasar por el storage de backup).
+  const [migrateFor, setMigrateFor] = useState<{ instanceId: string; vmid: number; name: string; status: string } | null>(null);
+  const [migrateTargetKind, setMigrateTargetKind] = useState<"vmware" | "proxmox">("vmware");
+  const [migrateConsistency, setMigrateConsistency] = useState<"shutdown" | "snapshot">("shutdown");
+  const [migrateTargetInstance, setMigrateTargetInstance] = useState("");
+  const [migrateTargetName, setMigrateTargetName] = useState("");
+  const [vmwareInstances, setVmwareInstances] = useState<VMwareInstanceView[]>([]);
+  const [vmwareInv, setVmwareInv] = useState<Exclude<VMwareInventorySnapshot["Data"], string> | null>(null);
+  const [migrateVMwareDatastore, setMigrateVMwareDatastore] = useState("");
+  const [migrateVMwareController, setMigrateVMwareController] = useState<"lsilogicsas" | "pvscsi" | "sata">("lsilogicsas");
+  const [migrateVMwareNetwork, setMigrateVMwareNetwork] = useState("VM Network");
+  const [migrateVMwareFirmware, setMigrateVMwareFirmware] = useState<"" | "bios" | "efi">("");
+  const [migrateVMwareCores, setMigrateVMwareCores] = useState("");
+  const [migrateVMwareMemoryMiB, setMigrateVMwareMemoryMiB] = useState("");
+  const [migrateVMwareConnectNICs, setMigrateVMwareConnectNICs] = useState(false);
+  const [migrateVMwarePowerOn, setMigrateVMwarePowerOn] = useState(false);
+  const [migratePVEStorages, setMigratePVEStorages] = useState<PVEStorageItem[]>([]);
+  const [migratePVEStorage, setMigratePVEStorage] = useState("");
+  const [migratePVEVMID, setMigratePVEVMID] = useState("");
+  const [migratePVEStartAfter, setMigratePVEStartAfter] = useState(false);
+
+  useEffect(() => {
+    if (!migrateFor || migrateTargetKind !== "vmware" || !migrateTargetInstance || !token) {
+      setVmwareInv(null);
+      return;
+    }
+    api<VMwareInventorySnapshot>(`/api/v1/admin/vmware/instances/${migrateTargetInstance}/inventory`, token)
+      .then((inv) => {
+        const data = typeof inv.Data === "string"
+          ? (JSON.parse(inv.Data) as Exclude<VMwareInventorySnapshot["Data"], string>)
+          : inv.Data;
+        setVmwareInv(data ?? null);
+        if (data?.datastores?.length && !data.datastores.some((d) => d.moref_id === migrateVMwareDatastore)) {
+          setMigrateVMwareDatastore(data.datastores[0].moref_id);
+        }
+        if (data?.networks?.length && !data.networks.some((n) => n.name === migrateVMwareNetwork)) {
+          setMigrateVMwareNetwork(data.networks[0].name ?? "VM Network");
+        }
+      })
+      .catch(() => setVmwareInv(null));
+  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token, migrateVMwareDatastore, migrateVMwareNetwork]);
+
+  useEffect(() => {
+    if (!migrateFor || migrateTargetKind !== "proxmox" || !migrateTargetInstance || !token) {
+      setMigratePVEStorages([]);
+      return;
+    }
+    api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${migrateTargetInstance}/storage`, token)
+      .then((list) => {
+        const filtered = (list.items ?? []).filter((s) => s.content.includes("images"));
+        setMigratePVEStorages(filtered);
+        if (filtered.length && !filtered.some((s) => s.storage === migratePVEStorage)) {
+          setMigratePVEStorage(filtered[0].storage);
+        }
+      })
+      .catch(() => setMigratePVEStorages([]));
+  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token, migratePVEStorage]);
 
   // Asistente P2V: crear VM nueva desde un punto de recuperación de imagen completa / VSS.
   const [p2vInstanceId, setP2vInstanceId] = useState<string | null>(null);
@@ -223,6 +286,89 @@ export default function ProxmoxPage() {
       setBusy(null);
     }
   }, [token, applyP2VDefaultsForRP, tr]);
+
+  const openMigrateWizard = useCallback(async (instanceId: string, vmid: number, vmName: string, status: string) => {
+    setError(null);
+    setNotice(null);
+    setMigrateFor({ instanceId, vmid, name: vmName || `vm-${vmid}`, status });
+    setMigrateTargetName(vmName ? `${vmName}-migrated` : `vm-${vmid}-migrated`);
+    setMigrateConsistency("shutdown");
+    setMigrateVMwareCores("");
+    setMigrateVMwareMemoryMiB("");
+    setMigrateVMwareConnectNICs(false);
+    setMigrateVMwarePowerOn(false);
+    setMigratePVEVMID("");
+    setMigratePVEStartAfter(false);
+
+    try {
+      const vmw = await api<VMwareInstanceList>("/api/v1/admin/vmware/instances", token);
+      const list = vmw.items ?? [];
+      setVmwareInstances(list);
+      if (list.length > 0) {
+        setMigrateTargetKind("vmware");
+        setMigrateTargetInstance(list[0].id);
+      } else {
+        setMigrateTargetKind("proxmox");
+        const other = instances.find((i) => i.instance_id !== instanceId) ?? instances[0];
+        setMigrateTargetInstance(other?.instance_id ?? "");
+      }
+    } catch {
+      setMigrateTargetKind("proxmox");
+      const other = instances.find((i) => i.instance_id !== instanceId) ?? instances[0];
+      setMigrateTargetInstance(other?.instance_id ?? "");
+    }
+  }, [token, instances]);
+
+  const submitMigration = async () => {
+    if (!migrateFor || !migrateTargetInstance) return;
+    setBusy(`migrate-${migrateFor.instanceId}-${migrateFor.vmid}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const body: PVEMigrateRequest = {
+        target_kind: migrateTargetKind,
+        target_instance_id: migrateTargetInstance,
+        consistency_mode: migrateConsistency,
+        target_name: migrateTargetName.trim() || undefined,
+      };
+      if (migrateTargetKind === "vmware") {
+        body.target_datastore = migrateVMwareDatastore.trim();
+        body.disk_controller = migrateVMwareController;
+        body.network = migrateVMwareNetwork.trim() || undefined;
+        body.connect_nics = migrateVMwareConnectNICs;
+        body.firmware = migrateVMwareFirmware || undefined;
+        if (migrateVMwareCores.trim()) body.cores = Number(migrateVMwareCores);
+        if (migrateVMwareMemoryMiB.trim()) body.memory_mib = Number(migrateVMwareMemoryMiB);
+        body.power_on = migrateVMwarePowerOn;
+      } else {
+        body.target_storage = migratePVEStorage.trim();
+        if (migratePVEVMID.trim()) body.target_vmid = Number(migratePVEVMID);
+        body.start_after = migratePVEStartAfter;
+      }
+
+      const res = await api<PVEMigrateResponse>(
+        `/api/v1/admin/proxmox/instances/${migrateFor.instanceId}/vms/${migrateFor.vmid}/migrate`,
+        token,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+      if (res.target_kind === "vmware") {
+        setNotice(tr(
+          `Direct migration to VMware queued (job ${res.job_id}). Track progress in Jobs.`,
+          `Migración directa a VMware encolada (job ${res.job_id}). Sigue el progreso en Trabajos.`,
+        ));
+      } else {
+        setNotice(tr(
+          `Direct Proxmox→Proxmox migration queued (source job ${res.send_job_id}, target job ${res.recv_job_id}). Track progress in Jobs.`,
+          `Migración directa Proxmox→Proxmox encolada (emisor ${res.send_job_id}, receptor ${res.recv_job_id}). Sigue el progreso en Trabajos.`,
+        ));
+      }
+      setMigrateFor(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : tr("Could not start migration.", "No se pudo iniciar la migración."));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   useEffect(() => {
     if (!pendingQueryRP || loading || instances.length === 0) return;
@@ -636,6 +782,13 @@ export default function ProxmoxPage() {
                                 onClick={() => loadRPs(inst.instance_id, v.vmid)}>
                                 {tr("Points", "Puntos")}
                               </Button>
+                              {!isLXC ? (
+                                <Button size="sm" variant="ghost"
+                                  disabled={!boundAgent}
+                                  onClick={() => openMigrateWizard(inst.instance_id, v.vmid, v.name, v.status)}>
+                                  {tr("Migrate", "Migrar")}
+                                </Button>
+                              ) : null}
                             </div>
                             {list ? (
                               <div className="mt-2 space-y-1.5">
@@ -940,6 +1093,204 @@ export default function ProxmoxPage() {
                     <Button loading={busy === `rs-${restoreFor.rp}`}
                       onClick={() => restoreVM(restoreTargetInstance, restoreFor.vmid, restoreFor.rp, restoreMode)}>
                       {tr("Restore", "Restaurar")}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {migrateFor && migrateFor.instanceId === inst.instance_id ? (
+                <div className="mt-4 border border-ice/40 bg-ink-850 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-mono text-xs uppercase tracking-widest2 text-ice">
+                      {tr("Direct VM migration (without backup storage)", "Migración directa de VM (sin pasar por storage)")} · VM {migrateFor.vmid} ({migrateFor.name})
+                    </p>
+                    <Button size="sm" variant="ghost" onClick={() => setMigrateFor(null)}>
+                      {tr("Close", "Cerrar")}
+                    </Button>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 md:grid-cols-3">
+                    <Field label={tr("Target hypervisor", "Hipervisor destino")}>
+                      <select
+                        value={migrateTargetKind}
+                        onChange={(e) => {
+                          const kind = e.target.value as "vmware" | "proxmox";
+                          setMigrateTargetKind(kind);
+                          if (kind === "vmware") {
+                            setMigrateTargetInstance(vmwareInstances[0]?.id ?? "");
+                          } else {
+                            const other = instances.find((i) => i.instance_id !== inst.instance_id) ?? instances[0];
+                            setMigrateTargetInstance(other?.instance_id ?? "");
+                          }
+                        }}
+                        className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                      >
+                        <option value="vmware">VMware (ESXi / vCenter)</option>
+                        <option value="proxmox">Proxmox VE</option>
+                      </select>
+                    </Field>
+
+                    <Field label={tr("Target instance", "Instancia destino")}>
+                      <select
+                        value={migrateTargetInstance}
+                        onChange={(e) => setMigrateTargetInstance(e.target.value)}
+                        className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                      >
+                        <option value="">{tr("— choose target —", "— elige destino —")}</option>
+                        {migrateTargetKind === "vmware"
+                          ? vmwareInstances.map((v) => (
+                              <option key={v.id} value={v.id}>{v.name} ({v.type || "vmware"})</option>
+                            ))
+                          : instances.map((i) => (
+                              <option key={i.instance_id} value={i.instance_id}>{i.name}</option>
+                            ))}
+                      </select>
+                    </Field>
+
+                    <Field label={tr("Consistency mode", "Modo de consistencia")}>
+                      <select
+                        value={migrateConsistency}
+                        onChange={(e) => setMigrateConsistency(e.target.value as "shutdown" | "snapshot")}
+                        className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                      >
+                        <option value="shutdown">{tr("Cold (shut down source VM)", "En frío (apagar VM origen)")}</option>
+                        <option value="snapshot">{tr("Snapshot (no downtime on source)", "Snapshot (sin corte en origen)")}</option>
+                      </select>
+                    </Field>
+
+                    <Field label={tr("Target VM name", "Nombre en destino")}>
+                      <Input value={migrateTargetName} onChange={(e) => setMigrateTargetName(e.target.value)} placeholder="vm-migrated" />
+                    </Field>
+
+                    {migrateTargetKind === "vmware" ? (
+                      <>
+                        <Field label={tr("Target datastore", "Datastore destino")}>
+                          {vmwareInv?.datastores?.length ? (
+                            <select
+                              value={migrateVMwareDatastore}
+                              onChange={(e) => setMigrateVMwareDatastore(e.target.value)}
+                              className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                            >
+                              {vmwareInv.datastores.map((ds) => (
+                                <option key={ds.moref_id} value={ds.moref_id}>
+                                  {ds.name} ({ds.type ?? "VMFS"}) · {Math.round((ds.free_bytes ?? 0) / (1 << 30))} GiB {tr("free", "libres")}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input value={migrateVMwareDatastore} onChange={(e) => setMigrateVMwareDatastore(e.target.value)} placeholder="datastore1" />
+                          )}
+                        </Field>
+                        <Field label={tr("Disk controller", "Controladora de disco")}>
+                          <select
+                            value={migrateVMwareController}
+                            onChange={(e) => setMigrateVMwareController(e.target.value as "lsilogicsas" | "pvscsi" | "sata")}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            <option value="lsilogicsas">LSI Logic SAS ({tr("recommended", "recomendado")})</option>
+                            <option value="sata">SATA / AHCI ({tr("Windows fallback", "salvavidas Windows")})</option>
+                            <option value="pvscsi">VMware Paravirtual (PVSCSI)</option>
+                          </select>
+                        </Field>
+                        <Field label={tr("Target network", "Red destino")}>
+                          {vmwareInv?.networks?.length ? (
+                            <select
+                              value={migrateVMwareNetwork}
+                              onChange={(e) => setMigrateVMwareNetwork(e.target.value)}
+                              className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                            >
+                              {vmwareInv.networks.filter((n) => Boolean(n.name)).map((n) => (
+                                <option key={n.moref_id || n.name} value={n.name!}>{n.name}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input value={migrateVMwareNetwork} onChange={(e) => setMigrateVMwareNetwork(e.target.value)} placeholder="VM Network" />
+                          )}
+                        </Field>
+                        <Field label="Firmware">
+                          <select
+                            value={migrateVMwareFirmware}
+                            onChange={(e) => setMigrateVMwareFirmware(e.target.value as "" | "bios" | "efi")}
+                            className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                          >
+                            <option value="">{tr("Auto (from source config)", "Automático (según origen)")}</option>
+                            <option value="bios">BIOS</option>
+                            <option value="efi">UEFI / EFI</option>
+                          </select>
+                        </Field>
+                        <Field label={tr("vCPU / RAM MiB (optional)", "vCPU / RAM MiB (opcional)")}>
+                          <div className="flex gap-2">
+                            <Input value={migrateVMwareCores} onChange={(e) => setMigrateVMwareCores(e.target.value)} placeholder="vCPU" inputMode="numeric" />
+                            <Input value={migrateVMwareMemoryMiB} onChange={(e) => setMigrateVMwareMemoryMiB(e.target.value)} placeholder="MiB" inputMode="numeric" />
+                          </div>
+                        </Field>
+                      </>
+                    ) : (
+                      <>
+                        <Field label={tr("Target storage", "Storage destino")}>
+                          {migratePVEStorages.length ? (
+                            <select
+                              value={migratePVEStorage}
+                              onChange={(e) => setMigratePVEStorage(e.target.value)}
+                              className="w-full border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-slate-200 focus:border-signal focus:outline-none"
+                            >
+                              {migratePVEStorages.map((s) => (
+                                <option key={s.storage} value={s.storage}>
+                                  {s.storage} ({s.type}) · {Math.round(s.avail / (1 << 30))} GiB {tr("free", "libres")}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input value={migratePVEStorage} onChange={(e) => setMigratePVEStorage(e.target.value)} placeholder="local-lvm" />
+                          )}
+                        </Field>
+                        <Field label={tr("Target VMID (optional)", "VMID destino (opcional)")}>
+                          <Input value={migratePVEVMID} onChange={(e) => setMigratePVEVMID(e.target.value)} placeholder={tr("Auto", "Automático")} inputMode="numeric" />
+                        </Field>
+                      </>
+                    )}
+                  </div>
+
+                  {migrateTargetKind === "vmware" ? (
+                    <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={migrateVMwareConnectNICs} onChange={(e) => setMigrateVMwareConnectNICs(e.target.checked)} className="accent-signal" />
+                        {tr("Connect NICs on target", "Conectar tarjetas de red en destino")}
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={migrateVMwarePowerOn} onChange={(e) => setMigrateVMwarePowerOn(e.target.checked)} className="accent-signal" />
+                        {tr("Power on VM after migration", "Arrancar VM al finalizar")}
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={migratePVEStartAfter} onChange={(e) => setMigratePVEStartAfter(e.target.checked)} className="accent-signal" />
+                        {tr("Start VM on target after migration", "Arrancar VM en destino al finalizar")}
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="mt-3 border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                    {migrateConsistency === "shutdown"
+                      ? tr(
+                          "Cold mode shuts down the source VM and leaves it powered off after the transfer (it is never deleted automatically) to avoid IP/MAC conflicts.",
+                          "El modo en frío apaga la VM origen y la deja apagada tras la transferencia (nunca se borra automáticamente) para evitar conflictos de IP/MAC.",
+                        )
+                      : tr(
+                          "Snapshot mode clones the VM at a point in time without stopping the source (it is not live migration: writes after the snapshot are not replicated). The source VM is never deleted.",
+                          "El modo snapshot clona la VM en un punto en el tiempo sin parar el origen (no es live migration: los cambios posteriores al snapshot no se replican). La VM origen nunca se borra.",
+                        )}
+                  </div>
+
+                  <div className="mt-3 flex justify-end gap-2">
+                    <Button variant="ghost" onClick={() => setMigrateFor(null)}>{tr("Cancel", "Cancelar")}</Button>
+                    <Button
+                      disabled={!migrateTargetInstance || (migrateTargetKind === "vmware" ? !migrateVMwareDatastore : !migratePVEStorage)}
+                      loading={busy === `migrate-${migrateFor.instanceId}-${migrateFor.vmid}`}
+                      onClick={submitMigration}
+                    >
+                      {tr("Start migration", "Iniciar migración")}
                     </Button>
                   </div>
                 </div>
