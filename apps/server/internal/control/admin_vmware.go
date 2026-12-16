@@ -105,6 +105,8 @@ func (s *Server) handleVMwareInstances(w http.ResponseWriter, r *http.Request) {
 			// POST .../vms/{moref}/backup (el moref puede llevar barras en
 			// vCenter, p. ej. "folder/vm-12"; también se acepta en el cuerpo).
 			s.vmwareVMBackup(w, r, id, strings.Join(parts[2:len(parts)-1], "/"))
+		case len(parts) >= 3 && parts[1] == "vms" && parts[len(parts)-1] == "migrate":
+			s.vmwareVMMigrate(w, r, id, strings.Join(parts[2:len(parts)-1], "/"))
 		case len(parts) == 2 && parts[1] == "restore":
 			s.vmwareRestore(w, r, id)
 		default:
@@ -629,6 +631,150 @@ func (s *Server) vmwareVMBackup(w http.ResponseWriter, r *http.Request, id, more
 	}
 	s.audit(r, a, "vmware.vm.backup", "vmware_vm", id+"/"+moref, "ok", map[string]string{"job": jobID})
 	writeJSON(w, http.StatusAccepted, contracts.BackupResponse{JobID: jobID, State: store.JobPending})
+}
+
+// vmwareVMMigrate inicia una migración directa VMware → Proxmox sin pasar por
+// el storage de backup, conectando MIGRATE_VMWARE_PVE_SEND (worker VMware) con
+// MIGRATE_PVE_RECV (agente Proxmox) mediante el relay en memoria.
+// POST /api/v1/admin/vmware/instances/{id}/vms/{moref}/migrate
+func (s *Server) vmwareVMMigrate(w http.ResponseWriter, r *http.Request, id, moref string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	var req contracts.VMwareMigrateToPVERequest
+	if !decodeJSON(w, r, &req, maxBodyAdmin) {
+		return
+	}
+	moref = strings.TrimSpace(moref)
+	if moref == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "vm_moref es obligatorio")
+		return
+	}
+	req.TargetInstanceID = strings.TrimSpace(req.TargetInstanceID)
+	req.TargetStorage = strings.TrimSpace(req.TargetStorage)
+	if req.TargetInstanceID == "" || req.TargetStorage == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_instance_id y target_storage son obligatorios")
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.ConsistencyMode))
+	if mode == "" {
+		mode = "shutdown"
+	}
+	switch mode {
+	case "shutdown", "snapshot", "quiesce", "cold":
+	default:
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "consistency_mode inválido: usa shutdown, snapshot, quiesce o cold")
+		return
+	}
+
+	var (
+		sessionID string
+		sendJobID string
+		recvJobID string
+		errCode   = "E_VALIDATION"
+		status    = http.StatusBadRequest
+	)
+	relay := s.migrateRelay()
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		src := st.VMware[id]
+		if src == nil {
+			errCode, status = "E_NOT_FOUND", http.StatusNotFound
+			return fmt.Errorf("la instancia VMware origen no existe")
+		}
+		if src.AgentID == "" {
+			return fmt.Errorf("la instancia VMware origen no tiene un agente vinculado")
+		}
+		srcAgent := st.Agents[src.AgentID]
+		if srcAgent == nil || srcAgent.RevokedAt != nil {
+			return fmt.Errorf("el agente vinculado a la instancia VMware no existe o está revocado")
+		}
+		if !contracts.HasCapability(srcAgent.Capabilities, contracts.CapabilityMigrateVMwarePVE) {
+			errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+			return fmt.Errorf("el agente VMware (%s) es antiguo y no soporta migración directa a Proxmox", srcAgent.Hostname)
+		}
+
+		dstPVE, dstAgent, derr := s.pveInstanceAgent(st, req.TargetInstanceID)
+		if derr != nil {
+			if derr == store.ErrNotFound {
+				errCode, status = "E_NOT_FOUND", http.StatusNotFound
+			}
+			return derr
+		}
+		if !contracts.HasCapability(dstAgent.Capabilities, contracts.CapabilityMigratePVEPVE) {
+			errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+			return fmt.Errorf("el agente Proxmox destino (%s) es antiguo y no soporta migración directa", dstAgent.Hostname)
+		}
+
+		sendID, _ := newID()
+		recvID, _ := newID()
+		sid, serr := relay.CreateSession(srcAgent.ID, sendID, dstAgent.ID, recvID)
+		if serr != nil {
+			return serr
+		}
+		sessionID = sid
+		sendJobID = sendID
+		recvJobID = recvID
+
+		now := s.Now().UTC()
+		sendPayload, _ := json.Marshal(contracts.MigrateVMwareToPVESendJobPayload{
+			InstanceID:      src.ID,
+			VMMoRef:         moref,
+			ConsistencyMode: mode,
+			OnShutdownFail:  strings.TrimSpace(req.OnShutdownFail),
+			TargetStorage:   req.TargetStorage,
+			TargetName:      strings.TrimSpace(req.TargetName),
+			DiskBus:         strings.TrimSpace(req.DiskBus),
+			NetBridge:       strings.TrimSpace(req.NetBridge),
+			NetModel:        strings.TrimSpace(req.NetModel),
+			NetLinkDown:     req.NetLinkDown,
+			Firmware:        strings.TrimSpace(req.Firmware),
+			TPM:             req.TPM,
+			SecureBoot:      req.SecureBoot,
+			Cores:           req.Cores,
+			MemoryMiB:       req.MemoryMiB,
+			SessionID:       sid,
+		})
+		recvPayload, _ := json.Marshal(contracts.MigratePVERecvJobPayload{
+			InstanceID:    dstPVE.ID,
+			TargetStorage: req.TargetStorage,
+			TargetVMID:    req.TargetVMID,
+			TargetName:    strings.TrimSpace(req.TargetName),
+			StartAfter:    req.StartAfter,
+			SessionID:     sid,
+			SourceJobID:   sendID,
+		})
+		st.Jobs[sendID] = &store.Job{
+			ID: sendID, Type: contracts.JobTypeMigrateVMwareToPVESend, State: store.JobPending,
+			AgentID: srcAgent.ID, Trigger: "manual",
+			Payload: sendPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.Jobs[recvID] = &store.Job{
+			ID: recvID, Type: contracts.JobTypeMigratePVERecv, State: store.JobPending,
+			AgentID: dstAgent.ID, Trigger: "manual",
+			Payload: recvPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: sendID, Kind: "state", State: store.JobPending, At: now})
+		st.AppendJobEvent(contracts.JobEvent{JobID: recvID, Kind: "state", State: store.JobPending, At: now})
+		return nil
+	})
+	if err != nil {
+		s.problem(w, r, status, errCode, err.Error())
+		return
+	}
+	s.audit(r, a, "vmware_vm.migrate_requested", "vmware_instance", id, "ok",
+		map[string]string{"moref": moref, "target_instance": req.TargetInstanceID, "session": sessionID, "send_job": sendJobID, "recv_job": recvJobID})
+	writeJSON(w, http.StatusAccepted, contracts.PVEMigrateResponse{
+		TargetKind: "proxmox",
+		SessionID:  sessionID,
+		SendJobID:  sendJobID,
+		RecvJobID:  recvJobID,
+	})
 }
 
 // latestVMwarePoint devuelve el punto VMware más reciente de una VM en un

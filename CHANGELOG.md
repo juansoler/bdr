@@ -4,6 +4,27 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.0] - 2026-12-16
+
+### Añadido
+
+- **Migración directa VMware (ESXi / vCenter) → Proxmox** sin pasar por el
+  storage de backup (`MIGRATE_VMWARE_PVE_SEND` + `MIGRATE_PVE_RECV`,
+  capacidad `migrate:vmware-pve:v1`): lee los discos vía NFC, sintetiza la
+  topología Proxmox (`synthesizeVMwareToPVE`) y transmite en streaming
+  comprimido (`zstd` + omisión de bloques a cero + SHA-256) por el relay en
+  memoria de `bdr-control`. Incluye asistente **«Migrar a Proxmox»** en el
+  panel de VMware.
+- **Migración P2V directa desde equipos físicos (agente Windows/Linux) hacia
+  Proxmox o VMware** sin pasar por el storage de backup
+  (`MIGRATE_PHYSICAL_PVE_SEND` y `MIGRATE_PHYSICAL_VMWARE`, capacidades
+  `migrate:physical-pve:v1` / `migrate:physical-vmware:v1`): captura los
+  discos fijos en caliente (Windows VSS + bitmap NTFS; Linux block device),
+  aplica el ajuste de arranque P2V (`finalizeP2VDiskBoot` para GPT/EFI) y
+  crea la VM destino con las NICs desconectadas por defecto para evitar
+  conflictos de IP. Incluye asistente **«Migrar (P2V)»** en la página de
+  Equipos (`/agents`).
+
 ## [0.26.0] - 2026-12-16
 
 ### Añadido

@@ -255,3 +255,186 @@ func TestMigratePVERelayEndToEnd(t *testing.T) {
 		t.Fatalf("expected peer recvJob to be canceled, got %s", recvJob.State)
 	}
 }
+
+func TestMigrateVMwareToPVEEnqueueAndCredentials(t *testing.T) {
+	pve := fakePVE(t)
+	st := store.NewMemory()
+	api := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "test")
+	api.Box = testBox(t)
+	ts := httptest.NewServer(api.Handler())
+	t.Cleanup(ts.Close)
+
+	const (
+		vmwAgentID = "ag-vmw-src"
+		vmwKey     = "vmw-src-key"
+		pveAgentID = "ag-pve-dst2"
+		pveKey     = "pve-dst2-key"
+	)
+	seedAgentKey(t, st, vmwAgentID, vmwKey, []string{contracts.CapabilityVMware, contracts.CapabilityMigrateVMwarePVE})
+	seedAgentKey(t, st, pveAgentID, pveKey, []string{contracts.CapabilityMigratePVEPVE})
+
+	// Crear instancia VMware origen vinculada a vmwAgentID.
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances", adminToken,
+		contracts.VMwareInstanceRequest{
+			Name: "esxi-src", URL: "https://127.0.0.1:443/sdk",
+			Username: "root", Password: "esxi-src-password", VerifyTLS: false,
+			AgentID: vmwAgentID,
+		})
+	if status != http.StatusCreated {
+		t.Fatalf("create vmware: %d %s", status, body)
+	}
+	var vmwInst contracts.VMwareInstanceView
+	_ = json.Unmarshal(body, &vmwInst)
+
+	// Crear instancia PVE destino vinculada a pveAgentID.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances", adminToken,
+		contracts.PVEInstanceRequest{Name: "pve-dst2", URL: pve.URL, TokenUser: "root@pam", TokenID: "bdr", TokenSecret: "sec"})
+	if status != http.StatusCreated {
+		t.Fatalf("create pve: %d %s", status, body)
+	}
+	var pveInst contracts.PVEVMList
+	_ = json.Unmarshal(body, &pveInst)
+	status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/proxmox/instances/"+pveInst.InstanceID, adminToken,
+		map[string]any{"agent_id": pveAgentID})
+	if status != http.StatusOK {
+		t.Fatalf("link pve agent: %d", status)
+	}
+
+	// Disparar migración VMware → Proxmox.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances/"+vmwInst.ID+"/vms/vm-42/migrate", adminToken,
+		contracts.VMwareMigrateToPVERequest{
+			TargetInstanceID: pveInst.InstanceID,
+			TargetStorage:    "local-lvm",
+			ConsistencyMode:  "shutdown",
+			DiskBus:          "sata",
+		})
+	if status != http.StatusAccepted {
+		t.Fatalf("vmware->pve migrate: %d %s", status, body)
+	}
+	var migResp contracts.PVEMigrateResponse
+	_ = json.Unmarshal(body, &migResp)
+	if migResp.SessionID == "" || migResp.SendJobID == "" || migResp.RecvJobID == "" {
+		t.Fatalf("unexpected migrate response: %+v", migResp)
+	}
+
+	// El worker VMware alquila el job y pide credenciales role=source (target debe fallar con 403).
+	leased := leaseJobAsAgent(t, ts, vmwKey)
+	if leased == nil || leased.ID != migResp.SendJobID || leased.Type != contracts.JobTypeMigrateVMwareToPVESend {
+		t.Fatalf("unexpected leased job: %+v", leased)
+	}
+	status, _ = doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/jobs/"+leased.ID+"/vmware-credentials?role=target", vmwKey, nil)
+	if status != http.StatusForbidden {
+		t.Fatalf("expected 403 for role=target, got %d", status)
+	}
+	status, body = doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/jobs/"+leased.ID+"/vmware-credentials?role=source", vmwKey, nil)
+	if status != http.StatusOK {
+		t.Fatalf("expected 200 for role=source, got %d %s", status, body)
+	}
+	var creds contracts.VMwareCredentials
+	_ = json.Unmarshal(body, &creds)
+	if creds.InstanceID != vmwInst.ID || creds.Password != "esxi-src-password" {
+		t.Fatalf("unexpected source creds: %+v", creds)
+	}
+}
+
+func TestMigratePhysicalToPVEAndVMware(t *testing.T) {
+	pve := fakePVE(t)
+	st := store.NewMemory()
+	api := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "test")
+	api.Box = testBox(t)
+	ts := httptest.NewServer(api.Handler())
+	t.Cleanup(ts.Close)
+
+	const (
+		physAgentID = "ag-phys-1"
+		physKey     = "phys-key-1"
+		pveAgentID  = "ag-pve-dst3"
+		pveKey      = "pve-dst3-key"
+	)
+	seedAgentKey(t, st, physAgentID, physKey, []string{
+		contracts.CapabilityMigratePhysicalPVE,
+		contracts.CapabilityMigratePhysicalVMware,
+	})
+	seedAgentKey(t, st, pveAgentID, pveKey, []string{contracts.CapabilityMigratePVEPVE})
+
+	// Crear instancia Proxmox destino y VMware destino.
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances", adminToken,
+		contracts.PVEInstanceRequest{Name: "pve-dst3", URL: pve.URL, TokenUser: "root@pam", TokenID: "bdr", TokenSecret: "sec"})
+	if status != http.StatusCreated {
+		t.Fatalf("create pve: %d %s", status, body)
+	}
+	var pveInst contracts.PVEVMList
+	_ = json.Unmarshal(body, &pveInst)
+	status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/proxmox/instances/"+pveInst.InstanceID, adminToken,
+		map[string]any{"agent_id": pveAgentID})
+	if status != http.StatusOK {
+		t.Fatalf("link pve agent: %d", status)
+	}
+
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances", adminToken,
+		contracts.VMwareInstanceRequest{
+			Name: "esxi-dst3", URL: "https://127.0.0.1:443/sdk",
+			Username: "root", Password: "esxi-p2v-password", VerifyTLS: false,
+		})
+	if status != http.StatusCreated {
+		t.Fatalf("create vmware: %d %s", status, body)
+	}
+	var vmwInst contracts.VMwareInstanceView
+	_ = json.Unmarshal(body, &vmwInst)
+
+	// 1) Físico → Proxmox.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/agents/"+physAgentID+"/migrate", adminToken,
+		contracts.AgentMigrateRequest{
+			TargetKind:       "proxmox",
+			TargetInstanceID: pveInst.InstanceID,
+			TargetStorage:    "local-lvm",
+			TargetName:       "phys-pve",
+		})
+	if status != http.StatusAccepted {
+		t.Fatalf("physical->pve migrate: %d %s", status, body)
+	}
+	var pveResp contracts.PVEMigrateResponse
+	_ = json.Unmarshal(body, &pveResp)
+	if pveResp.SessionID == "" || pveResp.SendJobID == "" || pveResp.RecvJobID == "" {
+		t.Fatalf("unexpected physical->pve response: %+v", pveResp)
+	}
+
+	// 2) Físico → VMware.
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/agents/"+physAgentID+"/migrate", adminToken,
+		contracts.AgentMigrateRequest{
+			TargetKind:       "vmware",
+			TargetInstanceID: vmwInst.ID,
+			TargetDatastore:  "datastore1",
+			DiskController:   "lsilogicsas",
+			TargetName:       "phys-vmw",
+		})
+	if status != http.StatusAccepted {
+		t.Fatalf("physical->vmware migrate: %d %s", status, body)
+	}
+	var vmwResp contracts.PVEMigrateResponse
+	_ = json.Unmarshal(body, &vmwResp)
+	if vmwResp.JobID == "" || vmwResp.TargetKind != "vmware" {
+		t.Fatalf("unexpected physical->vmware response: %+v", vmwResp)
+	}
+
+	// Alquilar ambos jobs en physAgentID y verificar credenciales role=target para el de VMware.
+	j1 := leaseJobAsAgent(t, ts, physKey)
+	j2 := leaseJobAsAgent(t, ts, physKey)
+	if j1 == nil || j2 == nil {
+		t.Fatalf("expected 2 leased jobs, got %v, %v", j1, j2)
+	}
+	vmwJobID := vmwResp.JobID
+	status, _ = doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/jobs/"+vmwJobID+"/vmware-credentials?role=source", physKey, nil)
+	if status != http.StatusForbidden {
+		t.Fatalf("expected 403 for role=source, got %d", status)
+	}
+	status, body = doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/jobs/"+vmwJobID+"/vmware-credentials?role=target", physKey, nil)
+	if status != http.StatusOK {
+		t.Fatalf("expected 200 for role=target, got %d %s", status, body)
+	}
+	var creds contracts.VMwareCredentials
+	_ = json.Unmarshal(body, &creds)
+	if creds.InstanceID != vmwInst.ID || creds.Password != "esxi-p2v-password" {
+		t.Fatalf("unexpected target creds: %+v", creds)
+	}
+}

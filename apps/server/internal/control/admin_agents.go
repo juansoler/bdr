@@ -3,6 +3,7 @@ package control
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -171,6 +172,8 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 		s.agentReconnectToken(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "backup":
 		s.agentBackupNow(w, r, agentID)
+	case len(parts) == 2 && parts[1] == "migrate":
+		s.agentMigrate(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "revoke":
 		s.agentRevoke(w, r, agentID)
 	case len(parts) == 2 && parts[1] == "delete":
@@ -1133,4 +1136,209 @@ func (s *Server) groupMemberDelete(w http.ResponseWriter, r *http.Request, id, a
 	}
 	s.audit(r, a, "group.member_removed", "group", id, "ok", map[string]string{"agent": agentID})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// agentMigrate inicia una migración P2V directa (sin storage de backup) desde
+// un equipo físico con agente hacia Proxmox o VMware (ESXi / vCenter).
+// POST /api/v1/admin/agents/{id}/migrate
+func (s *Server) agentMigrate(w http.ResponseWriter, r *http.Request, agentID string) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	var req contracts.AgentMigrateRequest
+	if !decodeJSON(w, r, &req, maxBodyAdmin) {
+		return
+	}
+	req.TargetKind = strings.ToLower(strings.TrimSpace(req.TargetKind))
+	req.TargetInstanceID = strings.TrimSpace(req.TargetInstanceID)
+	if req.TargetKind != "proxmox" && req.TargetKind != "vmware" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_kind inválido: usa proxmox o vmware")
+		return
+	}
+	if req.TargetInstanceID == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_instance_id es obligatorio")
+		return
+	}
+
+	switch req.TargetKind {
+	case "proxmox":
+		req.TargetStorage = strings.TrimSpace(req.TargetStorage)
+		if req.TargetStorage == "" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_storage es obligatorio para migrar a Proxmox")
+			return
+		}
+		var (
+			sessionID string
+			sendJobID string
+			recvJobID string
+			errCode   = "E_VALIDATION"
+			status    = http.StatusBadRequest
+		)
+		relay := s.migrateRelay()
+		err := s.Store.Update(r.Context(), func(st *store.State) error {
+			srcAgent := st.Agents[agentID]
+			if srcAgent == nil {
+				errCode, status = "E_NOT_FOUND", http.StatusNotFound
+				return fmt.Errorf("agente origen no encontrado")
+			}
+			if srcAgent.RevokedAt != nil {
+				errCode, status = "E_CONFLICT", http.StatusConflict
+				return fmt.Errorf("el agente origen está revocado")
+			}
+			if !contracts.HasCapability(srcAgent.Capabilities, contracts.CapabilityMigratePhysicalPVE) {
+				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+				return fmt.Errorf("el agente (%s) es antiguo y no soporta migración P2V directa a Proxmox", srcAgent.Hostname)
+			}
+			dstPVE, dstAgent, derr := s.pveInstanceAgent(st, req.TargetInstanceID)
+			if derr != nil {
+				if derr == store.ErrNotFound {
+					errCode, status = "E_NOT_FOUND", http.StatusNotFound
+				}
+				return derr
+			}
+			if !contracts.HasCapability(dstAgent.Capabilities, contracts.CapabilityMigratePVEPVE) {
+				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+				return fmt.Errorf("el agente Proxmox destino (%s) es antiguo y no soporta migración directa", dstAgent.Hostname)
+			}
+
+			sendID, _ := newID()
+			recvID, _ := newID()
+			sid, serr := relay.CreateSession(srcAgent.ID, sendID, dstAgent.ID, recvID)
+			if serr != nil {
+				return serr
+			}
+			sessionID = sid
+			sendJobID = sendID
+			recvJobID = recvID
+
+			now := s.Now().UTC()
+			sendPayload, _ := json.Marshal(contracts.MigratePhysicalToPVESendJobPayload{
+				AgentID:       srcAgent.ID,
+				SessionID:     sid,
+				TargetStorage: req.TargetStorage,
+				TargetName:    strings.TrimSpace(req.TargetName),
+				Disks:         req.Disks,
+				Cores:         req.Cores,
+				MemoryMiB:     req.MemoryMiB,
+				DiskBus:       strings.TrimSpace(req.DiskBus),
+				NetBridge:     strings.TrimSpace(req.NetBridge),
+				NetModel:      strings.TrimSpace(req.NetModel),
+				NetLinkDown:   req.NetLinkDown,
+				Firmware:      strings.TrimSpace(req.Firmware),
+				TPM:           req.TPM,
+				SecureBoot:    req.SecureBoot,
+			})
+			recvPayload, _ := json.Marshal(contracts.MigratePVERecvJobPayload{
+				InstanceID:    dstPVE.ID,
+				TargetStorage: req.TargetStorage,
+				TargetVMID:    req.TargetVMID,
+				TargetName:    strings.TrimSpace(req.TargetName),
+				StartAfter:    req.StartAfter,
+				SessionID:     sid,
+				SourceJobID:   sendID,
+			})
+			st.Jobs[sendID] = &store.Job{
+				ID: sendID, Type: contracts.JobTypeMigratePhysicalToPVESend, State: store.JobPending,
+				AgentID: srcAgent.ID, Trigger: "manual",
+				Payload: sendPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+				CreatedAt: now, UpdatedAt: now,
+			}
+			st.Jobs[recvID] = &store.Job{
+				ID: recvID, Type: contracts.JobTypeMigratePVERecv, State: store.JobPending,
+				AgentID: dstAgent.ID, Trigger: "manual",
+				Payload: recvPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+				CreatedAt: now, UpdatedAt: now,
+			}
+			st.AppendJobEvent(contracts.JobEvent{JobID: sendID, Kind: "state", State: store.JobPending, At: now})
+			st.AppendJobEvent(contracts.JobEvent{JobID: recvID, Kind: "state", State: store.JobPending, At: now})
+			return nil
+		})
+		if err != nil {
+			s.problem(w, r, status, errCode, err.Error())
+			return
+		}
+		s.audit(r, a, "agent.migrate_requested", "agent", agentID, "ok",
+			map[string]string{"target_kind": "proxmox", "target_instance": req.TargetInstanceID, "session": sessionID, "send_job": sendJobID, "recv_job": recvJobID})
+		writeJSON(w, http.StatusAccepted, contracts.PVEMigrateResponse{
+			TargetKind: "proxmox",
+			SessionID:  sessionID,
+			SendJobID:  sendJobID,
+			RecvJobID:  recvJobID,
+		})
+
+	case "vmware":
+		req.TargetDatastore = strings.TrimSpace(req.TargetDatastore)
+		if req.TargetDatastore == "" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_datastore es obligatorio para migrar a VMware")
+			return
+		}
+		ctl := strings.ToLower(strings.TrimSpace(req.DiskController))
+		if ctl != "" && ctl != "lsilogicsas" && ctl != "pvscsi" && ctl != "sata" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "disk_controller inválido: usa lsilogicsas, pvscsi o sata")
+			return
+		}
+		var (
+			jobID   string
+			errCode = "E_VALIDATION"
+			status  = http.StatusBadRequest
+		)
+		err := s.Store.Update(r.Context(), func(st *store.State) error {
+			srcAgent := st.Agents[agentID]
+			if srcAgent == nil {
+				errCode, status = "E_NOT_FOUND", http.StatusNotFound
+				return fmt.Errorf("agente origen no encontrado")
+			}
+			if srcAgent.RevokedAt != nil {
+				errCode, status = "E_CONFLICT", http.StatusConflict
+				return fmt.Errorf("el agente origen está revocado")
+			}
+			if !contracts.HasCapability(srcAgent.Capabilities, contracts.CapabilityMigratePhysicalVMware) {
+				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+				return fmt.Errorf("el agente (%s) es antiguo y no soporta migración P2V directa a VMware", srcAgent.Hostname)
+			}
+			if st.VMware[req.TargetInstanceID] == nil {
+				errCode, status = "E_NOT_FOUND", http.StatusNotFound
+				return fmt.Errorf("la instancia VMware destino no existe")
+			}
+			now := s.Now().UTC()
+			payload, _ := json.Marshal(contracts.MigratePhysicalToVMwareJobPayload{
+				AgentID:          srcAgent.ID,
+				TargetInstanceID: req.TargetInstanceID,
+				TargetDatastore:  req.TargetDatastore,
+				TargetName:       strings.TrimSpace(req.TargetName),
+				Disks:            req.Disks,
+				DiskController:   ctl,
+				Network:          strings.TrimSpace(req.Network),
+				ConnectNICs:      req.ConnectNICs,
+				Firmware:         strings.TrimSpace(req.Firmware),
+				Cores:            req.Cores,
+				MemoryMiB:        req.MemoryMiB,
+				PowerOn:          req.PowerOn,
+			})
+			id, _ := newID()
+			st.Jobs[id] = &store.Job{
+				ID: id, Type: contracts.JobTypeMigratePhysicalToVMware, State: store.JobPending,
+				AgentID: srcAgent.ID, Trigger: "manual",
+				Payload: payload, MaxAttempts: 1, CreatedBy: a.auditName(),
+				CreatedAt: now, UpdatedAt: now,
+			}
+			st.AppendJobEvent(contracts.JobEvent{JobID: id, Kind: "state", State: store.JobPending, At: now})
+			jobID = id
+			return nil
+		})
+		if err != nil {
+			s.problem(w, r, status, errCode, err.Error())
+			return
+		}
+		s.audit(r, a, "agent.migrate_requested", "agent", agentID, "ok",
+			map[string]string{"target_kind": "vmware", "target_instance": req.TargetInstanceID, "job": jobID})
+		writeJSON(w, http.StatusAccepted, contracts.PVEMigrateResponse{
+			TargetKind: "vmware",
+			JobID:      jobID,
+		})
+	}
 }

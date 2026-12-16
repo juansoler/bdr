@@ -631,7 +631,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 				vmwareTarget = vt
 			}
 		}
-	} else if job.Type == contracts.JobTypeMigratePVEToVMware {
+	} else if job.Type == contracts.JobTypeMigratePVEToVMware || job.Type == contracts.JobTypeMigratePhysicalToVMware {
 		vt, terr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
 		if terr != nil {
 			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
@@ -639,6 +639,14 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 			return
 		}
 		vmwareTarget = vt
+	} else if job.Type == contracts.JobTypeMigrateVMwareToPVESend {
+		vc, verr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
+		if verr != nil {
+			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
+				"could not obtain VMware credentials for the migration source: "+verr.Error())
+			return
+		}
+		vmwareCreds = vc
 	}
 
 	batcher := newLogBatcher(a.client, job.ID, a.log)
@@ -745,6 +753,9 @@ func (a *Agent) capabilities() []string {
 		contracts.CapabilityVMware,
 		// Fase 8: backup incremental por CBT (QueryChangedDiskAreas).
 		contracts.CapabilityVMwareCBT,
+		contracts.CapabilityMigrateVMwarePVE,
+		contracts.CapabilityMigratePhysicalPVE,
+		contracts.CapabilityMigratePhysicalVMware,
 	}
 	if runtime.GOOS == "linux" {
 		caps = append(caps, contracts.CapabilityMigratePVEVMware, contracts.CapabilityMigratePVEPVE)
@@ -755,7 +766,10 @@ func (a *Agent) capabilities() []string {
 func isDirectMigrationJob(jobType string) bool {
 	return jobType == contracts.JobTypeMigratePVEToVMware ||
 		jobType == contracts.JobTypeMigratePVESend ||
-		jobType == contracts.JobTypeMigratePVERecv
+		jobType == contracts.JobTypeMigratePVERecv ||
+		jobType == contracts.JobTypeMigrateVMwareToPVESend ||
+		jobType == contracts.JobTypeMigratePhysicalToPVESend ||
+		jobType == contracts.JobTypeMigratePhysicalToVMware
 }
 
 // storageTargetFromJob extrae el destino de almacenamiento del payload

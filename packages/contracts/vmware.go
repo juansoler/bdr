@@ -25,6 +25,9 @@ const (
 	// JobTypeMigratePVEToVMware migra una VM de Proxmox directamente a
 	// ESXi/vCenter en streaming sin pasar por el storage de backup.
 	JobTypeMigratePVEToVMware = "MIGRATE_PVE_VMWARE"
+	// JobTypeMigrateVMwareToPVESend lee una VM de VMware por NFC y la envía
+	// al relay de bdr-control hacia un job MIGRATE_PVE_RECV en Proxmox.
+	JobTypeMigrateVMwareToPVESend = "MIGRATE_VMWARE_PVE_SEND"
 )
 
 // Tipos de instancia VMware.
@@ -52,6 +55,9 @@ const (
 	// CapabilityMigratePVEVMware indica que el agente soporta migrar VMs
 	// Proxmox directamente hacia VMware (ESXi/vCenter).
 	CapabilityMigratePVEVMware = "migrate:pve-vmware:v1"
+	// CapabilityMigrateVMwarePVE indica que el agente soporta migrar VMs
+	// VMware directamente hacia Proxmox vía relay en streaming.
+	CapabilityMigrateVMwarePVE = "migrate:vmware-pve:v1"
 )
 
 // VMwareJobs es el conjunto de tipos de job del proveedor VMware.
@@ -653,4 +659,55 @@ type MigratePVEToVMwareJobResult struct {
 	Consistency     string            `json:"consistency"`
 	Disks           []ImageDiskResult `json:"disks"`
 	DurationSec     float64           `json:"duration_sec"`
+}
+
+// VMwareMigrateToPVERequest es el cuerpo de POST /api/v1/admin/vmware/instances/{id}/vms/{moref}/migrate.
+type VMwareMigrateToPVERequest struct {
+	TargetInstanceID string `json:"target_instance_id"` // ID de instancia Proxmox destino
+	TargetStorage    string `json:"target_storage"`
+	TargetName       string `json:"target_name,omitempty"`
+	TargetVMID       int    `json:"target_vmid,omitempty"`
+	ConsistencyMode  string `json:"consistency_mode,omitempty"` // "shutdown" (defecto) | "snapshot" | "quiesce" | "cold"
+	OnShutdownFail   string `json:"on_shutdown_fail,omitempty"` // "" | "poweroff"
+	DiskBus          string `json:"disk_bus,omitempty"`         // "sata" | "scsi" | "virtio"
+	NetBridge        string `json:"net_bridge,omitempty"`       // p. ej. "vmbr0"
+	NetModel         string `json:"net_model,omitempty"`        // "e1000" | "virtio"
+	NetLinkDown      *bool  `json:"net_link_down,omitempty"`
+	Firmware         string `json:"firmware,omitempty"` // "" | "uefi" | "bios"
+	TPM              *bool  `json:"tpm,omitempty"`
+	SecureBoot       *bool  `json:"secure_boot,omitempty"`
+	Cores            int    `json:"cores,omitempty"`
+	MemoryMiB        int    `json:"memory_mib,omitempty"`
+	StartAfter       bool   `json:"start_after,omitempty"`
+}
+
+// MigrateVMwareToPVESendJobPayload es el payload del job MIGRATE_VMWARE_PVE_SEND.
+type MigrateVMwareToPVESendJobPayload struct {
+	InstanceID      string `json:"instance_id"` // VMware origen
+	VMMoRef         string `json:"vm_moref"`
+	VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
+	ConsistencyMode string `json:"consistency_mode,omitempty"`
+	OnShutdownFail  string `json:"on_shutdown_fail,omitempty"`
+	TargetStorage   string `json:"target_storage"`
+	TargetName      string `json:"target_name,omitempty"`
+	DiskBus         string `json:"disk_bus,omitempty"`
+	NetBridge       string `json:"net_bridge,omitempty"`
+	NetModel        string `json:"net_model,omitempty"`
+	NetLinkDown     *bool  `json:"net_link_down,omitempty"`
+	Firmware        string `json:"firmware,omitempty"`
+	TPM             *bool  `json:"tpm,omitempty"`
+	SecureBoot      *bool  `json:"secure_boot,omitempty"`
+	Cores           int    `json:"cores,omitempty"`
+	MemoryMiB       int    `json:"memory_mib,omitempty"`
+	SessionID       string `json:"session_id"`
+}
+
+// MigrateVMwareToPVESendJobResult es el resultado de MIGRATE_VMWARE_PVE_SEND.
+type MigrateVMwareToPVESendJobResult struct {
+	SessionID     string            `json:"session_id"`
+	Consistency   string            `json:"consistency"`
+	Disks         []ImageDiskResult `json:"disks"`
+	BytesSentRaw  int64             `json:"bytes_sent_raw"`
+	BytesSentWire int64             `json:"bytes_sent_wire,omitempty"`
+	DurationSec   float64           `json:"duration_sec"`
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
+	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/juansoler/bdr/packages/migratestream"
 )
 
@@ -319,6 +320,20 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 		}
 		return &pveDiskTargetFile{f: f}, func() error {
 			err := f.Close()
+			if hdr.P2V && err == nil {
+				devSz := nd.Virtual
+				if devSz <= 0 {
+					devSz = d.VirtualBytes
+				}
+				finalizeP2VDiskBoot(ctx, dev, devSz, pkgimg.Disk{
+					Index:      d.Index,
+					DevicePath: dev,
+					Table:      d.Table,
+					TotalBytes: d.VirtualBytes,
+				}, pkgimg.Manifest{
+					RestoreHints: pkgimg.RestoreHints{ExpectedFirmware: "uefi"},
+				}, p.r.Log)
+			}
 			cleanupNBD()
 			return err
 		}, nil

@@ -42,7 +42,10 @@ func (s *Server) agentVMwareCredentials(w http.ResponseWriter, r *http.Request, 
 		if j == nil || j.AgentID != agent.ID {
 			return store.ErrNotFound
 		}
-		if !contracts.IsVMwareJob(j.Type) && j.Type != contracts.JobTypeMigratePVEToVMware {
+		if !contracts.IsVMwareJob(j.Type) &&
+			j.Type != contracts.JobTypeMigratePVEToVMware &&
+			j.Type != contracts.JobTypeMigrateVMwareToPVESend &&
+			j.Type != contracts.JobTypeMigratePhysicalToVMware {
 			errAbortMsg = "el job no pertenece al proveedor VMware"
 			return fmt.Errorf("%s", errAbortMsg)
 		}
@@ -62,11 +65,11 @@ func (s *Server) agentVMwareCredentials(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 		want := vp.InstanceID
-		if j.Type == contracts.JobTypeMigratePVEToVMware {
-			// En MIGRATE_PVE_VMWARE, instance_id es el PVE origen: solo
+		if j.Type == contracts.JobTypeMigratePVEToVMware || j.Type == contracts.JobTypeMigratePhysicalToVMware {
+			// En migraciones hacia VMware, instance_id es el origen: solo
 			// existe credencial VMware para role=target.
 			if role != contracts.VMwareRoleTarget {
-				errAbortMsg = "el job de migración PVE→VMware solo entrega credenciales con role=target"
+				errAbortMsg = "el job de migración hacia VMware solo entrega credenciales con role=target"
 				return fmt.Errorf("%s", errAbortMsg)
 			}
 			want = vp.TargetInstanceID

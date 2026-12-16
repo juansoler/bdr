@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, StatusBadge, VerifyBadge, cx } from "@/components/ui";
 import { Modal } from "@/components/Modal";
-import { ApiError, api, type AgentList, type RestorePoint, type RestorePointViewList, type StorageTargetList, type VMwareInstanceList, type VMwareInstanceView, type VMwareInventorySnapshot, type VMwarePlanList, type VMwarePlanView, type VMwareVM } from "@/lib/api";import { useAuth } from "@/lib/auth";
+import { ApiError, api, type AgentList, type PVEInstanceSummary, type PVEMigrateResponse, type PVEStorageItem, type PVEStorageList, type RestorePoint, type RestorePointViewList, type StorageTargetList, type StorageTargetView, type VMwareInstanceList, type VMwareInstanceView, type VMwareInventorySnapshot, type VMwareMigrateToPVERequest, type VMwarePlanList, type VMwarePlanView, type VMwareVM } from "@/lib/api";import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
 
 const JOB_TERMINAL = ["succeeded", "failed", "canceled", "expired"];
@@ -93,6 +93,37 @@ export default function VMwarePage() {
   const [rVerify, setRVerify] = useState(true);
   const [rStart, setRStart] = useState(true);
   const [rRPKey, setRRPKey] = useState("");
+
+  // Migración directa VMware → Proxmox.
+  const [migrateFor, setMigrateFor] = useState<VMwareVM | null>(null);
+  const [pveInstances, setPveInstances] = useState<PVEInstanceSummary[]>([]);
+  const [pveStorages, setPveStorages] = useState<PVEStorageItem[]>([]);
+  const [mTargetPVE, setMTargetPVE] = useState("");
+  const [mStorage, setMStorage] = useState("");
+  const [mConsistency, setMConsistency] = useState<"shutdown" | "snapshot" | "quiesce" | "cold">("shutdown");
+  const [mName, setMName] = useState("");
+  const [mVMID, setMVMID] = useState("");
+  const [mDiskBus, setMDiskBus] = useState<"sata" | "scsi" | "virtio">("sata");
+  const [mNetBridge, setMNetBridge] = useState("vmbr0");
+  const [mNetModel, setMNetModel] = useState<"e1000" | "virtio">("e1000");
+  const [mFirmware, setMFirmware] = useState<"" | "uefi" | "bios">("");
+  const [mStartAfter, setMStartAfter] = useState(false);
+
+  useEffect(() => {
+    if (!migrateFor || !mTargetPVE || !token) {
+      setPveStorages([]);
+      return;
+    }
+    api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${mTargetPVE}/storage`, token)
+      .then((list) => {
+        const filtered = (list.items ?? []).filter((s) => s.content.includes("images"));
+        setPveStorages(filtered);
+        if (filtered.length && !filtered.some((s) => s.storage === mStorage)) {
+          setMStorage(filtered[0].storage);
+        }
+      })
+      .catch(() => setPveStorages([]));
+  }, [migrateFor, mTargetPVE, token, mStorage]);
 
   const instance = instances.find((i) => i.id === selected) ?? null;
   const vmRPs = rps
@@ -324,6 +355,59 @@ export default function VMwarePage() {
       pollJobBackground(res.job_id, tr("Restore", "Restauración"));
     });
 
+  const openMigrateToPVE = async (vm: VMwareVM) => {
+    setMigrateFor(vm);
+    setMName(`${vm.name}-pve`);
+    setMVMID("");
+    setMConsistency(vm.power_state === "poweredOff" ? "cold" : "shutdown");
+    const isWin = (vm.guest_family || vm.guest_full_name || "").toLowerCase().includes("win");
+    setMDiskBus(isWin ? "sata" : "scsi");
+    setMNetModel(isWin ? "e1000" : "virtio");
+    setMNetBridge("vmbr0");
+    setMFirmware("");
+    setMStartAfter(false);
+    try {
+      const pve = await api<{ items: PVEInstanceSummary[] }>("/api/v1/admin/proxmox/instances", token);
+      const list = pve.items ?? [];
+      setPveInstances(list);
+      if (list.length > 0 && !mTargetPVE) {
+        setMTargetPVE(list[0].instance_id);
+      }
+    } catch {
+      setPveInstances([]);
+    }
+  };
+
+  const startMigrateToPVE = () =>
+    act("migrate-pve", async () => {
+      if (!migrateFor || !instance || !mTargetPVE || !mStorage.trim()) return;
+      const body: VMwareMigrateToPVERequest = {
+        target_instance_id: mTargetPVE,
+        target_storage: mStorage.trim(),
+        target_name: mName.trim() || undefined,
+        target_vmid: mVMID.trim() ? Number(mVMID) : undefined,
+        consistency_mode: mConsistency,
+        disk_bus: mDiskBus,
+        net_bridge: mNetBridge.trim() || "vmbr0",
+        net_model: mNetModel,
+        firmware: mFirmware || undefined,
+        start_after: mStartAfter,
+      };
+      const res = await api<PVEMigrateResponse>(
+        `/api/v1/admin/vmware/instances/${instance.id}/vms/${encodeURIComponent(migrateFor.moref_id)}/migrate`,
+        token,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+      setMigrateFor(null);
+      setNotice(tr(
+        `Direct VMware→Proxmox migration queued (source job ${res.send_job_id}, target job ${res.recv_job_id}).`,
+        `Migración directa VMware→Proxmox encolada (emisor ${res.send_job_id}, receptor ${res.recv_job_id}).`,
+      ));
+      if (res.recv_job_id) {
+        pollJobBackground(res.recv_job_id, tr("Migration to Proxmox", "Migración a Proxmox"));
+      }
+    });
+
   const deleteRP = (id: string) =>
     act(`delrp-${id}`, async () => {
       await api(`/api/v1/admin/restore-points/${id}`, token!, { method: "DELETE" });
@@ -494,6 +578,9 @@ export default function VMwarePage() {
                       </Button>
                       <Button variant="ghost" onClick={() => { setRestoreFor(vm); setRRPKey(vmRPs.find((r) => r.vmware?.vm_moref === vm.moref_id)?.snapshot_id ?? ""); }} disabled={busy !== null || vmRPs.length === 0}>
                         {tr("Restore", "Restaurar")}
+                      </Button>
+                      <Button variant="ghost" onClick={() => openMigrateToPVE(vm)} disabled={busy !== null}>
+                        {tr("Migrate to Proxmox", "Migrar a Proxmox")}
                       </Button>
                     </div>
                   </td>
@@ -804,6 +891,90 @@ export default function VMwarePage() {
             </div>
           </div>
         )}
+      </Modal>
+      )}
+
+      {/* Migración directa a Proxmox */}
+      {migrateFor && (
+      <Modal kicker={tr("Direct migration", "Migración directa")} title={`${migrateFor.name} → Proxmox`} onClose={() => setMigrateFor(null)}>
+        <div className="grid gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={tr("Target Proxmox instance", "Instancia Proxmox destino")}>
+              <Select value={mTargetPVE} onChange={(e) => setMTargetPVE(e.target.value)}>
+                <option value="">{tr("— select —", "— elige —")}</option>
+                {pveInstances.map((p) => (
+                  <option key={p.instance_id} value={p.instance_id}>{p.name}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={tr("Target storage", "Storage destino")}>
+              {pveStorages.length > 0 ? (
+                <Select value={mStorage} onChange={(e) => setMStorage(e.target.value)}>
+                  {pveStorages.map((s) => (
+                    <option key={s.storage} value={s.storage}>
+                      {s.storage} ({s.type}) · {Math.round(s.avail / (1 << 30))} GiB {tr("free", "libres")}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input value={mStorage} onChange={(e) => setMStorage(e.target.value)} placeholder="local-lvm" />
+              )}
+            </Field>
+            <Field label={tr("Consistency mode", "Modo de consistencia")}>
+              <Select value={mConsistency} onChange={(e) => setMConsistency(e.target.value as "shutdown" | "snapshot" | "quiesce" | "cold")}>
+                <option value="shutdown">{tr("Cold (shut down source VM)", "En frío (apagar VM origen)")}</option>
+                <option value="snapshot">{tr("Snapshot (no downtime on source)", "Snapshot (sin corte en origen)")}</option>
+                <option value="quiesce">{tr("Quiesced snapshot (VMware Tools)", "Snapshot quiesced (VMware Tools)")}</option>
+                <option value="cold">{tr("Already powered off", "Ya apagada (cold)")}</option>
+              </Select>
+            </Field>
+            <Field label={tr("Target VM name", "Nombre en Proxmox")}>
+              <Input value={mName} onChange={(e) => setMName(e.target.value)} placeholder="vm-pve" />
+            </Field>
+            <Field label={tr("Disk bus", "Bus de disco")}>
+              <Select value={mDiskBus} onChange={(e) => setMDiskBus(e.target.value as "sata" | "scsi" | "virtio")}>
+                <option value="sata">SATA ({tr("Windows safe", "seguro Windows")})</option>
+                <option value="scsi">VirtIO SCSI ({tr("Linux / VirtIO drivers", "Linux / drivers VirtIO")})</option>
+                <option value="virtio">VirtIO Block</option>
+              </Select>
+            </Field>
+            <Field label={tr("Network model & bridge", "Modelo de red y bridge")}>
+              <div className="flex gap-2">
+                <Select value={mNetModel} onChange={(e) => setMNetModel(e.target.value as "e1000" | "virtio")}>
+                  <option value="e1000">e1000</option>
+                  <option value="virtio">virtio</option>
+                </Select>
+                <Input value={mNetBridge} onChange={(e) => setMNetBridge(e.target.value)} placeholder="vmbr0" />
+              </div>
+            </Field>
+            <Field label="Firmware">
+              <Select value={mFirmware} onChange={(e) => setMFirmware(e.target.value as "" | "uefi" | "bios")}>
+                <option value="">{tr("Auto (from VMware VM)", "Automático (según VM origen)")}</option>
+                <option value="uefi">UEFI (OVMF)</option>
+                <option value="bios">BIOS (SeaBIOS)</option>
+              </Select>
+            </Field>
+            <Field label={tr("Target VMID (optional)", "VMID destino (opcional)")}>
+              <Input value={mVMID} onChange={(e) => setMVMID(e.target.value)} placeholder={tr("Auto", "Automático")} inputMode="numeric" />
+            </Field>
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={mStartAfter} onChange={(e) => setMStartAfter(e.target.checked)} />
+            {tr("Start VM on Proxmox after migration", "Arrancar VM en Proxmox al finalizar")}
+          </label>
+          <p className="border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
+            {tr(
+              "The source VMware VM is never deleted automatically. In cold/shutdown mode it remains powered off to avoid IP/MAC conflicts; in snapshot mode changes written after the snapshot are not replicated.",
+              "La VM origen en VMware nunca se borra automáticamente. En modo frío/shutdown queda apagada para evitar conflictos de IP/MAC; en modo snapshot los cambios posteriores al snapshot no se replican.",
+            )}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setMigrateFor(null)}>{tr("Cancel", "Cancelar")}</Button>
+            <Button onClick={startMigrateToPVE} disabled={busy !== null || !mTargetPVE || !mStorage.trim()}>
+              {tr("Start migration", "Iniciar migración")}
+            </Button>
+          </div>
+        </div>
       </Modal>
       )}
 

@@ -776,7 +776,10 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			s.Logger.Info("restauración completada", "job_id", jobID, "agent_id", agent.ID)
 		}
 		if finished != nil && (req.State == store.JobFailed || req.State == store.JobCanceled) &&
-			(finished.Type == contracts.JobTypeMigratePVESend || finished.Type == contracts.JobTypeMigratePVERecv) {
+			(finished.Type == contracts.JobTypeMigratePVESend ||
+				finished.Type == contracts.JobTypeMigratePVERecv ||
+				finished.Type == contracts.JobTypeMigrateVMwareToPVESend ||
+				finished.Type == contracts.JobTypeMigratePhysicalToPVESend) {
 			reason := "el job pareja terminó en estado " + req.State
 			if req.ErrorMessage != "" {
 				reason += ": " + req.ErrorMessage

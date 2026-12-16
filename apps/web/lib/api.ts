@@ -1151,6 +1151,41 @@ export interface PVEMigrateResponse {
   recv_job_id?: string;
 }
 
+export interface VMwareMigrateToPVERequest {
+  target_instance_id: string;
+  target_storage: string;
+  target_name?: string;
+  target_vmid?: number;
+  consistency_mode?: "shutdown" | "snapshot" | "quiesce" | "cold";
+  disk_bus?: "sata" | "scsi" | "virtio";
+  net_bridge?: string;
+  net_model?: "e1000" | "virtio";
+  firmware?: "" | "uefi" | "bios";
+  start_after?: boolean;
+}
+
+export interface AgentMigrateRequest {
+  target_kind: "proxmox" | "vmware";
+  target_instance_id: string;
+  target_name?: string;
+  cores?: number;
+  memory_mib?: number;
+  firmware?: "" | "uefi" | "bios";
+  // Proxmox
+  target_storage?: string;
+  target_vmid?: number;
+  disk_bus?: "sata" | "scsi";
+  net_bridge?: string;
+  net_model?: "e1000" | "virtio";
+  start_after?: boolean;
+  // VMware
+  target_datastore?: string;
+  disk_controller?: "lsilogicsas" | "pvscsi" | "sata";
+  network?: string;
+  connect_nics?: boolean;
+  power_on?: boolean;
+}
+
 export interface StorageTargetView {
   id: string;
   name: string;

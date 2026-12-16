@@ -48,13 +48,18 @@ const (
 	JobTypePGInventory   = "PG_INVENTORY"
 	JobTypeSQLDiscover   = "SQL_DISCOVER"
 	JobTypePGDiscover    = "PG_DISCOVER"
-	JobTypeMigratePVESend = "MIGRATE_PVE_SEND"
-	JobTypeMigratePVERecv = "MIGRATE_PVE_RECV"
+	JobTypeMigratePVESend          = "MIGRATE_PVE_SEND"
+	JobTypeMigratePVERecv          = "MIGRATE_PVE_RECV"
+	JobTypeMigratePhysicalToPVESend = "MIGRATE_PHYSICAL_PVE_SEND"
+	JobTypeMigratePhysicalToVMware  = "MIGRATE_PHYSICAL_VMWARE"
 )
 
-// CapabilityMigratePVEPVE indica que el agente soporta migración directa
-// Proxmox → Proxmox mediante relay en streaming por bdr-control.
-const CapabilityMigratePVEPVE = "migrate:pve-pve:v1"
+// Capacidades de migración directa sin storage de backup.
+const (
+	CapabilityMigratePVEPVE         = "migrate:pve-pve:v1"
+	CapabilityMigratePhysicalPVE    = "migrate:physical-pve:v1"
+	CapabilityMigratePhysicalVMware = "migrate:physical-vmware:v1"
+)
 
 // Estados de job (docs/06-api.md §5).
 const (
@@ -1339,4 +1344,66 @@ type MigratePVERecvJobResult struct {
 	TargetStorage string            `json:"target_storage"`
 	Disks         []ImageDiskResult `json:"disks"`
 	DurationSec   float64           `json:"duration_sec"`
+}
+
+// AgentMigrateRequest es el cuerpo de POST /api/v1/admin/agents/{id}/migrate
+// para migrar un equipo físico (P2V directo) hacia Proxmox o VMware.
+type AgentMigrateRequest struct {
+	TargetKind       string `json:"target_kind"`                // "proxmox" | "vmware"
+	TargetInstanceID string `json:"target_instance_id"`         // ID instancia PVE o VMware
+	TargetName       string `json:"target_name,omitempty"`
+	Disks            []int  `json:"disks,omitempty"`            // vacío = todos los discos fijos
+	Cores            int    `json:"cores,omitempty"`
+	MemoryMiB        int    `json:"memory_mib,omitempty"`
+	Firmware         string `json:"firmware,omitempty"` // "" | "uefi" | "bios"
+	TPM              *bool  `json:"tpm,omitempty"`
+	SecureBoot       *bool  `json:"secure_boot,omitempty"`
+	// Proxmox:
+	TargetStorage string `json:"target_storage,omitempty"`
+	TargetVMID    int    `json:"target_vmid,omitempty"`
+	DiskBus       string `json:"disk_bus,omitempty"` // "sata" | "scsi"
+	NetBridge     string `json:"net_bridge,omitempty"`
+	NetModel      string `json:"net_model,omitempty"` // "e1000" | "virtio"
+	NetLinkDown   *bool  `json:"net_link_down,omitempty"`
+	StartAfter    bool   `json:"start_after,omitempty"`
+	// VMware:
+	TargetDatastore string `json:"target_datastore,omitempty"`
+	DiskController  string `json:"disk_controller,omitempty"` // "lsilogicsas" | "pvscsi" | "sata"
+	Network         string `json:"network,omitempty"`
+	ConnectNICs     bool   `json:"connect_nics,omitempty"`
+	PowerOn         bool   `json:"power_on,omitempty"`
+}
+
+// MigratePhysicalToPVESendJobPayload es el payload de MIGRATE_PHYSICAL_PVE_SEND.
+type MigratePhysicalToPVESendJobPayload struct {
+	AgentID       string `json:"agent_id"`
+	SessionID     string `json:"session_id"`
+	TargetStorage string `json:"target_storage"`
+	TargetName    string `json:"target_name,omitempty"`
+	Disks         []int  `json:"disks,omitempty"`
+	Cores         int    `json:"cores,omitempty"`
+	MemoryMiB     int    `json:"memory_mib,omitempty"`
+	DiskBus       string `json:"disk_bus,omitempty"`
+	NetBridge     string `json:"net_bridge,omitempty"`
+	NetModel      string `json:"net_model,omitempty"`
+	NetLinkDown   *bool  `json:"net_link_down,omitempty"`
+	Firmware      string `json:"firmware,omitempty"`
+	TPM           *bool  `json:"tpm,omitempty"`
+	SecureBoot    *bool  `json:"secure_boot,omitempty"`
+}
+
+// MigratePhysicalToVMwareJobPayload es el payload de MIGRATE_PHYSICAL_VMWARE.
+type MigratePhysicalToVMwareJobPayload struct {
+	AgentID          string `json:"agent_id"`
+	TargetInstanceID string `json:"target_instance_id"`
+	TargetDatastore  string `json:"target_datastore"`
+	TargetName       string `json:"target_name,omitempty"`
+	Disks            []int  `json:"disks,omitempty"`
+	DiskController   string `json:"disk_controller,omitempty"`
+	Network          string `json:"network,omitempty"`
+	ConnectNICs      bool   `json:"connect_nics,omitempty"`
+	Firmware         string `json:"firmware,omitempty"`
+	Cores            int    `json:"cores,omitempty"`
+	MemoryMiB        int    `json:"memory_mib,omitempty"`
+	PowerOn          bool   `json:"power_on,omitempty"`
 }

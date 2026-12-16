@@ -45,8 +45,9 @@ const (
 // DiskHeader describe un disco incluido en la migración.
 type DiskHeader struct {
 	Index        int    `json:"index"`
-	Key          string `json:"key"`           // scsi0, virtio0, efidisk0…
-	VirtualBytes int64  `json:"virtual_bytes"` // tamaño virtual exacto
+	Key          string `json:"key"`             // scsi0, virtio0, efidisk0…
+	VirtualBytes int64  `json:"virtual_bytes"`   // tamaño virtual exacto
+	Table        string `json:"table,omitempty"` // gpt | mbr (para P2V finalizeP2VDiskBoot)
 }
 
 // Header es la cabecera inicial del stream con la configuración de la VM.
@@ -54,6 +55,7 @@ type Header struct {
 	VMName string            `json:"vm_name"`
 	Config map[string]string `json:"config"`
 	Disks  []DiskHeader      `json:"disks"`
+	P2V    bool              `json:"p2v,omitempty"`
 }
 
 // DiskResult resume la transferencia/verificación de un disco.

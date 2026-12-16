@@ -206,6 +206,12 @@ func (e *Executor) Execute(ctx context.Context, job contracts.JobView, opts RunO
 		return e.executeMigratePVESend(ctx, job, opts)
 	case contracts.JobTypeMigratePVERecv:
 		return e.executeMigratePVERecv(ctx, job, opts)
+	case contracts.JobTypeMigrateVMwareToPVESend:
+		return e.executeMigrateVMwareToPVESend(ctx, job, opts)
+	case contracts.JobTypeMigratePhysicalToPVESend:
+		return e.executeMigratePhysicalToPVESend(ctx, job, opts)
+	case contracts.JobTypeMigratePhysicalToVMware:
+		return e.executeMigratePhysicalToVMware(ctx, job, opts)
 	case contracts.JobTypeVMwareTest:
 		return e.executeVMwareTest(ctx, job, opts)
 	case contracts.JobTypeVMwareInventory:
@@ -257,6 +263,15 @@ type ImageCapturer interface {
 // SetImageRunner inyecta el runner de imágenes.
 func (e *Executor) SetImageRunner(r ImageCapturer) { e.imageRunner = r }
 
+// PhysicalMigrator ejecuta migraciones P2V directas desde un equipo físico
+// hacia Proxmox o VMware sin pasar por el storage de backup.
+type PhysicalMigrator interface {
+	MigrateToPVESend(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigratePhysicalToPVESendJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigrateToVMware(ctx context.Context, vmTarget *contracts.VMwareCredentials,
+		payload contracts.MigratePhysicalToVMwareJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+}
+
 // VMOperator ejecuta backup/restore de VMs de Proxmox en el nodo PVE.
 type VMOperator interface {
 	BackupVM(ctx context.Context, creds *contracts.RepositoryCredentials,
@@ -285,6 +300,12 @@ type VMwareOperator interface {
 
 // SetVMwareRunner inyecta el runner VMware.
 func (e *Executor) SetVMwareRunner(r VMwareOperator) { e.vmwareRunner = r }
+
+// VMwareMigrator ejecuta migraciones directas desde VMware hacia Proxmox.
+type VMwareMigrator interface {
+	MigrateToPVESend(ctx context.Context, creds *contracts.VMwareCredentials, stream MigrateStreamClient,
+		payload contracts.MigrateVMwareToPVESendJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+}
 
 // LXOperator ejecuta backup/restore de contenedores LXC de Proxmox en el
 // nodo PVE (opcional: agentes antiguos sin soporte responden E_JOB_TYPE).
@@ -405,6 +426,51 @@ func (e *Executor) executeMigratePVERecv(ctx context.Context, job contracts.JobV
 		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
 	return m.MigratePVERecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigrateVMwareToPVESend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m, ok := e.vmwareRunner.(VMwareMigrator)
+	if !ok || m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support VMware-to-Proxmox migration"}
+	}
+	var payload contracts.MigrateVMwareToPVESendJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigrateToPVESend(ctx, opts.VMware, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePhysicalToPVESend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m, ok := e.imageRunner.(PhysicalMigrator)
+	if !ok || m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support direct physical-to-Proxmox migration"}
+	}
+	var payload contracts.MigratePhysicalToPVESendJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigrateToPVESend(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePhysicalToVMware(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	m, ok := e.imageRunner.(PhysicalMigrator)
+	if !ok || m == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support direct physical-to-VMware migration"}
+	}
+	var payload contracts.MigratePhysicalToVMwareJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return m.MigrateToVMware(ctx, opts.VMwareTarget, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
 	})
