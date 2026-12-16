@@ -209,12 +209,22 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 // criptográfico del host. Es el PRE-VUELO del vTPM: sin un key provider
 // operativo, el CreateVM/ReconfigVM con vTPM falla — y sin este chequeo el
 // fallo llegaría tras haber subido los discos (horas de transferencia).
+//
+// La generación de claves (GenerateKey) es un método del gestor KMIP del
+// VCENTER: un host ESXi gestionado por vCenter no la expone en su propio
+// /sdk (su gestor es HostCryptoManager), aunque reciba las claves
+// distribuidas. Por eso, si el destino es un host ESXi directo, el error
+// redirige al operador a restaurar a través de una instancia vCenter.
 func (c *Client) GenerateCryptoKey(ctx context.Context) (string, error) {
+	if c.Type() == "esxi" {
+		return "", Errorf(CodeCreate,
+			"el destino es un host ESXi gestionado por un vCenter: la generación de claves para el vTPM es un servicio del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
+	}
 	km := crypto.NewManagerKmip(c.vim())
 	keyID, err := km.GenerateKey(ctx, "")
 	if err != nil {
 		return "", Errorf(CodeCreate,
-			"el host no tiene un key provider operativo para el vTPM: configúralo en el ESXi (Manage → Security & Compliance → Key Management, proveedor nativo por defecto y claves generadas) o desmarca el vTPM en el asistente: %v", err)
+			"el vCenter no tiene un key provider operativo para el vTPM: configúralo en el vCenter (Datastore → Key Management → proveedor nativo como predeterminado y claves generadas) o desmarca el vTPM en el asistente: %v", err)
 	}
 	return keyID, nil
 }

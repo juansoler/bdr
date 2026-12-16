@@ -4,6 +4,20 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.9] - 2026-12-16
+
+### Corregido
+
+- **Cross: el pre-vuelo del vTPM contra un host ESXi gestionado por vCenter
+  fallaba con un error críptico** (`The request refers to an unexpected or
+  unknown type`): la generación de claves (`GenerateKey`) es un método del
+  gestor KMIP del **vCenter** — el host gestionado no la expone en su propio
+  /sdk aunque reciba las claves distribuidas. Ahora el pre-vuelo redirige con
+  un mensaje claro: restaura a través de una instancia apuntada al vCenter
+  (la VM se creará en uno de sus hosts) o desmarca el vTPM. Contra vCenter,
+  el error del key provider también menciona su ubicación exacta (Datastores
+  → Key Management → proveedor nativo por defecto + claves generadas).
+
 ## [0.25.8] - 2026-12-15
 
 ### Corregido
