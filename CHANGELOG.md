@@ -4,6 +4,17 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.25.10] - 2026-12-16
+
+### Añadido
+
+- **Panel VMware: editar y eliminar instancias**. Cada tarjeta de instancia
+  muestra botones Editar/Eliminar (además del test de conexión). La edición
+  prellena nombre/URL/usuario/agent/NFC, permite cambiar contraseña (vacía =
+  conservar la sellada) y CA PEM (vacía = conservar la guardada). El borrado
+  pide confirmación y avisa de que los puntos de restauración registrados
+  permanecen en el catálogo aunque la instancia desaparezca.
+
 ## [0.25.9] - 2026-12-16
 
 ### Corregido

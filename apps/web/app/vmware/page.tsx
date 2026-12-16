@@ -46,8 +46,9 @@ export default function VMwarePage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  // Alta de instancia.
+  // Alta/edición de instancia.
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [fName, setFName] = useState("");
   const [fURL, setFURL] = useState("");
   const [fUser, setFUser] = useState("");
@@ -56,6 +57,7 @@ export default function VMwarePage() {
   const [fCAPEM, setFCAPEM] = useState("");
   const [fAgent, setFAgent] = useState("");
   const [fNFC, setFNFC] = useState("2");
+  const [deleteInstance_, setDeleteInstance_] = useState<VMwareInstanceView | null>(null);
 
   // Planes programados.
   const [planOpen, setPlanOpen] = useState(false);
@@ -205,20 +207,57 @@ export default function VMwarePage() {
 
   // --- Acciones ---
 
-  const createInstance = () =>
+  const openCreate = () => {
+    setEditingId(null);
+    setFName(""); setFURL(""); setFUser(""); setFPass(""); setFCAPEM(""); setFAgent(""); setFNFC("2");
+    setFVerifyTLS(true);
+    setCreateOpen(true);
+  };
+
+  const openEdit = (i: VMwareInstanceView) => {
+    setEditingId(i.id);
+    setFName(i.name); setFURL(i.url); setFUser(i.username); setFPass("");
+    setFVerifyTLS(i.verify_tls); setFCAPEM(""); setFAgent(i.agent_id || ""); setFNFC(String(i.max_concurrent_nfc ?? 2));
+    setCreateOpen(true);
+  };
+
+  const saveInstance = () =>
     act("create", async () => {
-      await api<{ id: string }>("/api/v1/admin/vmware/instances", token!, {
-        method: "POST",
-        body: JSON.stringify({
-          name: fName.trim(), url: fURL.trim(), username: fUser.trim(),
-          password: fPass, verify_tls: fVerifyTLS, ca_pem: fCAPEM || undefined,
-          agent_id: fAgent || undefined, max_concurrent_nfc: Number(fNFC) || 2,
-        }),
-      });
+      const body = {
+        name: fName.trim(), url: fURL.trim(), username: fUser.trim(),
+        password: fPass || undefined, verify_tls: fVerifyTLS,
+        ca_pem: fCAPEM || undefined,
+        agent_id: fAgent || undefined, max_concurrent_nfc: Number(fNFC) || 2,
+      };
+      if (editingId) {
+        if (!fPass) delete (body as Record<string, unknown>).password; // vacío = conservar la sellada
+        await api(`/api/v1/admin/vmware/instances/${editingId}`, token!, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        });
+        setNotice(tr("Instance updated.", "Instancia actualizada."));
+      } else {
+        await api<{ id: string }>("/api/v1/admin/vmware/instances", token!, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        setNotice(tr("Instance created.", "Instancia creada."));
+      }
       setCreateOpen(false);
+      setEditingId(null);
       setFName(""); setFURL(""); setFUser(""); setFPass(""); setFCAPEM(""); setFAgent("");
-      setNotice(tr("Instance created.", "Instancia creada."));
       await load();
+    });
+
+  const removeInstance = () =>
+    act("del-instance", async () => {
+      if (!deleteInstance_) return;
+      await api(`/api/v1/admin/vmware/instances/${deleteInstance_.id}`, token!, { method: "DELETE" });
+      if (selected === deleteInstance_.id) setSelected("");
+      setNotice(tr("Instance deleted.", "Instancia eliminada."));
+      setDeleteInstance_(null);
+      await load();
+      loadDetail();
     });
 
   const testInstance = (id: string) =>
@@ -233,15 +272,6 @@ export default function VMwarePage() {
       const res = await api<{ job_id: string }>(`/api/v1/admin/vmware/instances/${id}/inventory`, token!, { method: "POST" });
       setNotice(tr("Inventory refresh queued.", "Refresco de inventario en cola."));
       pollJobBackground(res.job_id, tr("Inventory", "Inventario"));
-    });
-
-  const deleteInstance = (id: string) =>
-    act(`del-${id}`, async () => {
-      await api(`/api/v1/admin/vmware/instances/${id}`, token!, { method: "DELETE" });
-      if (selected === id) setSelected("");
-      setNotice(tr("Instance deleted.", "Instancia eliminada."));
-      await load();
-      loadDetail();
     });
 
   const startBackup = () =>
@@ -346,7 +376,7 @@ export default function VMwarePage() {
         <h2 className="font-mono text-[10px] uppercase tracking-widest2 text-signal/80">
           {tr("VMware instances", "Instancias VMware")}
         </h2>
-        <Button onClick={() => setCreateOpen(true)} disabled={busy !== null}>
+        <Button onClick={() => openCreate()} disabled={busy !== null}>
           {tr("New instance", "Nueva instancia")}
         </Button>
       </div>
@@ -358,11 +388,14 @@ export default function VMwarePage() {
       ) : (
         <div className="grid gap-2">
           {instances.map((i) => (
-            <button
+            <div
               key={i.id}
               onClick={() => setSelected(i.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter") setSelected(i.id); }}
               className={cx(
-                "flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-3 text-left transition",
+                "flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-3 text-left transition",
                 selected === i.id ? "border-signal bg-signal/5" : "border-line hover:border-signal/50",
               )}
             >
@@ -374,7 +407,15 @@ export default function VMwarePage() {
                 <StatusBadge status={i.last_check === "ok" ? "online" : "offline"} />
               )}
               {i.last_version && <span className="text-xs opacity-70">{i.last_type} {i.last_version}</span>}
-            </button>
+              <div className="ml-auto flex gap-1" onClick={(e) => e.stopPropagation()}>
+                <Button size="sm" variant="ghost" onClick={() => openEdit(i)} disabled={busy !== null}>
+                  {tr("Edit", "Editar")}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => setDeleteInstance_(i)} disabled={busy !== null}>
+                  {tr("Delete", "Eliminar")}
+                </Button>
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -394,7 +435,7 @@ export default function VMwarePage() {
           <Button variant="ghost" onClick={() => testInstance(instance.id)} disabled={busy !== null}>
             {tr("Test connection", "Probar conexión")}
           </Button>
-          <Button variant="ghost" onClick={() => deleteInstance(instance.id)} disabled={busy !== null}>
+          <Button variant="ghost" onClick={() => setDeleteInstance_(instance)} disabled={busy !== null}>
             {tr("Delete", "Eliminar")}
           </Button>
         </div>
@@ -627,9 +668,13 @@ export default function VMwarePage() {
         </>
       )}
 
-      {/* Alta de instancia */}
+      {/* Alta/edición de instancia */}
       {createOpen && (
-      <Modal kicker={tr("VMware", "VMware")} title={tr("New instance", "Nueva instancia")} onClose={() => setCreateOpen(false)}>
+      <Modal
+        kicker={tr("VMware", "VMware")}
+        title={editingId ? tr("Edit instance", "Editar instancia") : tr("New instance", "Nueva instancia")}
+        onClose={() => { setCreateOpen(false); setEditingId(null); }}
+      >
         <div className="grid gap-3">
           <Field label={tr("Name", "Nombre")}><Input value={fName} onChange={(e) => setFName(e.target.value)} placeholder="esxi-lab" /></Field>
           <Field label="URL (SDK)">
@@ -638,7 +683,7 @@ export default function VMwarePage() {
           <Field label={tr("User", "Usuario")}>
             <Input value={fUser} onChange={(e) => setFUser(e.target.value)} placeholder="root | bdr-backup@vsphere.local" />
           </Field>
-          <Field label={tr("Password", "Contraseña")}>
+          <Field label={tr("Password", "Contraseña")} hint={editingId ? tr("Empty = keep the stored password", "Vacío = conservar la guardada") : undefined}>
             <Input type="password" value={fPass} onChange={(e) => setFPass(e.target.value)} />
           </Field>
           <label className="flex items-center gap-2 text-sm">
@@ -646,7 +691,11 @@ export default function VMwarePage() {
             {tr("Verify TLS certificate", "Validar certificado TLS")}
           </label>
           {fVerifyTLS && (
-            <Field label={tr("CA PEM (optional)", "CA PEM (opcional)")}>
+            <Field label={tr("CA PEM (optional)", "CA PEM (opcional)")} hint={
+              editingId && instances.find((i) => i.id === editingId)?.has_ca
+                ? tr("A CA is already stored: leave empty to keep it.", "Ya hay una CA guardada: deja vacío para conservarla.")
+                : undefined
+            }>
               <textarea className="w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm" rows={4}
                 value={fCAPEM} onChange={(e) => setFCAPEM(e.target.value)}
                 placeholder={tr("Certificate of the CA that signs the ESXi/vCenter certificate", "Certificado de la CA que firma el certificado de ESXi/vCenter")} />
@@ -670,9 +719,33 @@ export default function VMwarePage() {
             <Input value={fNFC} onChange={(e) => setFNFC(e.target.value)} inputMode="numeric" />
           </Field>
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setCreateOpen(false)}>{tr("Cancel", "Cancelar")}</Button>
-            <Button onClick={createInstance} disabled={busy !== null || !fName.trim() || !fURL.trim() || !fUser.trim() || !fPass}>
-              {tr("Create", "Crear")}
+            <Button variant="ghost" onClick={() => { setCreateOpen(false); setEditingId(null); }}>{tr("Cancel", "Cancelar")}</Button>
+            <Button
+              onClick={saveInstance}
+              disabled={busy !== null || !fName.trim() || !fURL.trim() || !fUser.trim() || (!editingId && !fPass)}
+            >
+              {editingId ? tr("Save", "Guardar") : tr("Create", "Crear")}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      )}
+
+      {/* Confirmación de borrado de instancia */}
+      {deleteInstance_ && (
+      <Modal kicker={tr("VMware", "VMware")} title={tr("Delete instance", "Eliminar instancia")} onClose={() => setDeleteInstance_(null)}>
+        <div className="grid gap-3">
+          <p className="text-sm opacity-80">
+            {tr(
+              "Remove the VMware instance from the panel? Its registered restore points stay in the catalog, but backups/restore/inventory can no longer run against it until re-registered.",
+              "¿Quitar la instancia VMware del panel? Sus puntos de restauración registrados permanecen en el catálogo, pero no se podrán lanzar backups/restore/inventario contra ella hasta que se vuelva a registrar.",
+            )}
+          </p>
+          <p className="font-medium">{deleteInstance_.name} · {deleteInstance_.url}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDeleteInstance_(null)}>{tr("Cancel", "Cancelar")}</Button>
+            <Button variant="danger" onClick={removeInstance} disabled={busy !== null}>
+              {tr("Delete", "Eliminar")}
             </Button>
           </div>
         </div>
