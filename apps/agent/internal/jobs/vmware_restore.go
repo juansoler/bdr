@@ -419,7 +419,7 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	// subir nada (el fallo de cifrado llegaría tras horas de transferencia).
 	hasTPM := payload.TPM != nil && *payload.TPM && manifest.VMware != nil && manifest.VMware.TPM
 	if hasTPM {
-		if err := t.HasDefaultKeyProvider(ctx); err != nil {
+		if _, err := t.DefaultKeyProviderID(ctx); err != nil {
 			return nil, toCodeError(err)
 		}
 		progress(3, "key provider predeterminado operativo: la VM se cifrará para el vTPM", 0)

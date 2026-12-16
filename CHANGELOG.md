@@ -4,6 +4,18 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.1] - 2026-12-16
+
+### Corregido
+
+- **Cross: el cifrado para el vTPM fallaba con `spec.vmProfile`**: el
+  `CryptoSpecEncrypt` llevaba el KeyId vacío pero SIN el `ProviderId` — con
+  Native Key Providers el KeyId va vacío (vCenter deriva la clave en el
+  momento del cifrado, como hace su UI) y el proveedor se indica en
+  `ProviderId`. Ahora se resuelve el key provider PREDOMINANTE y se envía en
+  el spec. Además el gofmt de los ficheros de migración (v0.26/v0.27) queda
+  aplicado para el CI.
+
 ## [0.27.0] - 2026-12-16
 
 ### Añadido

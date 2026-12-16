@@ -6,10 +6,10 @@
 //   - Magic (4B): "BDRM" + Version (1B): 0x01
 //   - Header JSON: uint32 len + JSON(Header)
 //   - Secuencia de frames:
-//     * FrameData     (0x01): diskIndex(u16), offset(u64), rawLen(u32), compLen(u32), zstd(data)
-//     * FrameZero     (0x02): diskIndex(u16), offset(u64), zeroLen(u64)
-//     * FrameDiskDone (0x03): diskIndex(u16), sha256([32]byte)
-//     * FrameEOF      (0x04)
+//   - FrameData     (0x01): diskIndex(u16), offset(u64), rawLen(u32), compLen(u32), zstd(data)
+//   - FrameZero     (0x02): diskIndex(u16), offset(u64), zeroLen(u64)
+//   - FrameDiskDone (0x03): diskIndex(u16), sha256([32]byte)
+//   - FrameEOF      (0x04)
 package migratestream
 
 import (

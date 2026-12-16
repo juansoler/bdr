@@ -29,27 +29,27 @@ const (
 
 // Tipos de job.
 const (
-	JobTypeBackupFile    = "BACKUP_FILE"
-	JobTypeRestoreFile   = "RESTORE_FILE"
-	JobTypeBackupImage   = "BACKUP_IMAGE"
-	JobTypeBackupVM      = "BACKUP_VM"
-	JobTypeRestoreVM     = "RESTORE_VM"
-	JobTypeBackupLXC     = "BACKUP_LXC"
-	JobTypeRestoreLXC    = "RESTORE_LXC"
-	JobTypeSQLBackup     = "SQL_BACKUP"
-	JobTypeSQLRestore    = "SQL_RESTORE"
-	JobTypeSQLVerify     = "SQL_VERIFY"
-	JobTypeSQLInventory  = "SQL_INVENTORY"
-	JobTypeSQLCheckDB    = "SQL_CHECKDB"
-	JobTypeSQLCertBackup = "SQL_CERTBACKUP"
-	JobTypePGDump        = "PG_DUMP"
-	JobTypePGRestore     = "PG_RESTORE"
-	JobTypePGVerify      = "PG_VERIFY"
-	JobTypePGInventory   = "PG_INVENTORY"
-	JobTypeSQLDiscover   = "SQL_DISCOVER"
-	JobTypePGDiscover    = "PG_DISCOVER"
-	JobTypeMigratePVESend          = "MIGRATE_PVE_SEND"
-	JobTypeMigratePVERecv          = "MIGRATE_PVE_RECV"
+	JobTypeBackupFile               = "BACKUP_FILE"
+	JobTypeRestoreFile              = "RESTORE_FILE"
+	JobTypeBackupImage              = "BACKUP_IMAGE"
+	JobTypeBackupVM                 = "BACKUP_VM"
+	JobTypeRestoreVM                = "RESTORE_VM"
+	JobTypeBackupLXC                = "BACKUP_LXC"
+	JobTypeRestoreLXC               = "RESTORE_LXC"
+	JobTypeSQLBackup                = "SQL_BACKUP"
+	JobTypeSQLRestore               = "SQL_RESTORE"
+	JobTypeSQLVerify                = "SQL_VERIFY"
+	JobTypeSQLInventory             = "SQL_INVENTORY"
+	JobTypeSQLCheckDB               = "SQL_CHECKDB"
+	JobTypeSQLCertBackup            = "SQL_CERTBACKUP"
+	JobTypePGDump                   = "PG_DUMP"
+	JobTypePGRestore                = "PG_RESTORE"
+	JobTypePGVerify                 = "PG_VERIFY"
+	JobTypePGInventory              = "PG_INVENTORY"
+	JobTypeSQLDiscover              = "SQL_DISCOVER"
+	JobTypePGDiscover               = "PG_DISCOVER"
+	JobTypeMigratePVESend           = "MIGRATE_PVE_SEND"
+	JobTypeMigratePVERecv           = "MIGRATE_PVE_RECV"
 	JobTypeMigratePhysicalToPVESend = "MIGRATE_PHYSICAL_PVE_SEND"
 	JobTypeMigratePhysicalToVMware  = "MIGRATE_PHYSICAL_VMWARE"
 )
@@ -1328,12 +1328,12 @@ type MigratePVERecvJobPayload struct {
 
 // MigratePVESendJobResult es el resultado de MIGRATE_PVE_SEND.
 type MigratePVESendJobResult struct {
-	SessionID        string            `json:"session_id"`
-	Consistency      string            `json:"consistency"`
-	Disks            []ImageDiskResult `json:"disks"`
-	BytesSentRaw     int64             `json:"bytes_sent_raw"`
-	BytesSentWire    int64             `json:"bytes_sent_wire,omitempty"`
-	DurationSec      float64           `json:"duration_sec"`
+	SessionID     string            `json:"session_id"`
+	Consistency   string            `json:"consistency"`
+	Disks         []ImageDiskResult `json:"disks"`
+	BytesSentRaw  int64             `json:"bytes_sent_raw"`
+	BytesSentWire int64             `json:"bytes_sent_wire,omitempty"`
+	DurationSec   float64           `json:"duration_sec"`
 }
 
 // MigratePVERecvJobResult es el resultado de MIGRATE_PVE_RECV.
@@ -1349,10 +1349,10 @@ type MigratePVERecvJobResult struct {
 // AgentMigrateRequest es el cuerpo de POST /api/v1/admin/agents/{id}/migrate
 // para migrar un equipo físico (P2V directo) hacia Proxmox o VMware.
 type AgentMigrateRequest struct {
-	TargetKind       string `json:"target_kind"`                // "proxmox" | "vmware"
-	TargetInstanceID string `json:"target_instance_id"`         // ID instancia PVE o VMware
+	TargetKind       string `json:"target_kind"`        // "proxmox" | "vmware"
+	TargetInstanceID string `json:"target_instance_id"` // ID instancia PVE o VMware
 	TargetName       string `json:"target_name,omitempty"`
-	Disks            []int  `json:"disks,omitempty"`            // vacío = todos los discos fijos
+	Disks            []int  `json:"disks,omitempty"` // vacío = todos los discos fijos
 	Cores            int    `json:"cores,omitempty"`
 	MemoryMiB        int    `json:"memory_mib,omitempty"`
 	Firmware         string `json:"firmware,omitempty"` // "" | "uefi" | "bios"

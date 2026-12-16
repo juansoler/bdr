@@ -205,41 +205,51 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 	return c.findVMByName(ctx, finalName)
 }
 
-// HasDefaultKeyProvider comprueba que el vCenter tiene un key provider
-// marcado como PREDOMINANTE. Es el PRE-VUELO del vTPM: sin él, el
-// ReconfigVM de cifrado falla — y sin este chequeo el fallo llegaría tras
-// haber subido los discos (horas de transferencia).
+// DefaultKeyProviderID devuelve el id del key provider marcado como
+// PREDOMINANTE en el vCenter. Es el PRE-VUELO del vTPM: sin proveedor
+// predeterminado el ReconfigVM de cifrado falla — y sin este chequeo el
+// fallo llegaría tras haber subido los discos (horas de transferencia).
 //
 // La generación de claves (GenerateKey) NO aplica a Native Key Providers
 // ("Cannot generate keys with native key provider"): el cifrado de la VM
-// usa el CryptoSpecEncrypt con KeyId VACÍO y vCenter deriva la clave del
-// proveedor predeterminado (como hace la UI al crear VMs con vTPM).
-func (c *Client) HasDefaultKeyProvider(ctx context.Context) error {
+// usa el CryptoSpecEncrypt con KeyId VACÍO + ProviderId (el proveedor
+// predeterminado) y vCenter deriva la clave en el momento del cifrado —
+// el mismo flujo que la UI de vCenter al añadir vTPM a una VM.
+func (c *Client) DefaultKeyProviderID(ctx context.Context) (string, error) {
 	if c.Type() == "esxi" {
-		return Errorf(CodeCreate,
+		return "", Errorf(CodeCreate,
 			"el destino es un host ESXi gestionado por un vCenter: el cifrado y el vTPM son servicios del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
 	}
 	km := crypto.NewManagerKmip(c.vim())
 	id, err := km.GetDefaultKmsClusterID(ctx, nil, true)
 	if err != nil {
-		return Errorf(CodeCreate,
+		return "", Errorf(CodeCreate,
 			"no se pudo consultar el key provider predeterminado del vCenter (Datastores → Key Management): %v", err)
 	}
 	if strings.TrimSpace(id) == "" {
-		return Errorf(CodeCreate,
+		return "", Errorf(CodeCreate,
 			"el vCenter no tiene un key provider marcado como PREDOMINANTE: en Datastores → Key Management marca tu proveedor (p. ej. el Native Key Provider) como predeterminado (Set as default), o desmarca el vTPM en el asistente")
 	}
-	return nil
+	return id, nil
 }
 
 // EncryptVM reconfigura la VM con CryptoSpecEncrypt (paso previo OBLIGATORIO
 // para poder añadir un vTPM: "The virtual machine must be encrypted in order
-// to add a Trusted Platform Module"). Con KeyId VACÍO vCenter deriva la clave
-// del key provider predeterminado (incluido el Native Key Provider).
+// to add a Trusted Platform Module"). Con Native/Trusted Key Providers el
+// KeyId va VACÍO (la clave se genera en el momento del cifrado) y el
+// proveedor se indica en ProviderId; sin ProviderId vCenter no sabe qué
+// proveedor usar y rechaza el spec (spec.vmProfile).
 func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error {
+	providerID, err := c.DefaultKeyProviderID(ctx)
+	if err != nil {
+		return err
+	}
 	spec := types.VirtualMachineConfigSpec{
 		Crypto: &types.CryptoSpecEncrypt{
-			CryptoKeyId: types.CryptoKeyId{KeyId: ""},
+			CryptoKeyId: types.CryptoKeyId{
+				KeyId:      "",
+				ProviderId: &types.KeyProviderId{Id: providerID},
+			},
 		},
 	}
 	task, err := vm.Reconfigure(ctx, spec)

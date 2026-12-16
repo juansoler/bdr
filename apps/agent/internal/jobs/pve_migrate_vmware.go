@@ -175,15 +175,15 @@ func (r *VMRunner) migratePVEToVMwareWithDeps(
 	}
 
 	synthPayload := contracts.RestoreVMwareJobPayload{
-		TargetInstanceID: payload.TargetInstanceID,
-		TargetDatastore:  payload.TargetDatastore,
-		TargetName:       payload.TargetName,
-		DiskController:   payload.DiskController,
-		Network:          payload.Network,
+		TargetInstanceID:  payload.TargetInstanceID,
+		TargetDatastore:   payload.TargetDatastore,
+		TargetName:        payload.TargetName,
+		DiskController:    payload.DiskController,
+		Network:           payload.Network,
 		ConnectNICsOnBoot: payload.ConnectNICs,
-		Firmware:         payload.Firmware,
-		Cores:            payload.Cores,
-		MemoryMiB:        payload.MemoryMiB,
+		Firmware:          payload.Firmware,
+		Cores:             payload.Cores,
+		MemoryMiB:         payload.MemoryMiB,
 	}
 	vmMeta, err := synthesizeCrossToVMware(manifest, synthPayload)
 	if err != nil {
