@@ -4,6 +4,17 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.28.1] - 2026-12-17
+
+### Corregido
+
+- **Proxmox (`MigratePVERecv`): bloqueo `--lock migrate` después de adjuntar
+  los discos** (`E_VM_CREATE: --scsi0=...: qm: VM is locked (migrate)`): el
+  bloqueo `migrate` se aplicaba tras `qm create` pero antes de `qm set` para
+  adjuntar los discos, impidiendo crear los volúmenes. Ahora `--lock migrate`
+  se aplica tras adjuntar todos los discos y `qm unlock` se ejecuta antes de
+  reaplicar `--boot=`.
+
 ## [0.28.0] - 2026-12-17
 
 ### Añadido

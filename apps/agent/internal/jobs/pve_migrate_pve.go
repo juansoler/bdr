@@ -265,10 +265,6 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 	}
 
 	locked := false
-	if _, lerr := runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--lock", "migrate"); lerr == nil {
-		locked = true
-	}
-
 	destroy := func(reason string) {
 		if locked {
 			_, _ = runProbe(30, "qm", "unlock", strconv.Itoa(targetVMID))
@@ -297,6 +293,9 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 	if derr != nil {
 		destroy("could not resolve created VM disks")
 		return 0, "", nil, nil, nil, &CodeError{Code: "E_VM_DISKS", Message: derr.Error()}
+	}
+	if _, lerr := runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--lock", "migrate"); lerr == nil {
+		locked = true
 	}
 	byKey := make(map[string]vmDisk, len(newDisks))
 	for _, nd := range newDisks {
@@ -340,12 +339,12 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 	}
 
 	finFn := func() error {
-		if bootCfg := strings.TrimSpace(hdr.Config["boot"]); bootCfg != "" {
-			_, _ = runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--boot="+bootCfg)
-		}
 		if locked {
 			_, _ = runProbe(30, "qm", "unlock", strconv.Itoa(targetVMID))
 			locked = false
+		}
+		if bootCfg := strings.TrimSpace(hdr.Config["boot"]); bootCfg != "" {
+			_, _ = runProbe(30, "qm", "set", strconv.Itoa(targetVMID), "--boot="+bootCfg)
 		}
 		if payload.StartAfter {
 			if _, serr := runProbe(120, "qm", "start", strconv.Itoa(targetVMID)); serr != nil {
