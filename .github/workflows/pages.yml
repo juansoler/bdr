@@ -18,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "apps/docs/**"
       - "scripts/build-site.sh"
       - ".github/workflows/pages.yml"
       - "packages/version/version.go"
@@ -41,8 +42,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
+
       - name: Generar el sitio
         run: ./scripts/build-site.sh
+
+      # Portal de documentación (Astro Starlight): compila con el validador de
+      # enlaces internos y se ensambla bajo _site/docs/. Los enlaces del
+      # contenido llevan el prefijo /bdr/docs/ incrustado: si se cambia
+      # PAGES_DOCS_BASE hay que reescribir ese prefijo en apps/docs/src/content.
+      - name: Compilar la documentación
+        working-directory: apps/docs
+        env:
+          DOCS_SITE: ${{ vars.PAGES_SITE || 'https://juansoler.github.io' }}
+          DOCS_BASE: ${{ vars.PAGES_DOCS_BASE || '/bdr/docs' }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Ensamblar el artefacto (landing + docs)
+        run: |
+          mkdir -p _site/docs
+          cp -R apps/docs/dist/. _site/docs/
+          touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
 

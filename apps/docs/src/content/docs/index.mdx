@@ -1,0 +1,54 @@
+---
+title: BDR Self-Hosted Documentation
+description: Install, deploy and operate BDR — self-hosted backup and disaster recovery with client-side encryption and verified restores.
+template: splash
+hero:
+  tagline: Backup and disaster recovery you own end to end. Full images, files, VMs and databases on your own infrastructure, with client-side encryption and verified restores.
+  actions:
+    - text: Deploy with Docker
+      link: /bdr/docs/quick-start/docker/
+      icon: right-arrow
+    - text: Install the binary
+      link: /bdr/docs/quick-start/binary-install/
+      icon: download
+      variant: secondary
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+BDR is a single-binary control plane (`bdr-control`) and multi-platform agents
+(`bdr-agent`) that orchestrate proven open source components — **Kopia** for
+files, **Proxmox Backup Server** for VMs, the **vSphere API** for VMware, VSS,
+LVM, Btrfs and ZFS for consistency — as one product: one panel, one scheduler,
+one API. All releases are signed with Ed25519 and the server *notifies* you of
+updates; you decide when to apply them.
+
+<CardGrid stagger>
+	<Card title="Deploy and secure" icon="rocket">
+		[Production stack with Docker Compose](/bdr/docs/deployment/production/), the
+		[security model](/bdr/docs/deployment/security/) — mTLS, RBAC, key custody — and
+		the [signed update channel](/bdr/docs/deployment/upgrades/).
+	</Card>
+	<Card title="Protect your workloads" icon="server">
+		[Windows files &amp; VSS](/bdr/docs/workloads/files-vss/),
+		[SQL Server](/bdr/docs/workloads/sql-server/), [PostgreSQL](/bdr/docs/workloads/postgresql/),
+		[Proxmox](/bdr/docs/workloads/proxmox/), [VMware ESXi/vCenter](/bdr/docs/workloads/vmware/)
+		and [bare metal &amp; rescue ISO](/bdr/docs/workloads/bare-metal/).
+	</Card>
+	<Card title="Store and recover" icon="database">
+		[Storage engines](/bdr/docs/recovery/storage-engines/) with dedup and Object Lock,
+		[GFS retention](/bdr/docs/recovery/retention/), [restore procedures](/bdr/docs/recovery/restore/)
+		and [recoverability verification](/bdr/docs/recovery/verification/).
+	</Card>
+	<Card title="Reference" icon="open-book">
+		[Environment variables](/bdr/docs/reference/environment/),
+		[agent configuration](/bdr/docs/reference/agent-config/),
+		[REST API](/bdr/docs/reference/api/) and the [`bdrctl` CLI](/bdr/docs/reference/cli/).
+	</Card>
+</CardGrid>
+
+:::tip[Where to start]
+If you already have a Linux server and 15 minutes, follow
+[Deploy with Docker](/bdr/docs/quick-start/docker/) — it ends with your first backup
+from an agent.
+:::

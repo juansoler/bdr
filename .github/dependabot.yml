@@ -66,6 +66,21 @@ updates:
         patterns: ["*"]
         update-types: ["patch", "minor"]
 
+  # Portal de documentación (Astro Starlight).
+  - package-ecosystem: npm
+    directory: /apps/docs
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      scope: deps
+    groups:
+      npm-patch-minor:
+        patterns: ["*"]
+        update-types: ["patch", "minor"]
+
   # Actions de los workflows de CI, Release y Pages.
   - package-ecosystem: github-actions
     directory: /

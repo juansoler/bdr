@@ -90,8 +90,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
       - name: Generar el sitio
         run: ./scripts/build-site.sh
+      # El portal de docs se compila igual que en Pages (mismo base) y su
+      # validador de enlaces internos falla el job si algo se rompe.
+      - name: Compilar la documentación
+        working-directory: apps/docs
+        env:
+          DOCS_SITE: https://juansoler.github.io
+          DOCS_BASE: /bdr/docs
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Ensamblar el artefacto (landing + docs)
+        run: |
+          mkdir -p _site/docs
+          cp -R apps/docs/dist/. _site/docs/
+          touch _site/.nojekyll
       - name: Comprobar el HTML generado
         run: |
           test -f _site/index.html

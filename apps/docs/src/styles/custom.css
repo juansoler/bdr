@@ -1,0 +1,128 @@
+/*
+ * Tema del portal de documentación: replica la identidad de la landing
+ * (site/styles.css) sobre las variables --sl-* de Starlight.
+ *
+ * Starlight envuelve sus estilos en @layer, así que este CSS sin capa gana
+ * sin necesidad de !important. Los valores oscuros van en :root (el tema
+ * oscuro es el default) y los claros en :root[data-theme='light'].
+ */
+
+/* ── Tipografías locales (misma familia que la landing y el panel) ────────── */
+
+@font-face {
+	font-family: 'Barlow Condensed';
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url('../assets/fonts/barlow-condensed-latin-500.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Barlow Condensed';
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url('../assets/fonts/barlow-condensed-latin-600.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Barlow Condensed';
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url('../assets/fonts/barlow-condensed-latin-700.woff2') format('woff2');
+}
+
+/* Variable: cubre 100–700 con un solo fichero. */
+@font-face {
+	font-family: 'IBM Plex Sans';
+	font-style: normal;
+	font-weight: 100 700;
+	font-display: swap;
+	src: url('../assets/fonts/ibm-plex-sans-latin-var.woff2') format('woff2-variations');
+}
+
+@font-face {
+	font-family: 'IBM Plex Mono';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('../assets/fonts/ibm-plex-mono-latin-400.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'IBM Plex Mono';
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url('../assets/fonts/ibm-plex-mono-latin-500.woff2') format('woff2');
+}
+
+/* ── Tema oscuro (default): paleta navy de la landing ─────────────────────── */
+
+:root {
+	--sl-font: 'IBM Plex Sans', var(--sl-font-system);
+	--sl-font-mono: 'IBM Plex Mono', var(--sl-font-system-mono);
+
+	/* Escala navy (site/styles.css): --bg #06090c, --panel #0d141a,
+	   --line #1e2b35, --muted #8194a1, --text #dbe5ea. */
+	--sl-color-white: #f2f7fa; /* títulos */
+	--sl-color-gray-1: #dbe5ea;
+	--sl-color-gray-2: #c3d0d9; /* cuerpo de texto */
+	--sl-color-gray-3: #8194a1; /* texto apagado */
+	--sl-color-gray-4: #526575;
+	--sl-color-gray-5: #2d404c; /* hairline-light y código inline */
+	--sl-color-gray-6: #16222b; /* bg-nav y bg-sidebar */
+	--sl-color-black: #06090c; /* fondo general */
+
+	/* Acento lima de la landing (--signal #c8ff4d): botones con texto oscuro,
+	   enlaces con el tinte claro. */
+	--sl-color-accent-low: #212b04;
+	--sl-color-accent: #c8ff4d;
+	--sl-color-accent-high: #dcff8c;
+}
+
+::selection {
+	background: #c8ff4d;
+	color: #06090c;
+}
+
+/* ── Tema claro: equivalentes neutros para que los estilos oscuros no invadan */
+
+:root[data-theme='light'] {
+	--sl-color-white: #10161b;
+	--sl-color-gray-1: #22303a;
+	--sl-color-gray-2: #33424d;
+	--sl-color-gray-3: #5c7280;
+	--sl-color-gray-4: #8194a1;
+	--sl-color-gray-5: #c6d2da;
+	--sl-color-gray-6: #e8eff3;
+	--sl-color-gray-7: #f5f8fa;
+	--sl-color-black: #ffffff;
+
+	--sl-color-accent-low: #3a4a08;
+	--sl-color-accent: #c8ff4d;
+	--sl-color-accent-high: #66800f;
+
+	/* Enlaces legibles sobre blanco: Starlight mapea text-accent al acento
+	   en claro; lo separamos para que los botones conserven el lima vivo. */
+	--sl-color-text-accent: #66800f;
+
+	/* Los botones lima llevan texto oscuro (como en la landing), no blanco:
+	   en claro Starlight invierte con --sl-color-black (#ffffff aquí). */
+	--sl-color-text-invert: #06090c;
+}
+
+:root[data-theme='light'] ::selection {
+	background: #c8ff4d;
+	color: #06090c;
+}
+
+/* ── Titulares con Barlow Condensed, igual que la landing y el panel ──────── */
+
+h1,
+h2 {
+	font-family: 'Barlow Condensed', 'IBM Plex Sans', sans-serif;
+	font-weight: 600;
+	letter-spacing: 0.015em;
+}

@@ -1,0 +1,55 @@
+---
+title: Documentación de BDR Self-Hosted
+description: Instala, despliega y opera BDR — backup y recuperación ante desastres self-hosted con cifrado en cliente y restauraciones verificadas.
+template: splash
+hero:
+  tagline: Backup y recuperación ante desastres de principio a fin en tu propia infraestructura. Imágenes completas, ficheros, VMs y bases de datos, con cifrado en cliente y restauraciones verificadas.
+  actions:
+    - text: Despliega con Docker
+      link: /bdr/docs/es/quick-start/docker/
+      icon: right-arrow
+    - text: Instala el binario
+      link: /bdr/docs/es/quick-start/binary-install/
+      icon: download
+      variant: secondary
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+BDR es un plano de control de un solo binario (`bdr-control`) y agentes
+multiplataforma (`bdr-agent`) que orquestan componentes open source probados —
+**Kopia** para ficheros, **Proxmox Backup Server** para VMs, la **API vSphere**
+para VMware, VSS, LVM, Btrfs y ZFS para consistencia — como un solo producto:
+un panel, un planificador, una API. Todas las releases van firmadas con Ed25519
+y el servidor te *notifica* las actualizaciones: decides tú cuándo aplicarlas.
+
+<CardGrid stagger>
+	<Card title="Despliegue y seguridad" icon="rocket">
+		[Stack de producción con Docker Compose](/bdr/docs/es/deployment/production/), el
+		[modelo de seguridad](/bdr/docs/es/deployment/security/) — mTLS, RBAC, custodia
+		de claves — y el [canal de actualizaciones firmado](/bdr/docs/es/deployment/upgrades/).
+	</Card>
+	<Card title="Protege tus cargas" icon="server">
+		[Ficheros Windows y VSS](/bdr/docs/es/workloads/files-vss/),
+		[SQL Server](/bdr/docs/es/workloads/sql-server/), [PostgreSQL](/bdr/docs/es/workloads/postgresql/),
+		[Proxmox](/bdr/docs/es/workloads/proxmox/), [VMware ESXi/vCenter](/bdr/docs/es/workloads/vmware/)
+		y [bare metal e ISO de rescate](/bdr/docs/es/workloads/bare-metal/).
+	</Card>
+	<Card title="Almacenamiento y recuperación" icon="database">
+		[Motores de almacenamiento](/bdr/docs/es/recovery/storage-engines/) con dedup y
+		Object Lock, [retención GFS](/bdr/docs/es/recovery/retention/),
+		[procedimientos de restauración](/bdr/docs/es/recovery/restore/) y
+		[verificación de recuperabilidad](/bdr/docs/es/recovery/verification/).
+	</Card>
+	<Card title="Referencia" icon="open-book">
+		[Variables de entorno](/bdr/docs/es/reference/environment/),
+		[configuración del agente](/bdr/docs/es/reference/agent-config/),
+		[API REST](/bdr/docs/es/reference/api/) y [CLI `bdrctl`](/bdr/docs/es/reference/cli/).
+	</Card>
+</CardGrid>
+
+:::tip[Por dónde empezar]
+Si ya tienes un servidor Linux y 15 minutos, sigue
+[Despliega con Docker](/bdr/docs/es/quick-start/docker/) — termina con tu primera
+copia desde un agente.
+:::
