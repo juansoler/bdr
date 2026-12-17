@@ -164,3 +164,67 @@ func TestMigratePVESendRecvEndToEnd(t *testing.T) {
 		t.Fatalf("SHA256 mismatch")
 	}
 }
+
+type fakeLocalMigrator struct {
+	recvCalled bool
+}
+
+func (f *fakeLocalMigrator) MigratePVEToVMware(ctx context.Context, vmTarget *contracts.VMwareCredentials, payload contracts.MigratePVEToVMwareJobPayload, progress func(int, string, int64)) (json.RawMessage, error) {
+	return nil, nil
+}
+
+func (f *fakeLocalMigrator) MigratePVESend(ctx context.Context, stream MigrateStreamClient, payload contracts.MigratePVESendJobPayload, progress func(int, string, int64)) (json.RawMessage, error) {
+	if err := stream.PushMigrateStream(ctx, payload.SessionID, bytes.NewReader([]byte("LOCAL-STREAM"))); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(`{"session_id":"local"}`), nil
+}
+
+func (f *fakeLocalMigrator) MigratePVERecv(ctx context.Context, stream MigrateStreamClient, payload contracts.MigratePVERecvJobPayload, progress func(int, string, int64)) (json.RawMessage, error) {
+	f.recvCalled = true
+	rc, err := stream.PullMigrateStream(ctx, payload.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, err
+	}
+	if string(b) != "LOCAL-STREAM" {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return json.RawMessage(`{"target_vmid":301,"target_name":"local-ok"}`), nil
+}
+
+func TestExecutorLocalSameAgentMigration(t *testing.T) {
+	exec := NewExecutor(&fakeRunner{}, logging.NewWithWriter(io.Discard, "error"))
+	mig := &fakeLocalMigrator{}
+	exec.SetVMMigrator(mig)
+
+	payload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
+		InstanceID: "pve-1",
+		VMID:       100,
+		SessionID:  "local-1",
+		LocalRecv: &contracts.MigratePVERecvJobPayload{
+			InstanceID:    "pve-1",
+			TargetStorage: "local-lvm",
+			TargetVMID:    301,
+			SessionID:     "local-1",
+		},
+	})
+	raw, err := exec.Execute(context.Background(), contracts.JobView{
+		ID:      "job-local-1",
+		Type:    contracts.JobTypeMigratePVESend,
+		Payload: payload,
+	}, RunOptions{})
+	if err != nil {
+		t.Fatalf("Execute local migration: %v", err)
+	}
+	if !mig.recvCalled {
+		t.Fatal("expected MigratePVERecv to be invoked")
+	}
+	if !bytes.Contains(raw, []byte(`"target_vmid":301`)) {
+		t.Fatalf("expected recv result, got %s", raw)
+	}
+}

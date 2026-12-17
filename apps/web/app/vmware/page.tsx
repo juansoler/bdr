@@ -399,12 +399,19 @@ export default function VMwarePage() {
         { method: "POST", body: JSON.stringify(body) },
       );
       setMigrateFor(null);
-      setNotice(tr(
-        `Direct VMware→Proxmox migration queued (source job ${res.send_job_id}, target job ${res.recv_job_id}).`,
-        `Migración directa VMware→Proxmox encolada (emisor ${res.send_job_id}, receptor ${res.recv_job_id}).`,
-      ));
       if (res.recv_job_id) {
+        setNotice(tr(
+          `Direct VMware→Proxmox migration queued (source job ${res.send_job_id}, target job ${res.recv_job_id}).`,
+          `Migración directa VMware→Proxmox encolada (emisor ${res.send_job_id}, receptor ${res.recv_job_id}).`,
+        ));
         pollJobBackground(res.recv_job_id, tr("Migration to Proxmox", "Migración a Proxmox"));
+      } else {
+        const jid = res.job_id || res.send_job_id;
+        setNotice(tr(
+          `Direct VMware→Proxmox migration queued (job ${jid}).`,
+          `Migración directa VMware→Proxmox encolada (job ${jid}).`,
+        ));
+        if (jid) pollJobBackground(jid, tr("Migration to Proxmox", "Migración a Proxmox"));
       }
     });
 

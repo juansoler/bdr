@@ -1204,6 +1204,15 @@ func (s *Server) agentMigrate(w http.ResponseWriter, r *http.Request, agentID st
 				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
 				return fmt.Errorf("el agente Proxmox destino (%s) es antiguo y no soporta migración directa", dstAgent.Hostname)
 			}
+			now := s.Now().UTC()
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, *srcAgent, "origen", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, dstAgent, "destino", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
 
 			sendID, _ := newID()
 			recvID, _ := newID()
@@ -1215,7 +1224,6 @@ func (s *Server) agentMigrate(w http.ResponseWriter, r *http.Request, agentID st
 			sendJobID = sendID
 			recvJobID = recvID
 
-			now := s.Now().UTC()
 			sendPayload, _ := json.Marshal(contracts.MigratePhysicalToPVESendJobPayload{
 				AgentID:       srcAgent.ID,
 				SessionID:     sid,
@@ -1300,11 +1308,15 @@ func (s *Server) agentMigrate(w http.ResponseWriter, r *http.Request, agentID st
 				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
 				return fmt.Errorf("el agente (%s) es antiguo y no soporta migración P2V directa a VMware", srcAgent.Hostname)
 			}
+			now := s.Now().UTC()
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, *srcAgent, "origen", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
 			if st.VMware[req.TargetInstanceID] == nil {
 				errCode, status = "E_NOT_FOUND", http.StatusNotFound
 				return fmt.Errorf("la instancia VMware destino no existe")
 			}
-			now := s.Now().UTC()
 			payload, _ := json.Marshal(contracts.MigratePhysicalToVMwareJobPayload{
 				AgentID:          srcAgent.ID,
 				TargetInstanceID: req.TargetInstanceID,

@@ -697,9 +697,10 @@ type MigrateVMwareToPVESendJobPayload struct {
 	Firmware        string `json:"firmware,omitempty"`
 	TPM             *bool  `json:"tpm,omitempty"`
 	SecureBoot      *bool  `json:"secure_boot,omitempty"`
-	Cores           int    `json:"cores,omitempty"`
-	MemoryMiB       int    `json:"memory_mib,omitempty"`
-	SessionID       string `json:"session_id"`
+	Cores           int                      `json:"cores,omitempty"`
+	MemoryMiB       int                      `json:"memory_mib,omitempty"`
+	SessionID       string                   `json:"session_id"`
+	LocalRecv       *MigratePVERecvJobPayload `json:"local_recv,omitempty"`
 }
 
 // MigrateVMwareToPVESendJobResult es el resultado de MIGRATE_VMWARE_PVE_SEND.

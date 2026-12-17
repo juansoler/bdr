@@ -38,19 +38,35 @@ type migrateSession struct {
 	mu           sync.Mutex
 	senderHere   bool
 	receiverHere bool
+	senderReady  chan struct{}
+	senderOnce   sync.Once
 	pullDone     chan error
 	closed       bool
 }
 
+func (s *migrateSession) markSenderReady() {
+	s.senderOnce.Do(func() {
+		close(s.senderReady)
+	})
+}
+
 // MigrateRelay gestiona sesiones efímeras de streaming entre dos agentes.
 type MigrateRelay struct {
-	mu       sync.Mutex
-	sessions map[string]*migrateSession
+	mu               sync.Mutex
+	sessions         map[string]*migrateSession
+	HandshakeTimeout time.Duration // 0 = migrateRelayHandshakeTimeout
 }
 
 // NewMigrateRelay crea un gestor de relay vacío.
 func NewMigrateRelay() *MigrateRelay {
 	return &MigrateRelay{sessions: make(map[string]*migrateSession)}
+}
+
+func (r *MigrateRelay) handshakeTimeout() time.Duration {
+	if r.HandshakeTimeout > 0 {
+		return r.HandshakeTimeout
+	}
+	return migrateRelayHandshakeTimeout
 }
 
 func (s *Server) migrateRelay() *MigrateRelay {
@@ -78,6 +94,7 @@ func (r *MigrateRelay) CreateSession(senderAgentID, senderJobID, receiverAgentID
 		createdAt:       time.Now().UTC(),
 		pr:              pr,
 		pw:              pw,
+		senderReady:     make(chan struct{}),
 		pullDone:        make(chan error, 1),
 	}
 	r.mu.Lock()
@@ -134,6 +151,7 @@ func (r *MigrateRelay) CancelByJob(jobID string, reason string) string {
 				err := errors.New(reason)
 				_ = sess.pw.CloseWithError(err)
 				_ = sess.pr.CloseWithError(err)
+				sess.markSenderReady()
 			}
 			sess.mu.Unlock()
 			delete(r.sessions, id)
@@ -210,6 +228,7 @@ func (s *Server) handleAgentMigrateStreamPush(w http.ResponseWriter, r *http.Req
 	}
 	sess.senderHere = true
 	sess.mu.Unlock()
+	sess.markSenderReady()
 
 	// Limpiar deadlines globales (30s) para transferencias largas.
 	rc := http.NewResponseController(w)
@@ -279,8 +298,35 @@ func (s *Server) handleAgentMigrateStreamPull(w http.ResponseWriter, r *http.Req
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
 
+	// Esperar a que el emisor conecte al relay (evita colgar indefinidamente
+	// en 1% si el job emisor nunca arranca).
+	select {
+	case <-sess.senderReady:
+		sess.mu.Lock()
+		closed := sess.closed
+		sess.mu.Unlock()
+		if closed {
+			s.problem(w, r, http.StatusGone, "E_CANCELED", "La sesión de migración se cerró antes de iniciar el envío")
+			return
+		}
+	case <-time.After(relay.handshakeTimeout()):
+		msg := "el agente emisor no se conectó al relay a tiempo; comprueba el estado del job emisor"
+		sess.mu.Lock()
+		sess.closed = true
+		sess.mu.Unlock()
+		_ = sess.pw.CloseWithError(errors.New(msg))
+		_ = sess.pr.CloseWithError(errors.New(msg))
+		relay.remove(sessionID)
+		s.cancelMigratePeer(r.Context(), sess.receiverJobID, msg)
+		s.problem(w, r, http.StatusGatewayTimeout, "E_TIMEOUT", msg)
+		return
+	case <-r.Context().Done():
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("Content-Encoding", "identity")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	_ = rc.Flush()
@@ -313,4 +359,30 @@ func (f flushWriter) Write(p []byte) (int, error) {
 		_ = f.rc.Flush()
 	}
 	return n, err
+}
+
+// checkAgentReadyForMigration valida fail-fast que el agente está online y
+// libre antes de encolar una migración (evita dejar un receptor colgado
+// esperando a un emisor offline u ocupado).
+func (s *Server) checkAgentReadyForMigration(st *store.State, a store.Agent, role string, now time.Time) (string, int, error) {
+	onlineWindow := onlineWindowBase
+	if s.HeartbeatSeconds > 0 {
+		onlineWindow = time.Duration(3*s.HeartbeatSeconds) * time.Second
+	}
+	if w := s.offlineThreshold(st); w < onlineWindow {
+		onlineWindow = w
+	}
+	if a.LastSeenAt == nil || now.Sub(*a.LastSeenAt) > onlineWindow {
+		return "E_AGENT_OFFLINE", http.StatusConflict, fmt.Errorf(
+			"el agente %s (%s) está sin conexión (offline): comprueba que bdr-agent está activo antes de migrar",
+			role, a.Hostname)
+	}
+	for _, j := range st.Jobs {
+		if j.AgentID == a.ID && (j.State == store.JobLeased || j.State == store.JobRunning) {
+			return "E_AGENT_BUSY", http.StatusConflict, fmt.Errorf(
+				"el agente %s (%s) ya tiene un job activo (%s): espera a que termine o cancélalo",
+				role, a.Hostname, j.ID)
+		}
+	}
+	return "", 0, nil
 }

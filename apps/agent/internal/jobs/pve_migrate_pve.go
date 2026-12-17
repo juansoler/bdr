@@ -383,14 +383,42 @@ func (r *VMRunner) migratePVERecvWithProvisioner(
 ) (json.RawMessage, error) {
 
 	start := time.Now()
-	progress(1, "connecting to migration relay stream", 0)
+	waitMsg := "connected to relay; waiting for source job"
+	if payload.SourceJobID != "" {
+		shortSrc := payload.SourceJobID
+		if len(shortSrc) > 8 {
+			shortSrc = shortSrc[:8]
+		}
+		waitMsg = fmt.Sprintf("waiting for source job %s to stream", shortSrc)
+	}
+	progress(1, waitMsg, 0)
+
+	// Keepalive de progreso cada 30 s mientras el origen prepara snapshot/shutdown
+	// y abre el stream, evitando que expire el lease de 10 min.
+	waitCtx, stopWait := context.WithCancel(ctx)
+	defer stopWait()
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-waitCtx.Done():
+				return
+			case <-t.C:
+				progress(1, waitMsg, 0)
+			}
+		}
+	}()
+
 	rc, err := stream.PullMigrateStream(ctx, payload.SessionID)
 	if err != nil {
+		stopWait()
 		return nil, &CodeError{Code: "E_STREAM", Message: "relay pull failed: " + err.Error()}
 	}
 	defer rc.Close()
 
 	rd, err := migratestream.NewReader(rc)
+	stopWait()
 	if err != nil {
 		return nil, &CodeError{Code: "E_STREAM", Message: "invalid migration stream header: " + err.Error()}
 	}

@@ -410,10 +410,16 @@ func (e *Executor) executeMigratePVESend(ctx context.Context, job contracts.JobV
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
-	return m.MigratePVESend(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+	prog := func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
-	})
+	}
+	if payload.LocalRecv != nil {
+		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient) (json.RawMessage, error) {
+			return m.MigratePVESend(lctx, stream, payload, func(int, string, int64) {})
+		}, m)
+	}
+	return m.MigratePVESend(ctx, opts.MigrateStream, payload, prog)
 }
 
 func (e *Executor) executeMigratePVERecv(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
@@ -440,10 +446,82 @@ func (e *Executor) executeMigrateVMwareToPVESend(ctx context.Context, job contra
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
 	}
-	return m.MigrateToPVESend(ctx, opts.VMware, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+	prog := func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
-	})
+	}
+	if payload.LocalRecv != nil {
+		mig := e.migrator()
+		if mig == nil {
+			return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox VM migration"}
+		}
+		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient) (json.RawMessage, error) {
+			return m.MigrateToPVESend(lctx, opts.VMware, stream, payload, func(int, string, int64) {})
+		}, mig)
+	}
+	return m.MigrateToPVESend(ctx, opts.VMware, opts.MigrateStream, payload, prog)
+}
+
+type localPipeStream struct {
+	pr *io.PipeReader
+	pw *io.PipeWriter
+}
+
+func (p *localPipeStream) PushMigrateStream(ctx context.Context, sessionID string, body io.Reader) error {
+	_, err := io.Copy(p.pw, body)
+	if err != nil {
+		_ = p.pw.CloseWithError(err)
+		return err
+	}
+	return p.pw.Close()
+}
+
+func (p *localPipeStream) PullMigrateStream(ctx context.Context, sessionID string) (io.ReadCloser, error) {
+	return p.pr, nil
+}
+
+// runLocalMigrationPair ejecuta emisor y receptor en paralelo dentro del mismo
+// agente mediante un io.Pipe en memoria (cuando origen y destino comparten agente).
+func (e *Executor) runLocalMigrationPair(
+	ctx context.Context,
+	recvPayload contracts.MigratePVERecvJobPayload,
+	prog func(int, string, int64),
+	runSend func(context.Context, MigrateStreamClient) (json.RawMessage, error),
+	mig VMMigrator,
+) (json.RawMessage, error) {
+	localCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	pipe := &localPipeStream{pr: pr, pw: pw}
+
+	type sendRes struct {
+		err error
+	}
+	sendCh := make(chan sendRes, 1)
+	go func() {
+		_, err := runSend(localCtx, pipe)
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			_ = pr.CloseWithError(err)
+			cancel()
+		}
+		sendCh <- sendRes{err: err}
+	}()
+
+	recvRaw, recvErr := mig.MigratePVERecv(localCtx, pipe, recvPayload, prog)
+	if recvErr != nil {
+		_ = pr.CloseWithError(recvErr)
+		_ = pw.CloseWithError(recvErr)
+		cancel()
+		<-sendCh
+		return nil, recvErr
+	}
+	sr := <-sendCh
+	if sr.err != nil {
+		return nil, sr.err
+	}
+	return recvRaw, nil
 }
 
 func (e *Executor) executeMigratePhysicalToPVESend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {

@@ -3,8 +3,19 @@
 # vía ACME/Let's Encrypt.
 {$BDR_DOMAIN} {
 	tls internal
-	encode zstd gzip
-	reverse_proxy control:8080
+
+	# Los streams de migración ya van comprimidos con zstd y no deben
+	# recomprimirse ni bufferearse en el proxy.
+	handle /api/v1/agent/migrate-streams/* {
+		reverse_proxy control:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy control:8080
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"

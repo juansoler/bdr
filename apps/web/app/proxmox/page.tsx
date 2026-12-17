@@ -351,10 +351,11 @@ export default function ProxmoxPage() {
         token,
         { method: "POST", body: JSON.stringify(body) },
       );
-      if (res.target_kind === "vmware") {
+      if (res.target_kind === "vmware" || !res.recv_job_id) {
+        const jid = res.job_id || res.send_job_id;
         setNotice(tr(
-          `Direct migration to VMware queued (job ${res.job_id}). Track progress in Jobs.`,
-          `Migración directa a VMware encolada (job ${res.job_id}). Sigue el progreso en Trabajos.`,
+          `Direct migration queued (job ${jid}). Track progress in Jobs.`,
+          `Migración directa encolada (job ${jid}). Sigue el progreso en Trabajos.`,
         ));
       } else {
         setNotice(tr(

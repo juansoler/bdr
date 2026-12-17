@@ -515,6 +515,11 @@ func (s *Server) pveVMMigrate(w http.ResponseWriter, r *http.Request, instanceID
 				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
 				return fmt.Errorf("el agente del nodo Proxmox (%s) es antiguo y no soporta migración directa a VMware", agent.Hostname)
 			}
+			now := s.Now().UTC()
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, agent, "origen", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
 			if st.VMware[req.TargetInstanceID] == nil {
 				errCode, status = "E_NOT_FOUND", http.StatusNotFound
 				return fmt.Errorf("la instancia VMware destino no existe")
@@ -523,7 +528,6 @@ func (s *Server) pveVMMigrate(w http.ResponseWriter, r *http.Request, instanceID
 			if verr != nil {
 				return verr
 			}
-			now := s.Now().UTC()
 			payload, _ := json.Marshal(contracts.MigratePVEToVMwareJobPayload{
 				InstanceID:       p.ID,
 				Node:             node,
@@ -605,11 +609,57 @@ func (s *Server) pveVMMigrate(w http.ResponseWriter, r *http.Request, instanceID
 				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
 				return fmt.Errorf("el agente destino (%s) es antiguo y no soporta migración directa PVE→PVE", dstAgent.Hostname)
 			}
+			now := s.Now().UTC()
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, srcAgent, "origen", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
+			sameAgent := srcAgent.ID == dstAgent.ID
+			if sameAgent {
+				if !contracts.HasCapability(srcAgent.Capabilities, contracts.CapabilityMigrateLocal) {
+					errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+					return fmt.Errorf("origen y destino comparten el agente (%s); actualízalo a >= 0.27.4 para migración local en un solo job", srcAgent.Hostname)
+				}
+			} else {
+				if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, dstAgent, "destino", now); cerr != nil {
+					errCode, status = cCode, cStatus
+					return cerr
+				}
+			}
 			vmName, node, verr := s.pveGuestInfo(r.Context(), srcPVE, vmid, "qemu")
 			if verr != nil {
 				return verr
 			}
 			sendID, _ := newID()
+			if sameAgent {
+				localRecv := &contracts.MigratePVERecvJobPayload{
+					InstanceID:    dstPVE.ID,
+					TargetStorage: req.TargetStorage,
+					TargetVMID:    req.TargetVMID,
+					TargetName:    strings.TrimSpace(req.TargetName),
+					StartAfter:    req.StartAfter,
+					SessionID:     "local-" + sendID,
+					SourceJobID:   sendID,
+				}
+				sendPayload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
+					InstanceID:      srcPVE.ID,
+					Node:            node,
+					VMID:            vmid,
+					Name:            vmName,
+					ConsistencyMode: req.ConsistencyMode,
+					SessionID:       localRecv.SessionID,
+					LocalRecv:       localRecv,
+				})
+				st.Jobs[sendID] = &store.Job{
+					ID: sendID, Type: contracts.JobTypeMigratePVESend, State: store.JobPending,
+					AgentID: srcAgent.ID, Trigger: "manual",
+					Payload: sendPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+					CreatedAt: now, UpdatedAt: now,
+				}
+				st.AppendJobEvent(contracts.JobEvent{JobID: sendID, Kind: "state", State: store.JobPending, At: now})
+				sendJobID = sendID
+				return nil
+			}
 			recvID, _ := newID()
 			sid, serr := relay.CreateSession(srcAgent.ID, sendID, dstAgent.ID, recvID)
 			if serr != nil {
@@ -619,7 +669,6 @@ func (s *Server) pveVMMigrate(w http.ResponseWriter, r *http.Request, instanceID
 			sendJobID = sendID
 			recvJobID = recvID
 
-			now := s.Now().UTC()
 			sendPayload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
 				InstanceID:      srcPVE.ID,
 				Node:            node,
@@ -661,6 +710,7 @@ func (s *Server) pveVMMigrate(w http.ResponseWriter, r *http.Request, instanceID
 			map[string]string{"target_kind": "proxmox", "target_instance": req.TargetInstanceID, "session": sessionID, "send_job": sendJobID, "recv_job": recvJobID})
 		writeJSON(w, http.StatusAccepted, contracts.PVEMigrateResponse{
 			TargetKind: "proxmox",
+			JobID:      sendJobID,
 			SessionID:  sessionID,
 			SendJobID:  sendJobID,
 			RecvJobID:  recvJobID,

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/juansoler/bdr/apps/server/internal/control"
 	"github.com/juansoler/bdr/apps/server/internal/store"
@@ -436,5 +437,181 @@ func TestMigratePhysicalToPVEAndVMware(t *testing.T) {
 	_ = json.Unmarshal(body, &creds)
 	if creds.InstanceID != vmwInst.ID || creds.Password != "esxi-p2v-password" {
 		t.Fatalf("unexpected target creds: %+v", creds)
+	}
+}
+
+func TestMigrateFailFastOfflineAndBusy(t *testing.T) {
+	pve := fakePVE(t)
+	st := store.NewMemory()
+	api := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "test")
+	api.Box = testBox(t)
+	ts := httptest.NewServer(api.Handler())
+	t.Cleanup(ts.Close)
+
+	const (
+		srcID = "ag-off"
+		dstID = "ag-busy"
+	)
+	seedAgentKey(t, st, srcID, "off-key", []string{contracts.CapabilityMigratePVEPVE})
+	seedAgentKey(t, st, dstID, "busy-key", []string{contracts.CapabilityMigratePVEPVE})
+
+	// Poner srcID offline (LastSeenAt hace 1 hora).
+	old := time.Now().UTC().Add(-time.Hour)
+	_ = st.Update(t.Context(), func(s *store.State) error {
+		s.Agents[srcID].LastSeenAt = &old
+		return nil
+	})
+
+	createPVE := func(name, agID string) string {
+		status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances", adminToken,
+			contracts.PVEInstanceRequest{Name: name, URL: pve.URL, TokenUser: "root@pam", TokenID: "bdr", TokenSecret: "sec"})
+		if status != http.StatusCreated {
+			t.Fatalf("create pve: %d %s", status, body)
+		}
+		var inst contracts.PVEVMList
+		_ = json.Unmarshal(body, &inst)
+		status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/proxmox/instances/"+inst.InstanceID, adminToken,
+			map[string]any{"agent_id": agID})
+		if status != http.StatusOK {
+			t.Fatalf("link agent: %d", status)
+		}
+		return inst.InstanceID
+	}
+	srcPVE := createPVE("pve-off", srcID)
+	dstPVE := createPVE("pve-busy", dstID)
+
+	// Origen offline → 409 E_AGENT_OFFLINE.
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances/"+srcPVE+"/vms/100/migrate", adminToken,
+		contracts.PVEMigrateRequest{TargetKind: "proxmox", TargetInstanceID: dstPVE, TargetStorage: "local-lvm"})
+	if status != http.StatusConflict || !bytes.Contains(body, []byte("E_AGENT_OFFLINE")) {
+		t.Fatalf("expected 409 E_AGENT_OFFLINE, got %d %s", status, body)
+	}
+
+	// Volver online a srcID, pero poner un job running en dstID → 409 E_AGENT_BUSY.
+	now := time.Now().UTC()
+	_ = st.Update(t.Context(), func(s *store.State) error {
+		s.Agents[srcID].LastSeenAt = &now
+		s.Jobs["busy-job"] = &store.Job{
+			ID: "busy-job", Type: contracts.JobTypeBackupVM, State: store.JobRunning,
+			AgentID: dstID, CreatedAt: now, UpdatedAt: now,
+		}
+		return nil
+	})
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances/"+srcPVE+"/vms/100/migrate", adminToken,
+		contracts.PVEMigrateRequest{TargetKind: "proxmox", TargetInstanceID: dstPVE, TargetStorage: "local-lvm"})
+	if status != http.StatusConflict || !bytes.Contains(body, []byte("E_AGENT_BUSY")) {
+		t.Fatalf("expected 409 E_AGENT_BUSY, got %d %s", status, body)
+	}
+}
+
+func TestMigrateSameAgentEnqueuesSingleLocalJob(t *testing.T) {
+	pve := fakePVE(t)
+	st := store.NewMemory()
+	api := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "test")
+	api.Box = testBox(t)
+	ts := httptest.NewServer(api.Handler())
+	t.Cleanup(ts.Close)
+
+	const agID = "ag-shared"
+	const agKey = "shared-key"
+	seedAgentKey(t, st, agID, agKey, []string{
+		contracts.CapabilityVMware,
+		contracts.CapabilityMigrateVMwarePVE,
+		contracts.CapabilityMigratePVEPVE,
+		contracts.CapabilityMigrateLocal,
+	})
+
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances", adminToken,
+		contracts.VMwareInstanceRequest{
+			Name: "esxi-shared", URL: "https://127.0.0.1:443/sdk",
+			Username: "root", Password: "sec", VerifyTLS: false, AgentID: agID,
+		})
+	if status != http.StatusCreated {
+		t.Fatalf("create vmware: %d %s", status, body)
+	}
+	var vmwInst contracts.VMwareInstanceView
+	_ = json.Unmarshal(body, &vmwInst)
+
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances", adminToken,
+		contracts.PVEInstanceRequest{Name: "pve-shared", URL: pve.URL, TokenUser: "root@pam", TokenID: "bdr", TokenSecret: "sec"})
+	if status != http.StatusCreated {
+		t.Fatalf("create pve: %d %s", status, body)
+	}
+	var pveInst contracts.PVEVMList
+	_ = json.Unmarshal(body, &pveInst)
+	status, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/proxmox/instances/"+pveInst.InstanceID, adminToken,
+		map[string]any{"agent_id": agID})
+	if status != http.StatusOK {
+		t.Fatalf("link pve: %d", status)
+	}
+
+	status, body = doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/vmware/instances/"+vmwInst.ID+"/vms/vm-10/migrate", adminToken,
+		contracts.VMwareMigrateToPVERequest{
+			TargetInstanceID: pveInst.InstanceID,
+			TargetStorage:    "local-lvm",
+			TargetName:       "local-vm",
+		})
+	if status != http.StatusAccepted {
+		t.Fatalf("same-agent migrate: %d %s", status, body)
+	}
+	var resp contracts.PVEMigrateResponse
+	_ = json.Unmarshal(body, &resp)
+	if resp.JobID == "" || resp.RecvJobID != "" || resp.SessionID != "" {
+		t.Fatalf("expected single local job without relay, got %+v", resp)
+	}
+
+	leased := leaseJobAsAgent(t, ts, agKey)
+	if leased == nil || leased.ID != resp.JobID {
+		t.Fatalf("expected leased job %s, got %+v", resp.JobID, leased)
+	}
+	var payload contracts.MigrateVMwareToPVESendJobPayload
+	_ = json.Unmarshal(leased.Payload, &payload)
+	if payload.LocalRecv == nil || payload.LocalRecv.TargetStorage != "local-lvm" {
+		t.Fatalf("expected LocalRecv payload, got %+v", payload.LocalRecv)
+	}
+}
+
+func TestMigrateRelayPullTimeoutWhenSenderMissing(t *testing.T) {
+	pve := fakePVE(t)
+	st := store.NewMemory()
+	api := control.New(st, adminToken, logging.NewWithWriter(io.Discard, "error"), "test")
+	api.Box = testBox(t)
+	api.MigrateRelay = control.NewMigrateRelay()
+	api.MigrateRelay.HandshakeTimeout = 100 * time.Millisecond
+	ts := httptest.NewServer(api.Handler())
+	t.Cleanup(ts.Close)
+
+	seedAgentKey(t, st, "ag-s", "s-key", []string{contracts.CapabilityMigratePVEPVE})
+	seedAgentKey(t, st, "ag-r", "r-key", []string{contracts.CapabilityMigratePVEPVE})
+
+	createPVE := func(name, agID string) string {
+		_, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances", adminToken,
+			contracts.PVEInstanceRequest{Name: name, URL: pve.URL, TokenUser: "root@pam", TokenID: "bdr", TokenSecret: "sec"})
+		var inst contracts.PVEVMList
+		_ = json.Unmarshal(body, &inst)
+		_, _ = doJSON(t, http.MethodPut, ts.URL+"/api/v1/admin/proxmox/instances/"+inst.InstanceID, adminToken,
+			map[string]any{"agent_id": agID})
+		return inst.InstanceID
+	}
+	srcPVE := createPVE("pve-s", "ag-s")
+	dstPVE := createPVE("pve-r", "ag-r")
+
+	status, body := doJSON(t, http.MethodPost, ts.URL+"/api/v1/admin/proxmox/instances/"+srcPVE+"/vms/100/migrate", adminToken,
+		contracts.PVEMigrateRequest{TargetKind: "proxmox", TargetInstanceID: dstPVE, TargetStorage: "local-lvm"})
+	if status != http.StatusAccepted {
+		t.Fatalf("enqueue: %d %s", status, body)
+	}
+	var resp contracts.PVEMigrateResponse
+	_ = json.Unmarshal(body, &resp)
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/agent/migrate-streams/"+resp.SessionID+"/pull", nil)
+	req.Header.Set("Authorization", "Bearer r-key")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("expected 504 on missing sender, got %d", r.StatusCode)
 	}
 }

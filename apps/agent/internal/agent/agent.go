@@ -758,7 +758,7 @@ func (a *Agent) capabilities() []string {
 		contracts.CapabilityMigratePhysicalVMware,
 	}
 	if runtime.GOOS == "linux" {
-		caps = append(caps, contracts.CapabilityMigratePVEVMware, contracts.CapabilityMigratePVEPVE)
+		caps = append(caps, contracts.CapabilityMigratePVEVMware, contracts.CapabilityMigratePVEPVE, contracts.CapabilityMigrateLocal)
 	}
 	return caps
 }

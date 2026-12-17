@@ -4,6 +4,27 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.4] - 2026-12-17
+
+### Corregido
+
+- **Migraciones directas: validación fail-fast de agente `offline` / `busy`**:
+  antes de encolar cualquier migración (`pveVMMigrate`, `vmwareVMMigrate`,
+  `agentMigrate`), el plano de control rechaza con `409 E_AGENT_OFFLINE` o
+  `409 E_AGENT_BUSY` si el agente origen o destino está desconectado o ya
+  tiene un job activo (evitando que el receptor quede esperando en `1%`).
+- **Migraciones directas con un mismo agente (`srcAgent == dstAgent`)**:
+  cuando origen y destino comparten agente (p. ej. VMware → Proxmox usando el
+  propio agente PVE, o migración dentro del mismo Proxmox entre storages), se
+  encola un **único job** (`CapabilityMigrateLocal`) con `io.Pipe` local en
+  memoria en vez de dos jobs en cola que se bloqueaban entre sí.
+- **Relay de migración (`bdr-control`) + Caddy**: `GET .../pull` espera al
+  emisor con timeout explícito (`504 E_TIMEOUT` y cancelación del job si no
+  llega), envía `Cache-Control: no-store, no-transform` y `Content-Encoding:
+  identity`, y `deploy/Caddyfile` desactiva `encode`/`flush_interval` sobre
+  `/api/v1/agent/migrate-streams/*`. Además `MIGRATE_PVE_RECV` emite progreso
+  cada 30 s mientras espera al emisor para mantener vivo el lease.
+
 ## [0.27.3] - 2026-12-17
 
 ### Corregido

@@ -708,8 +708,65 @@ func (s *Server) vmwareVMMigrate(w http.ResponseWriter, r *http.Request, id, mor
 			errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
 			return fmt.Errorf("el agente Proxmox destino (%s) es antiguo y no soporta migración directa", dstAgent.Hostname)
 		}
+		now := s.Now().UTC()
+		if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, *srcAgent, "origen", now); cerr != nil {
+			errCode, status = cCode, cStatus
+			return cerr
+		}
+		sameAgent := srcAgent.ID == dstAgent.ID
+		if sameAgent {
+			if !contracts.HasCapability(srcAgent.Capabilities, contracts.CapabilityMigrateLocal) {
+				errCode, status = "E_AGENT_CAPABILITY", http.StatusConflict
+				return fmt.Errorf("origen y destino comparten el agente (%s); actualízalo a >= 0.27.4 para migración local en un solo job", srcAgent.Hostname)
+			}
+		} else {
+			if cCode, cStatus, cerr := s.checkAgentReadyForMigration(st, dstAgent, "destino", now); cerr != nil {
+				errCode, status = cCode, cStatus
+				return cerr
+			}
+		}
 
 		sendID, _ := newID()
+		if sameAgent {
+			localRecv := &contracts.MigratePVERecvJobPayload{
+				InstanceID:    dstPVE.ID,
+				TargetStorage: req.TargetStorage,
+				TargetVMID:    req.TargetVMID,
+				TargetName:    strings.TrimSpace(req.TargetName),
+				StartAfter:    req.StartAfter,
+				SessionID:     "local-" + sendID,
+				SourceJobID:   sendID,
+			}
+			sendPayload, _ := json.Marshal(contracts.MigrateVMwareToPVESendJobPayload{
+				InstanceID:      src.ID,
+				VMMoRef:         moref,
+				ConsistencyMode: mode,
+				OnShutdownFail:  strings.TrimSpace(req.OnShutdownFail),
+				TargetStorage:   req.TargetStorage,
+				TargetName:      strings.TrimSpace(req.TargetName),
+				DiskBus:         strings.TrimSpace(req.DiskBus),
+				NetBridge:       strings.TrimSpace(req.NetBridge),
+				NetModel:        strings.TrimSpace(req.NetModel),
+				NetLinkDown:     req.NetLinkDown,
+				Firmware:        strings.TrimSpace(req.Firmware),
+				TPM:             req.TPM,
+				SecureBoot:      req.SecureBoot,
+				Cores:           req.Cores,
+				MemoryMiB:       req.MemoryMiB,
+				SessionID:       localRecv.SessionID,
+				LocalRecv:       localRecv,
+			})
+			st.Jobs[sendID] = &store.Job{
+				ID: sendID, Type: contracts.JobTypeMigrateVMwareToPVESend, State: store.JobPending,
+				AgentID: srcAgent.ID, Trigger: "manual",
+				Payload: sendPayload, MaxAttempts: 1, CreatedBy: a.auditName(),
+				CreatedAt: now, UpdatedAt: now,
+			}
+			st.AppendJobEvent(contracts.JobEvent{JobID: sendID, Kind: "state", State: store.JobPending, At: now})
+			sendJobID = sendID
+			return nil
+		}
+
 		recvID, _ := newID()
 		sid, serr := relay.CreateSession(srcAgent.ID, sendID, dstAgent.ID, recvID)
 		if serr != nil {
@@ -719,7 +776,6 @@ func (s *Server) vmwareVMMigrate(w http.ResponseWriter, r *http.Request, id, mor
 		sendJobID = sendID
 		recvJobID = recvID
 
-		now := s.Now().UTC()
 		sendPayload, _ := json.Marshal(contracts.MigrateVMwareToPVESendJobPayload{
 			InstanceID:      src.ID,
 			VMMoRef:         moref,
@@ -771,6 +827,7 @@ func (s *Server) vmwareVMMigrate(w http.ResponseWriter, r *http.Request, id, mor
 		map[string]string{"moref": moref, "target_instance": req.TargetInstanceID, "session": sessionID, "send_job": sendJobID, "recv_job": recvJobID})
 	writeJSON(w, http.StatusAccepted, contracts.PVEMigrateResponse{
 		TargetKind: "proxmox",
+		JobID:      sendJobID,
 		SessionID:  sessionID,
 		SendJobID:  sendJobID,
 		RecvJobID:  recvJobID,
