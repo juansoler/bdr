@@ -237,8 +237,10 @@ func (c *Client) DefaultKeyProviderID(ctx context.Context) (string, error) {
 // para poder añadir un vTPM: "The virtual machine must be encrypted in order
 // to add a Trusted Platform Module"). Con Native/Trusted Key Providers el
 // KeyId va VACÍO (la clave se genera en el momento del cifrado) y el
-// proveedor se indica en ProviderId; sin ProviderId vCenter no sabe qué
-// proveedor usar y rechaza el spec (spec.vmProfile).
+// proveedor se indica en ProviderId. Además vmProfile lleva un
+// VirtualMachineProfileSpec vacío: vCenter aplica la "VM Encryption Policy"
+// predeterminada (creada automáticamente con el key provider) — sin ella el
+// ReconfigVM rechaza el spec (spec.vmProfile).
 func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error {
 	providerID, err := c.DefaultKeyProviderID(ctx)
 	if err != nil {
@@ -250,6 +252,9 @@ func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error
 				KeyId:      "",
 				ProviderId: &types.KeyProviderId{Id: providerID},
 			},
+		},
+		VmProfile: []types.BaseVirtualMachineProfileSpec{
+			&types.VirtualMachineProfileSpec{},
 		},
 	}
 	task, err := vm.Reconfigure(ctx, spec)

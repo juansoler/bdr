@@ -4,6 +4,18 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.2] - 2026-12-17
+
+### Corregido
+
+- **Cross: el cifrado para el vTPM seguía rechazándose** (`spec.vmProfile`):
+  el ReconfigVM de cifrado debe llevar además el requisito de perfil de la
+  VM (`vmProfile` con un VirtualMachineProfileSpec vacío) — vCenter aplica
+  entonces la "VM Encryption Policy" predeterminada que se crea
+  automáticamente al habilitar el key provider. La combinación queda:
+  `CryptoSpecEncrypt{KeyId: "", ProviderId: <predeterminado>}` +
+  `vmProfile: [VirtualMachineProfileSpec{}]`.
+
 ## [0.27.1] - 2026-12-16
 
 ### Corregido
