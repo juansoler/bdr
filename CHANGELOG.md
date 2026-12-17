@@ -4,6 +4,17 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.7] - 2026-12-17
+
+### Corregido
+
+- **Proxmox (`nbdConnect`): activación automática de volúmenes LVM-thin
+  inactivos** (`Could not open '/dev/pve/vm-102-disk-0': No such file or
+  directory`): cuando una VM está apagada (o recién creada por `qm create`),
+  Proxmox mantiene sus LVs desactivados. Ahora `nbdConnect` activa el LV con
+  `lvchange -ay -Ky <vg>/<lv>` si `/dev/<vg>/<lv>` no existe, espera a que
+  aparezca el nodo de dispositivo y lo desactiva (`lvchange -an`) al cerrar.
+
 ## [0.27.6] - 2026-12-17
 
 ### Corregido

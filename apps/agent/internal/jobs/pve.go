@@ -176,10 +176,41 @@ func sortStrings(s []string) {
 // traducción, se conecta vía /dev/nbdN comprobando /sys/block/nbdN/pid y
 // devolviendo el error real de qemu-nbd si falla.
 func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (string, func(), error) {
-	if fi, err := os.Stat(volumePath); err == nil {
+	var activatedLV string
+	deactivate := func() {
+		if activatedLV != "" {
+			_, _ = runProbe(30, "lvchange", "-an", activatedLV)
+		}
+	}
+
+	fi, statErr := os.Stat(volumePath)
+	if statErr != nil {
+		if vg, lv, isLVM := parseLVMDevPath(volumePath); isLVM {
+			lvSpec := vg + "/" + lv
+			if out, lerr := runProbe(30, "lvchange", "-ay", "-Ky", lvSpec); lerr != nil {
+				return "", nil, fmt.Errorf("lvchange -ay -Ky %s failed: %v (%s)", lvSpec, lerr, strings.TrimSpace(out))
+			}
+			activatedLV = lvSpec
+			for i := 0; i < 20; i++ {
+				if fi2, err2 := os.Stat(volumePath); err2 == nil {
+					fi = fi2
+					statErr = nil
+					break
+				}
+				select {
+				case <-ctx.Done():
+					deactivate()
+					return "", nil, ctx.Err()
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+		}
+	}
+
+	if statErr == nil {
 		isRaw := format == "raw" || (format == "" && (fi.Mode()&os.ModeDevice != 0 || strings.HasSuffix(strings.ToLower(volumePath), ".raw")))
 		if isRaw && (fi.Mode()&os.ModeDevice != 0 || fi.Mode().IsRegular()) {
-			return volumePath, func() {}, nil
+			return volumePath, deactivate, nil
 		}
 	}
 
@@ -187,6 +218,7 @@ func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (
 		// El módulo nbd no está cargado: se carga (el agente corre como
 		// root en el nodo PVE).
 		if out, merr := runProbe(30, "modprobe", "nbd", "max_part=8"); merr != nil {
+			deactivate()
 			return "", nil, fmt.Errorf("modprobe nbd max_part=8 failed: %v (%s)", merr, strings.TrimSpace(out))
 		}
 	}
@@ -226,9 +258,11 @@ func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (
 		}
 		cleanup := func() {
 			_, _ = runProbe(30, "qemu-nbd", "--disconnect", dev)
+			deactivate()
 		}
 		return dev, cleanup, nil
 	}
+	deactivate()
 	if lastErr != nil {
 		return "", nil, lastErr
 	}

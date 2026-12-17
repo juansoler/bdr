@@ -67,6 +67,19 @@ func TestNBDConnectDirectRawFile(t *testing.T) {
 	}
 }
 
+func TestParseLVMDevPathForActivation(t *testing.T) {
+	vg, lv, ok := parseLVMDevPath("/dev/pve/vm-102-disk-0")
+	if !ok || vg != "pve" || lv != "vm-102-disk-0" {
+		t.Fatalf("got (%q, %q, %v), want (pve, vm-102-disk-0, true)", vg, lv, ok)
+	}
+	if _, _, ok := parseLVMDevPath("/dev/zvol/rpool/data/vm-102-disk-0"); ok {
+		t.Fatal("expected zvol path to be rejected")
+	}
+	if _, _, ok := parseLVMDevPath("/dev/mapper/pve-vm--102--disk--0"); ok {
+		t.Fatal("expected /dev/mapper path to be rejected")
+	}
+}
+
 func sinEsperaReintentos(t *testing.T) {
 	t.Helper()
 	espera := restoreRetryDelay
