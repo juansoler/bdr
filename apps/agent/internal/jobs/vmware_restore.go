@@ -464,7 +464,8 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	}
 
 	// vTPM (cross desde VMs con TPM): la VM debe estar CIFRADA antes de
-	// añadir el dispositivo. La clave ya se generó en el pre-vuelo. El
+	// añadir el dispositivo (vCenter 7.0 U2+/8/9 auto-cifra VM Home al añadir
+	// VirtualTPM, con fallback a CryptoSpecEncrypt o política SPBM). El
 	// estado criptográfico del origen NO migra: BitLocker puede pedir su
 	// clave de recuperación. Cualquier fallo aquí destruye la VM y su
 	// directorio (cleanup garantizado).
@@ -473,27 +474,15 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 			"vm", finalName)
 	}
 	if payload.TPM != nil && *payload.TPM && manifest.VMware.TPM {
-		progress(85, "cifrando la VM restaurada (requisito del vTPM)", bytesDone)
-		if eerr := t.EncryptVM(ctx, restored); eerr != nil {
+		progress(85, "añadiendo vTPM 2.0 y cifrando VM Home", bytesDone)
+		if terr := t.AttachTPM(ctx, restored); terr != nil {
 			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 			defer ccancel()
-			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {
-				r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
-			}
-			if derr := t.DestroyVM(cctx, restored.Reference().Value); derr != nil {
-				r.Log.Warn("no se pudo destruir la VM restaurada tras el fallo de cifrado", "error", derr.Error())
-			}
-			return nil, toCodeError(eerr)
-		}
-		progress(88, "añadiendo el dispositivo vTPM 2.0", bytesDone)
-		if terr := t.AddTPMDevice(ctx, restored); terr != nil {
-			cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-			defer ccancel()
-			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {
-				r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
-			}
 			if derr := t.DestroyVM(cctx, restored.Reference().Value); derr != nil {
 				r.Log.Warn("no se pudo destruir la VM restaurada tras el fallo del vTPM", "error", derr.Error())
+			}
+			if derr := t.DeleteRestoreDir(cctx, dsMoref, dir); derr != nil {
+				r.Log.Warn("no se pudo limpiar el directorio del datastore tras el fallo", "dir", dir, "error", derr.Error())
 			}
 			return nil, toCodeError(terr)
 		}

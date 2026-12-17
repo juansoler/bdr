@@ -4,6 +4,24 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.6] - 2026-12-17
+
+### Corregido
+
+- **Cross / VMware vTPM (`spec.vmProfile`):**
+  - `VirtualMachineDefaultProfileSpec` selecciona la política por defecto del
+    datastore (no cifrada), por lo que pasarla junto a `CryptoSpecEncrypt`
+    sin dispositivo de seguridad provocaba el rechazo
+    `A specified parameter was not correct: spec.vmProfile`.
+  - Nuevo `AttachTPM` en tres etapas: (1) `AddTPMDevice` directo (flujo
+    nativo de vCenter 7.0 U2+/8/9 que auto-cifra el VM Home sin requerir
+    `"VM Encryption Policy"` ni licencia Enterprise Plus), (2) `ReconfigVM`
+    combinado `CryptoSpecEncrypt` + `VirtualTPM`, y (3) `EncryptVM` con
+    política SPBM resuelta dinámicamente (`VirtualMachineDefinedProfileSpec`
+    vía `govmomi/pbm`) + `AddTPMDevice`.
+  - `restoreNew` usa `AttachTPM` y en caso de fallo destruye la VM antes de
+    limpiar el directorio del datastore.
+
 ## [0.27.5] - 2026-12-17
 
 ### Corregido

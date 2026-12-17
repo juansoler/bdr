@@ -13,6 +13,8 @@ import (
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/vmware/govmomi/crypto"
 	"github.com/vmware/govmomi/object"
+	"github.com/vmware/govmomi/pbm"
+	pbmtypes "github.com/vmware/govmomi/pbm/types"
 	"github.com/vmware/govmomi/property"
 	"github.com/vmware/govmomi/vim25/mo"
 	"github.com/vmware/govmomi/vim25/types"
@@ -216,6 +218,9 @@ func (c *Client) CreateVMFromManifest(ctx context.Context, manifest *pkgimg.Mani
 // predeterminado) y vCenter deriva la clave en el momento del cifrado —
 // el mismo flujo que la UI de vCenter al añadir vTPM a una VM.
 func (c *Client) DefaultKeyProviderID(ctx context.Context) (string, error) {
+	if err := c.Connect(ctx); err != nil {
+		return "", err
+	}
 	if c.Type() == "esxi" {
 		return "", Errorf(CodeCreate,
 			"el destino es un host ESXi gestionado por un vCenter: el cifrado y el vTPM son servicios del vCenter. Restaura a través de una instancia apuntada al vCenter (la VM se creará en uno de sus hosts) o desmarca el vTPM en el asistente")
@@ -233,17 +238,56 @@ func (c *Client) DefaultKeyProviderID(ctx context.Context) (string, error) {
 	return id, nil
 }
 
-// EncryptVM reconfigura la VM con CryptoSpecEncrypt (paso previo OBLIGATORIO
-// para poder añadir un vTPM: "The virtual machine must be encrypted in order
-// to add a Trusted Platform Module"). Con Native/Trusted Key Providers el
-// KeyId va VACÍO (la clave se genera en el momento del cifrado) y el
-// proveedor se indica en ProviderId. Además vmProfile lleva el
-// VirtualMachineDefaultProfileSpec: vCenter aplica la policy de VM
-// predeterminada (la "VM Encryption Policy" creada automáticamente con el
-// key provider) — el tipo BASE abstracto no es válido y hostd rechaza el
-// spec (spec.vmProfile).
+// EncryptionProfileID resuelve mediante SPBM (PBM) el ProfileId de una
+// política de almacenamiento con cifrado (p. ej. la integrada "VM Encryption
+// Policy"). Se usa con VirtualMachineDefinedProfileSpec cuando vCenter exige
+// una política explícita en EncryptVM.
+func (c *Client) EncryptionProfileID(ctx context.Context) (string, error) {
+	if err := c.Connect(ctx); err != nil {
+		return "", err
+	}
+	pc, err := pbm.NewClient(ctx, c.vim())
+	if err != nil {
+		return "", Errorf(CodeCreate, "no se pudo conectar al servicio SPBM (PBM) de vCenter: %v", err)
+	}
+	if id, err := pc.ProfileIDByName(ctx, "VM Encryption Policy"); err == nil && strings.TrimSpace(id) != "" {
+		if ok, serr := pc.SupportsEncryption(ctx, id); serr == nil && ok {
+			return id, nil
+		}
+	}
+	ids, err := pc.QueryProfile(
+		ctx,
+		pbmtypes.PbmProfileResourceType{ResourceType: string(pbmtypes.PbmProfileResourceTypeEnumSTORAGE)},
+		string(pbmtypes.PbmProfileCategoryEnumREQUIREMENT),
+	)
+	if err != nil {
+		return "", Errorf(CodeCreate, "no se pudieron consultar las políticas de almacenamiento en SPBM: %v", err)
+	}
+	for _, id := range ids {
+		if strings.TrimSpace(id.UniqueId) == "" {
+			continue
+		}
+		if ok, serr := pc.SupportsEncryption(ctx, id.UniqueId); serr == nil && ok {
+			return id.UniqueId, nil
+		}
+	}
+	return "", Errorf(CodeCreate, "no se encontró ninguna política de cifrado (VM Encryption Policy) en SPBM")
+}
+
+// EncryptVM reconfigura la VM con CryptoSpecEncrypt y una política SPBM de
+// cifrado (VirtualMachineDefinedProfileSpec). VirtualMachineDefaultProfileSpec
+// selecciona la política por defecto del datastore (no cifrada), por lo que
+// pasarla junto a CryptoSpecEncrypt sin dispositivo de seguridad provoca
+// "A specified parameter was not correct: spec.vmProfile".
 func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error {
+	if err := c.Connect(ctx); err != nil {
+		return err
+	}
 	providerID, err := c.DefaultKeyProviderID(ctx)
+	if err != nil {
+		return err
+	}
+	profileID, err := c.EncryptionProfileID(ctx)
 	if err != nil {
 		return err
 	}
@@ -255,7 +299,9 @@ func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error
 			},
 		},
 		VmProfile: []types.BaseVirtualMachineProfileSpec{
-			&types.VirtualMachineDefaultProfileSpec{},
+			&types.VirtualMachineDefinedProfileSpec{
+				ProfileId: profileID,
+			},
 		},
 	}
 	task, err := vm.Reconfigure(ctx, spec)
@@ -268,18 +314,30 @@ func (c *Client) EncryptVM(ctx context.Context, vm *object.VirtualMachine) error
 	return nil
 }
 
-// AddTPMDevice reconfigura la VM para añadir el dispositivo vTPM 2.0. La VM
-// DEBE estar cifrada (EncryptVM) y con firmware EFI.
-func (c *Client) AddTPMDevice(ctx context.Context, vm *object.VirtualMachine) error {
+func newTPMDeviceConfigSpec() *types.VirtualDeviceConfigSpec {
 	tpm := &types.VirtualTPM{}
-	tpm.Key = 7500
-	tpm.DeviceInfo = &types.Description{Label: "Trusted Platform Module", Summary: "vTPM 2.0 (sin estado migrado del origen)"}
+	tpm.Key = -1
+	tpm.DeviceInfo = &types.Description{
+		Label:   "Trusted Platform Module",
+		Summary: "vTPM 2.0 (sin estado migrado del origen)",
+	}
+	return &types.VirtualDeviceConfigSpec{
+		Operation: types.VirtualDeviceConfigSpecOperationAdd,
+		Device:    tpm,
+	}
+}
+
+// AddTPMDevice reconfigura la VM para añadir el dispositivo vTPM 2.0.
+// En vCenter 7.0 U2+/8/9 con un key provider predeterminado, añadir el
+// dispositivo directamente cifra automáticamente el VM Home (.nvram/.vmx)
+// sin requerir política SPBM ni licencia Enterprise Plus.
+func (c *Client) AddTPMDevice(ctx context.Context, vm *object.VirtualMachine) error {
+	if err := c.Connect(ctx); err != nil {
+		return err
+	}
 	spec := types.VirtualMachineConfigSpec{
 		DeviceChange: []types.BaseVirtualDeviceConfigSpec{
-			&types.VirtualDeviceConfigSpec{
-				Operation: types.VirtualDeviceConfigSpecOperationAdd,
-				Device:    tpm,
-			},
+			newTPMDeviceConfigSpec(),
 		},
 	}
 	task, err := vm.Reconfigure(ctx, spec)
@@ -290,6 +348,78 @@ func (c *Client) AddTPMDevice(ctx context.Context, vm *object.VirtualMachine) er
 		return Classify(err, c.URL)
 	}
 	return nil
+}
+
+// AttachTPM añade el vTPM 2.0 a la VM recién creada siguiendo una estrategia
+// en tres etapas para cubrir tanto vSphere Standard/NKP moderno como vCenters
+// que exigen cifrado explícito o política SPBM:
+//  1. AddTPMDevice directo (auto-cifra VM Home en vCenter 7.0 U2+/8/9).
+//  2. ReconfigVM combinado con CryptoSpecEncrypt + VirtualTPM (sin vmProfile).
+//  3. EncryptVM con VirtualMachineDefinedProfileSpec (SPBM) + AddTPMDevice.
+func (c *Client) AttachTPM(ctx context.Context, vm *object.VirtualMachine) error {
+	providerID, err := c.DefaultKeyProviderID(ctx)
+	if err != nil {
+		return err
+	}
+	return attachTPMWith(
+		ctx,
+		func(cctx context.Context) error {
+			return c.AddTPMDevice(cctx, vm)
+		},
+		func(cctx context.Context) error {
+			spec := types.VirtualMachineConfigSpec{
+				Crypto: &types.CryptoSpecEncrypt{
+					CryptoKeyId: types.CryptoKeyId{
+						KeyId:      "",
+						ProviderId: &types.KeyProviderId{Id: providerID},
+					},
+				},
+				DeviceChange: []types.BaseVirtualDeviceConfigSpec{
+					newTPMDeviceConfigSpec(),
+				},
+			}
+			task, rerr := vm.Reconfigure(cctx, spec)
+			if rerr != nil {
+				return Classify(rerr, c.URL)
+			}
+			if werr := task.Wait(cctx); werr != nil {
+				return Classify(werr, c.URL)
+			}
+			return nil
+		},
+		func(cctx context.Context) error {
+			if eerr := c.EncryptVM(cctx, vm); eerr != nil {
+				return eerr
+			}
+			return c.AddTPMDevice(cctx, vm)
+		},
+	)
+}
+
+func attachTPMWith(ctx context.Context, addOnly, addWithCrypto, encryptThenAdd func(context.Context) error) error {
+	err1 := addOnly(ctx)
+	if err1 == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return err1
+	}
+
+	err2 := addWithCrypto(ctx)
+	if err2 == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return err2
+	}
+
+	err3 := encryptThenAdd(ctx)
+	if err3 == nil {
+		return nil
+	}
+	return Errorf(CodeCreate,
+		"no se pudo añadir el vTPM 2.0 (1. directo: %v; 2. crypto+vTPM: %v; 3. SPBM+vTPM: %v)",
+		err1, err2, err3)
 }
 
 // datastoreByMoRef resuelve el datastore por MoRef ("Datastore:id"), por// VALOR desnudo del MoRef ("6b200a04-…" en ESXi 9, "datastore-15" en
