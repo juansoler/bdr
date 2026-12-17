@@ -6,7 +6,7 @@
 
 **Self-hosted backup and disaster recovery platform**
 
-Full images · files · Proxmox VMs · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · client-side encryption · recoverability verification
+Full images · files · Proxmox VMs · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · `bdrctl` CLI · OpenAPI 3.1 API · client-side encryption · recoverability verification
 
 [![CI](https://github.com/juansoler/bdr/actions/workflows/ci.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/ci.yml)
 [![Release](https://github.com/juansoler/bdr/actions/workflows/release.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/release.yml)
@@ -79,9 +79,10 @@ workload cost**.
 | **SQL Server** | Native FULL/DIFF/LOG/COPY_ONLY backups with COMPRESSION+CHECKSUM, VERIFYONLY, DBCC CHECKDB, plans with `verify_cron`, LSN-based chains with PITR (`STOPAT`), native encryption with certificate custody, `master` runbook, automatic instance discovery | ✅ |
 | **PostgreSQL** | Compressed custom `pg_dump` with `pg_restore --list` verification, restore with `createdb`/`--clean`, inventory and automatic instance discovery | ✅ |
 | **Screen & terminal** | Remote console and interactive terminal in the browser (JPEG tiles à la MeshCentral, native helper on Windows) | ✅ |
+| **`bdrctl` CLI & OpenAPI 3.1 API** | Cross-platform CLI (`linux`/`macOS`/`Windows`) with profiles, token or email/password/TOTP login, live `jobs watch` over SSE, interactive remote terminal (`bdrctl shell`), `bdrctl api` and shell completion; `/api/v1/openapi.{json,yaml}` spec, self-hosted `/api/docs` viewer, token management in **Settings → API & CLI** and Go SDK (`packages/bdrclient`) | ✅ |
 | **Agents** | Single-use token enrollment, inventory (disks, firmware/Secure Boot/TPM, BitLocker/LUKS), verified self-update | ✅ |
 | **Scheduling** | Cron plans, schedule windows, GFS retention, groups with hierarchy | ✅ |
-| **Security** | Mandatory agent mTLS, RBAC + sessions + TOTP, hash-chained audit log, AES-256-GCM encrypted secrets | ✅ |
+| **Security** | Mandatory agent mTLS, RBAC + sessions + TOTP, RBAC API tokens (`bdt_...`) and self-service personal tokens with cascading revocation, hash-chained audit log, AES-256-GCM encrypted secrets | ✅ |
 | **Alerts** | Deduplication, signed webhook, email with retries | ✅ |
 | **Updates** | Signed release channel (Ed25519): the server **notifies** and you decide | ✅ |
 | **Persistence** | Optional PostgreSQL with migrations and durable audit | ✅ |
@@ -338,6 +339,28 @@ another machine.
 | `POST /api/v1/admin/sql/certbackup` | Certificate custody (native encryption) |
 | `POST /api/v1/admin/pg/{dump,restore,verify,inventory,discover}` · `GET …/restore-points` | PostgreSQL operations |
 
+## 💻 `bdrctl` CLI, REST API (OpenAPI 3.1) & Go SDK
+
+Alongside the web panel, BDR can be operated end-to-end from the terminal, scripts and CI/CD using **`bdrctl`** and the documented REST API:
+
+- **Download or build:** grab `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` or `bdrctl-windows-amd64.exe` from [releases](https://github.com/juansoler/bdr/releases) (checksummed in `SHA256SUMS`), or build locally with `make build` (`./bin/bdrctl`).
+- **Auth & profiles:** supports RBAC API tokens (`bdt_...` created in **Settings → API & CLI**), environment variables (`BDR_URL`, `BDR_TOKEN`) or interactive email + password + TOTP login (`POST /api/v1/auth/tokens`), stored in `~/.config/bdr/config.json` (`0600`) and revocable via `bdrctl logout --revoke`.
+- **OpenAPI 3.1 & Go SDK:** every server exposes `/api/v1/openapi.json`, `/api/v1/openapi.yaml` and a self-hosted interactive viewer at `/api/docs` (no external CDNs). The reusable Go client lives in [`packages/bdrclient`](packages/bdrclient).
+
+```bash
+bdrctl login --url https://bdr.example --token bdt_REPLACE_ME   # or omit --token for interactive login
+bdrctl status
+bdrctl agents list -o json
+bdrctl agents backup srv-web01 --watch
+bdrctl jobs watch <job-id>
+bdrctl rp files <rp-id> --path /etc
+bdrctl shell srv-web01
+bdrctl api GET /api/v1/admin/vmware/plans
+bdrctl completion bash   # or zsh | fish | powershell
+```
+
+See the full reference in [`docs/cli-bdrctl.md`](docs/cli-bdrctl.md) and the API contract in [`docs/06-api.md`](docs/06-api.md).
+
 ## 🧩 Technical architecture
 
 | Component | Choice |
@@ -353,12 +376,15 @@ another machine.
 | VMware VMs | vSphere API via **govmomi** (NFC streaming + datastore HTTP upload, CBT); `vmware.md` for the honest trade-offs |
 | Repository | S3 (with Object Lock GOVERNANCE & cross-day resume), SMB, local path, or Kopia Repository Server |
 | Security | mTLS, TOTP, PBKDF2, hash-chained audit, signed channels |
+| CLI & SDK | Cross-platform `bdrctl` + Go client `packages/bdrclient` + OpenAPI 3.1 at `/api/docs` |
 
 ## 📚 Documentation
 
 | Doc | Content |
 |---|---|
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | Full development guide, implemented API and limits |
+| [`docs/06-api.md`](docs/06-api.md) | `/api/v1` REST API contract, OpenAPI 3.1 (`/api/docs`) and personal tokens |
+| [`docs/cli-bdrctl.md`](docs/cli-bdrctl.md) | `bdrctl` CLI reference (profiles, SSE, remote `shell`, `api`, completion) |
 | [`docs/04-arquitectura.md`](docs/04-arquitectura.md) | Components, flows and failure modes |
 | [`docs/12-iso-rescate.md`](docs/12-iso-rescate.md) | Official Rescue ISO, NetBird, NTP and bare-metal recovery |
 | [`docs/13-seguridad.md`](docs/13-seguridad.md) | Threat model and controls |
@@ -374,7 +400,7 @@ another machine.
 ```bash
 git clone https://github.com/juansoler/bdr.git && cd bdr
 make web-build    # exporta el panel a apps/server/internal/webui/out (una vez)
-make build        # compila bin/bdr-control + bin/bdr-agent con el panel embebido
+make build        # compila bin/bdr-control + bin/bdr-agent + bin/bdrctl con el panel embebido
 make test         # tests de unidad y contrato
 make smoke        # servidor + agente reales en localhost
 make smoke-web    # panel embebido: /healthz, SPA, assets y API en el mismo origen

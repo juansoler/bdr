@@ -120,6 +120,7 @@
             <li>Binario único · EN / ES</li>
             <li>Imagen VSS + ISO rescate</li>
             <li>VMware · Proxmox · P2V</li>
+            <li>CLI bdrctl · OpenAPI 3.1</li>
             <li>S3 Object Lock + reanudación</li>
           </ul>
         </div>
@@ -219,8 +220,9 @@
             <span class="card-num">01</span>
             <h3>Plano de control</h3>
             <p>
-              <code>bdr-control</code> es un único binario Go con panel web bilingüe (EN/ES), API REST,
-              programador de planes, RBAC con TOTP y auditoría encadenada. Sin Node en runtime.
+              <code>bdr-control</code> es un único binario Go con panel web bilingüe (EN/ES), API REST
+              documentada con OpenAPI 3.1 (<code>/api/docs</code>), programador de planes, RBAC con
+              TOTP y tokens personales, y auditoría encadenada. Sin Node en runtime.
             </p>
             <ul class="ticks">
               <li>Panel Next.js exportado y embebido con <code>go:embed</code></li>
@@ -262,7 +264,7 @@
           <div class="diagram-node">
             <span class="diagram-tag">Tu servidor</span>
             <strong>bdr-control</strong>
-            <small>panel · API · scheduler</small>
+            <small>panel · API OpenAPI · CLI</small>
           </div>
           <span class="diagram-link" aria-hidden="true"></span>
           <div class="diagram-node">
@@ -343,6 +345,16 @@
             <h3>Actualizaciones firmadas</h3>
             <p>Canal de releases con Ed25519: el servidor notifica y tú decides. Los agentes se actualizan al estar ociosos verificando SHA-256.</p>
           </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">❯</span>
+            <h3>CLI <code>bdrctl</code> y terminal remota</h3>
+            <p>Operación completa desde consola (Linux, macOS y Windows) con perfiles, login TOTP, <code>jobs watch</code> por SSE, <code>bdrctl shell</code> por WebSocket, salida <code>json</code>/<code>yaml</code> y autocompletado.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">{}</span>
+            <h3>API OpenAPI 3.1 y SDK Go</h3>
+            <p>Especificación en <code>/api/v1/openapi.json</code>, visor interactivo autohospedado en <code>/api/docs</code>, gestión de tokens RBAC en el panel y cliente Go <code>packages/bdrclient</code>.</p>
+          </article>
         </div>
 
         <p class="roadmap-note reveal">
@@ -422,7 +434,7 @@ POST /api/v1/admin/pg/discover</code></pre>
 
         <div class="security-grid">
           <div class="sec-item reveal"><h3>mTLS obligatorio</h3><p>Cada agente se identifica con su propio certificado. Sin identidad válida no hay API.</p></div>
-          <div class="sec-item reveal"><h3>RBAC + TOTP</h3><p>Sesiones con segundo factor, roles separados y auditoría encadenada de cada acción.</p></div>
+          <div class="sec-item reveal"><h3>RBAC + TOTP</h3><p>Sesiones con segundo factor, roles separados, tokens de API (<code>bdt_…</code>) con revocación en cascada y auditoría encadenada.</p></div>
           <div class="sec-item reveal"><h3>AES-256-GCM</h3><p>Secretos y estado en reposo cifrados; el repositorio usa cifrado en cliente.</p></div>
           <div class="sec-item reveal"><h3>Canal firmado</h3><p>El catálogo de releases se verifica con Ed25519 embebido en el binario.</p></div>
           <div class="sec-item reveal"><h3>Custodia de claves</h3><p>Certificados de cifrado SQL sellados en el control, con alerta si desaparecen.</p></div>
@@ -491,6 +503,22 @@ docker compose -f docker-compose.prod.yml run --rm kopia-init
 docker compose -f docker-compose.prod.yml up -d</code></pre>
             </div>
             <p class="install-note">Incluye Caddy listo para Let's Encrypt (por defecto emite certificado interno <code>tls internal</code>; borra esa línea del <code>Caddyfile</code> para certificado público). Los secretos y el dominio van en <code>.env</code>, creado desde la plantilla <code>.env.example</code>.</p>
+          </article>
+
+          <article class="install reveal">
+            <header><h3>CLI <code>bdrctl</code></h3><span class="chip">consola y API</span></header>
+            <div class="code">
+              <div class="code-head">
+                <span>bash</span>
+                <button class="copy" type="button" data-copy="cmd-cli">Copiar</button>
+              </div>
+              <pre><code id="cmd-cli">curl -fsSL https://github.com/juansoler/bdr/releases/latest/download/bdrctl-linux-amd64 -o bdrctl && chmod +x bdrctl
+./bdrctl login --url https://&lt;servidor&gt;   # o --token bdt_...
+./bdrctl status
+./bdrctl agents backup &lt;equipo&gt; --watch
+./bdrctl shell &lt;equipo&gt;</code></pre>
+            </div>
+            <p class="install-note">Binarios para Linux (<code>amd64</code>/<code>arm64</code>/<code>arm</code>), macOS y Windows. Gestiona tokens en <strong>Ajustes → API y CLI</strong> y consulta el visor OpenAPI en <code>/api/docs</code>.</p>
           </article>
         </div>
 
@@ -589,6 +617,8 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
           <li><a href="https://github.com/juansoler/bdr/blob/main/DEVELOPMENT.md">Desarrollo</a></li>
           <li><a href="https://github.com/juansoler/bdr/blob/main/docs/04-arquitectura.md">Arquitectura</a></li>
           <li><a href="https://github.com/juansoler/bdr/blob/main/docs/13-seguridad.md">Seguridad</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/docs/cli-bdrctl.md">CLI bdrctl</a></li>
+          <li><a href="https://github.com/juansoler/bdr/blob/main/docs/06-api.md">API REST</a></li>
           <li><a href="https://github.com/juansoler/bdr/blob/main/deploy/PRODUCTION.md">Producción</a></li>
         </ul>
       </nav>

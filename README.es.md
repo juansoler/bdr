@@ -6,7 +6,7 @@
 
 **Plataforma self-hosted de copias de seguridad y recuperación ante desastres**
 
-Imágenes completas · archivos · VMs de Proxmox · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · cifrado en cliente · verificación de recuperabilidad
+Imágenes completas · archivos · VMs de Proxmox · VMware ESXi/vCenter · SQL Server · PostgreSQL · P2V · CLI `bdrctl` · API OpenAPI 3.1 · cifrado en cliente · verificación de recuperabilidad
 
 [![CI](https://github.com/juansoler/bdr/actions/workflows/ci.yml/badge.svg)](https://github.com/juansoler/bdr/actions/workflows/ci.yml)
 [![Release](https://github.com/juansoler/bdr/actions/workflows/release.yml/badge.svg)](https://github.com/juansoler/bdr/releases)
@@ -79,9 +79,10 @@ diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
 | **SQL Server** | Backups nativos FULL/DIFF/LOG/COPY_ONLY con COMPRESSION+CHECKSUM, VERIFYONLY, DBCC CHECKDB, planes con `verify_cron`, cadenas por LSN con PITR (`STOPAT`), cifrado nativo con custodia de certificados, runbook de `master`, detección automática de instancias | ✅ |
 | **PostgreSQL** | `pg_dump` custom comprimido con verificación `pg_restore --list`, restauración con `createdb`/`--clean`, inventario y detección automática de instancias | ✅ |
 | **Pantalla y terminal** | Consola y terminal remotas en el navegador (tiles JPEG estilo MeshCentral, helper nativo en Windows) | ✅ |
+| **CLI `bdrctl` y API OpenAPI 3.1** | CLI multiplataforma (`linux`/`macOS`/`Windows`) con perfiles, login por token o email/password/TOTP, `jobs watch` por SSE, terminal remota interactiva (`bdrctl shell`), `bdrctl api` y autocompletado; especificación `/api/v1/openapi.{json,yaml}`, visor autohospedado `/api/docs`, gestión de tokens en **Ajustes → API y CLI** y SDK Go (`packages/bdrclient`) | ✅ |
 | **Agentes** | Enrolamiento con token de un solo uso, inventario (discos, firmware/Secure Boot/TPM, BitLocker/LUKS), auto-actualización verificada | ✅ |
 | **Programación** | Planes con cron, ventanas de horario, retención GFS, grupos con jerarquía | ✅ |
-| **Seguridad** | mTLS obligatorio de agentes, RBAC + sesiones + TOTP, auditoría encadenada, secretos cifrados AES-256-GCM | ✅ |
+| **Seguridad** | mTLS obligatorio de agentes, RBAC + sesiones + TOTP, tokens de API (`bdt_...`) y tokens personales *self-service* con revocación en cascada, auditoría encadenada, secretos cifrados AES-256-GCM | ✅ |
 | **Alertas** | Deduplicación, webhook firmado, email con reintentos | ✅ |
 | **Actualizaciones** | Canal de releases firmado (Ed25519): el servidor **notifica** y tú decides | ✅ |
 | **Persistencia** | PostgreSQL opcional con migraciones y auditoría duradera | ✅ |
@@ -337,6 +338,28 @@ incluido.
 | `POST /api/v1/admin/sql/certbackup` | Custodia de certificados (cifrado nativo) |
 | `POST /api/v1/admin/pg/{dump,restore,verify,inventory,discover}` · `GET …/restore-points` | Operaciones PostgreSQL |
 
+## 💻 CLI (`bdrctl`), API REST (OpenAPI 3.1) y SDK Go
+
+Además del panel web, BDR se puede operar íntegramente desde consola, scripts y CI/CD con **`bdrctl`** y la API REST documentada:
+
+- **Descarga o compilación:** descarga `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` o `bdrctl-windows-amd64.exe` desde las [releases](https://github.com/juansoler/bdr/releases) (verificado en `SHA256SUMS`), o compílalo con `make build` (`./bin/bdrctl`).
+- **Autenticación y perfiles:** soporta tokens RBAC (`bdt_...` generados en **Ajustes → API y CLI**), variables de entorno (`BDR_URL`, `BDR_TOKEN`) o login interactivo con email, contraseña y TOTP (`POST /api/v1/auth/tokens`), guardado en `~/.config/bdr/config.json` (`0600`) y revocable con `bdrctl logout --revoke`.
+- **OpenAPI 3.1 y SDK Go:** cada servidor expone `/api/v1/openapi.json`, `/api/v1/openapi.yaml` y un visor interactivo autohospedado en `/api/docs` (sin CDNs externos). El cliente Go reutilizable vive en [`packages/bdrclient`](packages/bdrclient).
+
+```bash
+bdrctl login --url https://bdr.example --token bdt_REPLACE_ME   # o login interactivo sin --token
+bdrctl status
+bdrctl agents list -o json
+bdrctl agents backup srv-web01 --watch
+bdrctl jobs watch <job-id>
+bdrctl rp files <rp-id> --path /etc
+bdrctl shell srv-web01
+bdrctl api GET /api/v1/admin/vmware/plans
+bdrctl completion bash   # o zsh | fish | powershell
+```
+
+Consulta la guía completa en [`docs/cli-bdrctl.md`](docs/cli-bdrctl.md) y el contrato normativo en [`docs/06-api.md`](docs/06-api.md).
+
 ## 🧩 Arquitectura técnica
 
 | Componente | Elección |
@@ -352,12 +375,15 @@ incluido.
 | VMs VMware | API de vSphere vía **govmomi** (streaming NFC + subida por HTTP del datastore, CBT); límites honestos en `vmware.md` |
 | Repositorio | S3 (con Object Lock GOVERNANCE y reanudación entre días), SMB, ruta local o Kopia Repository Server |
 | Seguridad | mTLS, TOTP, PBKDF2, auditoría encadenada, canales firmados |
+| CLI y SDK | `bdrctl` multiplataforma + cliente Go `packages/bdrclient` + OpenAPI 3.1 en `/api/docs` |
 
 ## 📚 Documentación
 
 | Doc | Contenido |
 |---|---|
 | [`DEVELOPMENT.md`](DEVELOPMENT.md) | Guía de desarrollo completa, API implementada y límites |
+| [`docs/06-api.md`](docs/06-api.md) | Contrato de API REST `/api/v1`, OpenAPI 3.1 (`/api/docs`) y tokens personales |
+| [`docs/cli-bdrctl.md`](docs/cli-bdrctl.md) | Guía de referencia de `bdrctl` (perfiles, SSE, `shell` remoto, `api`, autocompletado) |
 | [`docs/04-arquitectura.md`](docs/04-arquitectura.md) | Componentes, flujos y modos de fallo |
 | [`docs/12-iso-rescate.md`](docs/12-iso-rescate.md) | ISO oficial de rescate, NetBird, NTP y recuperación bare-metal |
 | [`docs/13-seguridad.md`](docs/13-seguridad.md) | Modelo de amenazas y controles |
@@ -373,7 +399,7 @@ incluido.
 ```bash
 git clone https://github.com/juansoler/bdr.git && cd bdr
 make web-build   # exporta el panel a apps/server/internal/webui/out (una vez)
-make build       # compila bin/bdr-control + bin/bdr-agent con el panel embebido
+make build       # compila bin/bdr-control + bin/bdr-agent + bin/bdrctl con el panel embebido
 make test        # tests unitarios y de contrato
 make smoke       # servidor + agente reales en localhost
 make smoke-web   # panel embebido: /healthz, SPA, assets y API en el mismo origen
