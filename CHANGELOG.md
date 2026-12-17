@@ -4,6 +4,19 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.3] - 2026-12-17
+
+### Corregido
+
+- **Cross: el requisito de perfil del ReconfigVM de cifrado era inválido**
+  (`spec.vmProfile` persistente): el spec usaba el tipo BASE
+  (`VirtualMachineProfileSpec` abstracto sin campos), que hostd no acepta.
+  El subtipo correcto es **`VirtualMachineDefaultProfileSpec`** (aplicar la
+  policy de VM predeterminada — la "VM Encryption Policy" creada
+  automáticamente al habilitar el key provider). Existen además
+  `VirtualMachineDefinedProfileSpec` (policy id explícito) y
+  `VirtualMachineEmptyProfileSpec` en govmomi para futuros usos.
+
 ## [0.27.2] - 2026-12-17
 
 ### Corregido
