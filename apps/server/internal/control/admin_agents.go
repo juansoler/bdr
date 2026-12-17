@@ -792,7 +792,11 @@ func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	cap := "read"
+	if r.Method == http.MethodPost {
+		cap = "operate"
+	}
+	r, a, ok := s.authorize(w, r, cap)
 	if !ok {
 		return
 	}
@@ -935,7 +939,11 @@ func (s *Server) groupItem(w http.ResponseWriter, r *http.Request, id string) {
 	if !allowMethod(w, r, http.MethodGet, http.MethodPatch, http.MethodDelete) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	cap := "read"
+	if r.Method != http.MethodGet {
+		cap = "operate"
+	}
+	r, a, ok := s.authorize(w, r, cap)
 	if !ok {
 		return
 	}
@@ -1049,7 +1057,11 @@ func (s *Server) groupMembers(w http.ResponseWriter, r *http.Request, id string)
 	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	cap := "read"
+	if r.Method == http.MethodPost {
+		cap = "operate"
+	}
+	r, a, ok := s.authorize(w, r, cap)
 	if !ok {
 		return
 	}

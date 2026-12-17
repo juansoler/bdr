@@ -496,7 +496,14 @@ La UI no depende de la salida de Kopia; consume estos eventos.
 - Campos nuevos opcionales; los clientes ignoran desconocidos.
 - Eliminación o cambio de tipo → `/api/v2`.
 - Los agentes declaran su versión en heartbeat; el servidor puede rechazar versiones incompatibles con `426 Upgrade Required`.
-- El contrato se documentará en OpenAPI en la Fase 1; este documento es la fuente normativa inicial.
+- **Especificación OpenAPI 3.1 y documentación interactiva:**
+  - `GET /api/v1/openapi.json` — especificación OpenAPI 3.1.0 en JSON.
+  - `GET /api/v1/openapi.yaml` — especificación OpenAPI 3.1.0 en YAML.
+  - `GET /api/docs` — visor HTML interactivo autohospedado (sin dependencias externas).
+- **Tokens personales *self-service* (para `bdrctl login` e integraciones):**
+  - `GET /api/v1/auth/tokens` — lista los tokens personales del usuario autenticado.
+  - `POST /api/v1/auth/tokens` — crea un token `bdt_...` acotado al rol del propio usuario (exige sesión con MFA completada).
+  - `DELETE /api/v1/auth/tokens/{id}` — revoca un token personal (acepta `current` para revocar el token de la propia petición).
 
 ---
 

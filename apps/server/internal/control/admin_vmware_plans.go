@@ -72,7 +72,7 @@ func (s *Server) vmwarePlansList(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodGet) {
 		return
 	}
-	if _, _, ok := s.authorize(w, r, "operate"); !ok {
+	if _, _, ok := s.authorize(w, r, "read"); !ok {
 		return
 	}
 	var out contracts.VMwarePlanList

@@ -580,6 +580,7 @@ export interface APIToken {
   name: string;
   role: string;
   prefix: string;
+  owner_user_id?: string;
   created_at: string;
   created_by?: string;
   expires_at?: string;
@@ -1265,4 +1266,44 @@ export interface CreateTerminalSessionResponse {
   state: string;
   expires_at: string;
   stream_url?: string;
+}
+
+export async function apiListTokens(token: string): Promise<APITokenList> {
+  return api<APITokenList>("/api/v1/admin/api-tokens", token);
+}
+
+export async function apiCreateToken(
+  token: string,
+  req: { name: string; role: string; expires_in_seconds?: number },
+): Promise<APITokenCreated> {
+  return api<APITokenCreated>("/api/v1/admin/api-tokens", token, {
+    method: "POST",
+    body: JSON.stringify(req),
+  });
+}
+
+export async function apiRevokeToken(token: string, id: string): Promise<void> {
+  await api<void>(`/api/v1/admin/api-tokens/${encodeURIComponent(id)}`, token, {
+    method: "DELETE",
+  });
+}
+
+export async function apiListSelfTokens(token: string): Promise<APITokenList> {
+  return api<APITokenList>("/api/v1/auth/tokens", token);
+}
+
+export async function apiCreateSelfToken(
+  token: string,
+  req: { name: string; expires_in_seconds?: number },
+): Promise<APITokenCreated> {
+  return api<APITokenCreated>("/api/v1/auth/tokens", token, {
+    method: "POST",
+    body: JSON.stringify(req),
+  });
+}
+
+export async function apiRevokeSelfToken(token: string, id: string): Promise<void> {
+  await api<void>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, token, {
+    method: "DELETE",
+  });
 }

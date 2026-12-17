@@ -1,0 +1,1125 @@
+openapi: 3.1.0
+info:
+  title: BDR Control Plane API
+  version: __BDR_VERSION__
+  summary: API REST de administración y operación de BDR Self-Hosted
+  description: |
+    API HTTP/JSON del plano de control de BDR (`/api/v1`).
+
+    ### Autenticación
+    - **API Token (`BearerAuth`)**: cabecera `Authorization: Bearer bdt_...` generada desde el panel (`Ajustes → API y CLI`), `/api/v1/admin/api-tokens` o `/api/v1/auth/tokens` (usada por `bdrctl` y automatizaciones).
+    - **Sesión de panel (`SessionCookie`)**: cookie `bdr_session` + cabecera `X-CSRF-Token` en métodos mutantes (`POST`, `PUT`, `PATCH`, `DELETE`).
+
+    ### Convenciones
+    - Errores en formato **RFC 7807** (`application/problem+json`) con campos `type`, `title`, `status`, `detail`, `code` y `request_id`.
+    - `Idempotency-Key` soportada en operaciones `POST` de creación para reintentos seguros (ventana 24 h).
+    - Paginación por cursor (`?cursor=...&limit=...`) devolviendo `{ items, next_cursor }`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+    description: Servidor de control actual
+security:
+  - BearerAuth: []
+  - SessionCookie: []
+tags:
+  - name: Health
+    description: Sondas de vida y disponibilidad (sin autenticación)
+  - name: Auth
+    description: Autenticación, TOTP, sesión actual y tokens personales
+  - name: System
+    description: Resumen, salud de componentes, versión, actualizaciones y DR
+  - name: Agents
+    description: Inventario, backups bajo demanda, mantenimiento, revocación e instaladores
+  - name: Groups
+    description: Grupos de equipos, miembros y ventanas de mantenimiento
+  - name: Plans
+    description: Planes de protección, validación y asignaciones
+  - name: Jobs
+    description: Cola de trabajos, seguimiento SSE en vivo, cancelación y reintento
+  - name: RestorePoints
+    description: Puntos de recuperación, exploración de archivos, verificación y restauración
+  - name: Storage
+    description: Destinos NAS/SMB/S3 y repositorios Kopia
+  - name: Alerts
+    description: Alertas operativas y reglas de umbral
+  - name: Audit
+    description: Registro append-only encadenado con SHA-256
+  - name: Tokens
+    description: Gestión administrativa de tokens de API
+  - name: Users
+    description: Gestión de usuarios RBAC
+  - name: Terminal
+    description: Acceso por terminal remota (PTY sobre WebSocket)
+  - name: Screen
+    description: Acceso por pantalla remota (VNC/noVNC sobre WebSocket)
+  - name: Proxmox
+    description: Instancias Proxmox VE, inventario y restauración
+  - name: VMware
+    description: Instancias ESXi/vCenter, inventario y planes CBT
+  - name: SQL
+    description: Motor nativo SQL Server (backups, verificación, cadenas y planes)
+  - name: PostgreSQL
+    description: Motor PostgreSQL (dumps, verificación y restauración)
+  - name: Config
+    description: Copia de seguridad y restauración de la configuración del plano de control
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Servidor operativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe (comprueba acceso al store)
+      security: []
+      responses:
+        "200":
+          description: Listo para recibir tráfico
+        "503":
+          description: Almacenamiento no disponible
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  /api/v1/auth/bootstrap:
+    post:
+      tags: [Auth]
+      summary: Crea el usuario administrador inicial (solo si no existen usuarios)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string }
+                password: { type: string, minLength: 12 }
+      responses:
+        "201": { description: Administrador inicial creado }
+        "409": { description: Bootstrap ya completado }
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Inicia sesión con email y contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Sesión iniciada (requiere /auth/mfa si totp_enabled=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          description: Credenciales incorrectas
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/auth/mfa:
+    post:
+      tags: [Auth]
+      summary: Completa el segundo factor TOTP o código de recuperación
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string }
+                recovery_code: { type: string }
+      responses:
+        "200":
+          description: MFA completada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cierra la sesión actual
+      responses:
+        "204": { description: Sesión cerrada }
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Identidad, rol y permisos de la credencial actual
+      responses:
+        "200":
+          description: Identidad actual
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+  /api/v1/auth/step-up:
+    post:
+      tags: [Auth]
+      summary: Re-autenticación TOTP para operaciones sensibles
+      responses:
+        "200": { description: Ventana step-up concedida }
+  /api/v1/auth/password:
+    post:
+      tags: [Auth]
+      summary: Cambia la contraseña del usuario actual
+      responses:
+        "200": { description: Contraseña actualizada }
+  /api/v1/auth/totp/setup:
+    post:
+      tags: [Auth]
+      summary: Genera secreto TOTP pendiente de activar
+      responses:
+        "200": { description: Secreto y URL otpauth }
+  /api/v1/auth/totp/enable:
+    post:
+      tags: [Auth]
+      summary: Activa TOTP verificando un código
+      responses:
+        "200": { description: Códigos de recuperación generados }
+  /api/v1/auth/totp/disable:
+    post:
+      tags: [Auth]
+      summary: Desactiva TOTP tras verificar la contraseña actual
+      responses:
+        "204": { description: TOTP desactivado }
+  /api/v1/auth/tokens:
+    get:
+      tags: [Auth]
+      summary: Lista los tokens personales del usuario autenticado
+      responses:
+        "200":
+          description: Lista de tokens personales
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APITokenList" }
+    post:
+      tags: [Auth]
+      summary: Crea un token personal (bdt_...) acotado al rol del propio usuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                expires_in_seconds: { type: integer, minimum: 0 }
+      responses:
+        "201":
+          description: Token creado (el secreto se devuelve una sola vez)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APITokenCreated" }
+  /api/v1/auth/tokens/{id}:
+    delete:
+      tags: [Auth]
+      summary: Revoca un token personal propio (acepta "current" para el token actual)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Token revocado }
+
+  /api/v1/admin/summary:
+    get:
+      tags: [System]
+      summary: Resumen global de equipos, jobs, alertas y almacenamiento
+      responses:
+        "200": { description: Resumen operativo }
+  /api/v1/admin/system/health:
+    get:
+      tags: [System]
+      summary: Estado de store, repositorio Kopia, PKI y auditoría
+      responses:
+        "200": { description: Salud de componentes }
+  /api/v1/admin/system/version:
+    get:
+      tags: [System]
+      summary: Versión del servidor de control
+      responses:
+        "200": { description: Versión }
+  /api/v1/admin/system/update:
+    get:
+      tags: [System]
+      summary: Estado de actualizaciones disponibles
+      responses:
+        "200": { description: Estado de actualización }
+  /api/v1/admin/system/update/check:
+    post:
+      tags: [System]
+      summary: Comprueba ahora el canal de releases firmado
+      responses:
+        "200": { description: Resultado de comprobación }
+  /api/v1/admin/system/update/install:
+    post:
+      tags: [System]
+      summary: Descarga, verifica firma Ed25519 e instala la actualización
+      responses:
+        "202": { description: Actualización iniciada }
+  /api/v1/admin/system/dr-export:
+    post:
+      tags: [System]
+      summary: Exporta paquete cifrado de recuperación ante desastres del servidor
+      responses:
+        "200": { description: Paquete DR }
+  /api/v1/admin/system/dr-restore:
+    post:
+      tags: [System]
+      summary: Restaura el plano de control desde un paquete DR
+      responses:
+        "200": { description: Restauración completada }
+
+  /api/v1/admin/agents:
+    get:
+      tags: [Agents]
+      summary: Lista todos los equipos/agentes registrados
+      responses:
+        "200":
+          description: Lista de agentes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentList" }
+  /api/v1/admin/agents/{id}:
+    get:
+      tags: [Agents]
+      summary: Detalle de un agente, planes efectivos, jobs recientes y restore points
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Ficha del agente }
+        "404": { description: Agente no encontrado }
+  /api/v1/admin/agents/{id}/backup:
+    post:
+      tags: [Agents]
+      summary: Lanza un backup bajo demanda en el agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plan_id: { type: string }
+                kind: { type: string, enum: [file, image] }
+                paths: { type: array, items: { type: string } }
+      responses:
+        "202": { description: Job encolado }
+  /api/v1/admin/agents/{id}/maintenance:
+    post:
+      tags: [Agents]
+      summary: Activa o limpia el modo mantenimiento de un agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [duration_minutes]
+              properties:
+                duration_minutes: { type: integer }
+                reason: { type: string }
+      responses:
+        "200": { description: Agente actualizado }
+  /api/v1/admin/agents/{id}/upgrade:
+    post:
+      tags: [Agents]
+      summary: Solicita actualización del binario del agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202": { description: Actualización solicitada }
+  /api/v1/admin/agents/{id}/revoke:
+    post:
+      tags: [Agents]
+      summary: Revoca certificado y acceso del agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Agente revocado }
+  /api/v1/admin/agents/{id}/delete:
+    post:
+      tags: [Agents]
+      summary: Elimina un agente revocado del inventario
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Agente eliminado }
+  /api/v1/admin/agents/{id}/reconnect-token:
+    post:
+      tags: [Agents]
+      summary: Genera un token para reconectar un agente conservando su identidad
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Token e instalador de reconexión }
+  /api/v1/admin/agents/{id}/inventory:
+    get:
+      tags: [Agents]
+      summary: Histórico de inventario hardware/software del agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Histórico de inventario }
+  /api/v1/admin/agents/{id}/effective-plans:
+    get:
+      tags: [Agents]
+      summary: Planes efectivos asignados directa o indirectamente al agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Lista de planes efectivos }
+  /api/v1/admin/installers:
+    post:
+      tags: [Agents]
+      summary: Genera un instalador preconfigurado y token de enrolamiento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [os, arch]
+              properties:
+                os: { type: string, enum: [linux, darwin, windows] }
+                arch: { type: string, enum: [amd64, arm64, arm] }
+                expires_in_seconds: { type: integer }
+                expected_hostname: { type: string }
+                note: { type: string }
+      responses:
+        "201": { description: Instalador generado }
+  /api/v1/admin/enrollment-tokens:
+    get:
+      tags: [Agents]
+      summary: Lista tokens de enrolamiento
+      responses:
+        "200": { description: Lista de tokens }
+    post:
+      tags: [Agents]
+      summary: Crea token de enrolamiento de un solo uso
+      responses:
+        "201": { description: Token creado }
+  /api/v1/admin/enrollment-tokens/{id}:
+    delete:
+      tags: [Agents]
+      summary: Revoca un token de enrolamiento
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Token revocado }
+
+  /api/v1/admin/groups:
+    get:
+      tags: [Groups]
+      summary: Lista grupos de equipos
+      responses:
+        "200": { description: Lista de grupos }
+    post:
+      tags: [Groups]
+      summary: Crea un grupo de equipos
+      responses:
+        "201": { description: Grupo creado }
+  /api/v1/admin/groups/{id}:
+    get:
+      tags: [Groups]
+      summary: Detalle de un grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Detalle del grupo }
+    patch:
+      tags: [Groups]
+      summary: Actualiza un grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Grupo actualizado }
+    delete:
+      tags: [Groups]
+      summary: Elimina un grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Grupo eliminado }
+  /api/v1/admin/groups/{id}/members:
+    get:
+      tags: [Groups]
+      summary: Lista miembros del grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Lista de agentes miembros }
+    post:
+      tags: [Groups]
+      summary: Añade un agente al grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id]
+              properties:
+                agent_id: { type: string }
+      responses:
+        "201": { description: Miembro añadido }
+  /api/v1/admin/groups/{id}/members/{agentId}:
+    delete:
+      tags: [Groups]
+      summary: Quita un agente del grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: agentId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Miembro eliminado }
+  /api/v1/admin/groups/{id}/maintenance:
+    post:
+      tags: [Groups]
+      summary: Configura ventana de mantenimiento para el grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Mantenimiento actualizado }
+
+  /api/v1/admin/backup-plans:
+    get:
+      tags: [Plans]
+      summary: Lista planes de protección
+      responses:
+        "200": { description: Lista de planes }
+    post:
+      tags: [Plans]
+      summary: Crea un plan de protección
+      responses:
+        "201": { description: Plan creado }
+  /api/v1/admin/backup-plans/{id}:
+    get:
+      tags: [Plans]
+      summary: Detalle de un plan
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Detalle del plan }
+    patch:
+      tags: [Plans]
+      summary: Actualiza un plan
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Plan actualizado }
+    delete:
+      tags: [Plans]
+      summary: Elimina un plan y sus asignaciones
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Plan eliminado }
+  /api/v1/admin/backup-plans/{id}/validate:
+    post:
+      tags: [Plans]
+      summary: Valida sintaxis cron, rutas/discos y retención del plan
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Resultado de validación }
+  /api/v1/admin/backup-plans/{id}/assignments:
+    get:
+      tags: [Plans]
+      summary: Lista asignaciones del plan
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Lista de asignaciones }
+    post:
+      tags: [Plans]
+      summary: Asigna un plan a un agente o grupo
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Asignación creada }
+  /api/v1/admin/backup-plans/{id}/assignments/{assignmentId}:
+    delete:
+      tags: [Plans]
+      summary: Elimina una asignación del plan
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: assignmentId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Asignación eliminada }
+
+  /api/v1/admin/jobs:
+    get:
+      tags: [Jobs]
+      summary: Lista trabajos con filtros opcionales y paginación por cursor
+      parameters:
+        - { name: agent_id, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: plan_id, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Lista de jobs }
+  /api/v1/admin/jobs/{id}:
+    get:
+      tags: [Jobs]
+      summary: Detalle de un job
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Detalle del job }
+  /api/v1/admin/jobs/{id}/events:
+    get:
+      tags: [Jobs]
+      summary: Eventos de progreso del job (JSON o streaming SSE con Accept text/event-stream)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: after, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200": { description: Lista de eventos JSON o stream SSE }
+  /api/v1/admin/jobs/{id}/cancel:
+    post:
+      tags: [Jobs]
+      summary: Solicita cancelación cooperativa del job
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Cancelación solicitada }
+  /api/v1/admin/jobs/{id}/retry:
+    post:
+      tags: [Jobs]
+      summary: Reintenta un job fallido o cancelado
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Nuevo job encolado }
+
+  /api/v1/admin/restore-points:
+    get:
+      tags: [RestorePoints]
+      summary: Lista puntos de recuperación disponibles
+      parameters:
+        - { name: agent_id, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: Lista de restore points }
+  /api/v1/admin/restore-points/{id}:
+    get:
+      tags: [RestorePoints]
+      summary: Detalle de un punto de recuperación
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Detalle del restore point }
+    delete:
+      tags: [RestorePoints]
+      summary: Elimina un punto de recuperación (requiere admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Resultado de borrado }
+  /api/v1/admin/restore-points/{id}/files:
+    get:
+      tags: [RestorePoints]
+      summary: Lista archivos de un directorio dentro del snapshot
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: path, in: query, schema: { type: string, default: "" } }
+      responses:
+        "200": { description: Listado de archivos }
+  /api/v1/admin/restore-points/{id}/files/search:
+    get:
+      tags: [RestorePoints]
+      summary: Busca archivos por nombre dentro del snapshot
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: path, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Coincidencias encontradas }
+  /api/v1/admin/restore-points/{id}/verify:
+    post:
+      tags: [RestorePoints]
+      summary: Lanza verificación de integridad del restore point
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202": { description: Job de verificación encolado }
+  /api/v1/admin/restores/files:
+    post:
+      tags: [RestorePoints]
+      summary: Lanza una restauración de archivos hacia un agente y ruta destino
+      responses:
+        "202": { description: Job de restauración encolado }
+  /api/v1/admin/restores/bare-metal/tokens:
+    post:
+      tags: [RestorePoints]
+      summary: Crea un token de sesión de rescate bare-metal para la ISO oficial
+      responses:
+        "201": { description: Token de rescate }
+  /api/v1/admin/restore/cross:
+    post:
+      tags: [RestorePoints]
+      summary: Lanza restauración cross-hipervisor (VMware / Proxmox / físico)
+      responses:
+        "202": { description: Job encolado }
+
+  /api/v1/admin/storage/targets:
+    get:
+      tags: [Storage]
+      summary: Lista destinos de almacenamiento (S3, SMB, NAS)
+      responses:
+        "200": { description: Lista de destinos }
+    post:
+      tags: [Storage]
+      summary: Crea un destino de almacenamiento
+      responses:
+        "201": { description: Destino creado }
+  /api/v1/admin/storage/targets/{id}:
+    put:
+      tags: [Storage]
+      summary: Actualiza un destino de almacenamiento
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Destino actualizado }
+    delete:
+      tags: [Storage]
+      summary: Elimina un destino de almacenamiento
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Destino eliminado }
+  /api/v1/admin/storage/targets/{id}/verify:
+    post:
+      tags: [Storage]
+      summary: Verifica conectividad y permisos del destino
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Resultado de verificación }
+  /api/v1/admin/storage/targets/{id}/sync:
+    post:
+      tags: [Storage]
+      summary: Lanza sincronización del repositorio Kopia hacia el destino
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202": { description: Sincronización iniciada }
+  /api/v1/admin/repositories:
+    get:
+      tags: [Storage]
+      summary: Lista repositorios configurados y su estado
+      responses:
+        "200": { description: Lista de repositorios }
+
+  /api/v1/admin/alerts:
+    get:
+      tags: [Alerts]
+      summary: Lista alertas del sistema
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, acknowledged, resolved] } }
+      responses:
+        "200": { description: Lista de alertas }
+  /api/v1/admin/alerts/{id}/ack:
+    post:
+      tags: [Alerts]
+      summary: Reconoce (acknowledge) una alerta abierta
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Alerta reconocida }
+  /api/v1/admin/alerts/{id}/resolve:
+    post:
+      tags: [Alerts]
+      summary: Resuelve una alerta
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Alerta resuelta }
+  /api/v1/admin/alert-rules:
+    get:
+      tags: [Alerts]
+      summary: Consulta umbrales globales de alertas
+      responses:
+        "200": { description: Umbrales vigentes }
+
+  /api/v1/admin/audit:
+    get:
+      tags: [Audit]
+      summary: Consulta eventos de auditoría (requiere rol admin)
+      parameters:
+        - { name: action, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: Eventos de auditoría }
+  /api/v1/admin/audit/verify:
+    get:
+      tags: [Audit]
+      summary: Verifica la integridad criptográfica SHA-256 de la cadena de auditoría
+      responses:
+        "200": { description: Resultado de verificación }
+  /api/v1/admin/audit/export:
+    get:
+      tags: [Audit]
+      summary: Exporta la auditoría en JSONL
+      responses:
+        "200": { description: Flujo JSONL }
+
+  /api/v1/admin/api-tokens:
+    get:
+      tags: [Tokens]
+      summary: Lista todos los tokens de API (requiere rol admin)
+      responses:
+        "200":
+          description: Lista de tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APITokenList" }
+    post:
+      tags: [Tokens]
+      summary: Crea un token de API con rol configurable (requiere rol admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                role: { type: string, enum: [viewer, operator, admin] }
+                expires_in_seconds: { type: integer }
+      responses:
+        "201":
+          description: Token creado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/APITokenCreated" }
+  /api/v1/admin/api-tokens/{id}:
+    delete:
+      tags: [Tokens]
+      summary: Revoca un token de API (requiere rol admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Token revocado }
+
+  /api/v1/admin/users:
+    get:
+      tags: [Users]
+      summary: Lista usuarios del plano de control
+      responses:
+        "200": { description: Lista de usuarios }
+    post:
+      tags: [Users]
+      summary: Crea un usuario
+      responses:
+        "201": { description: Usuario creado }
+  /api/v1/admin/users/{id}:
+    patch:
+      tags: [Users]
+      summary: Modifica rol, estado o contraseña de un usuario
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Usuario actualizado }
+    delete:
+      tags: [Users]
+      summary: Elimina un usuario y revoca sus sesiones y tokens personales
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Usuario eliminado }
+
+  /api/v1/admin/agents/{id}/terminal:
+    get:
+      tags: [Terminal]
+      summary: Consulta capacidades y disponibilidad del canal de terminal del agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Capacidades de terminal }
+  /api/v1/admin/agents/{id}/terminal/sessions:
+    post:
+      tags: [Terminal]
+      summary: Abre una sesión PTY de terminal remota en el agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Sesión creada con stream_url y stream_ticket }
+  /api/v1/admin/terminal/sessions:
+    get:
+      tags: [Terminal]
+      summary: Lista sesiones de terminal
+      responses:
+        "200": { description: Lista de sesiones }
+  /api/v1/admin/terminal/sessions/{id}:
+    get:
+      tags: [Terminal]
+      summary: Detalle de una sesión de terminal
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Estado de la sesión }
+  /api/v1/admin/terminal/sessions/{id}/close:
+    post:
+      tags: [Terminal]
+      summary: Cierra una sesión de terminal
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Sesión cerrada }
+  /api/v1/admin/terminal/sessions/{id}/stream:
+    get:
+      tags: [Terminal]
+      summary: WebSocket bidireccional de datos de la PTY remota
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: ticket, in: query, schema: { type: string } }
+      responses:
+        "101": { description: Switching Protocols (WebSocket) }
+
+  /api/v1/admin/agents/{id}/screen:
+    get:
+      tags: [Screen]
+      summary: Capacidades de acceso por pantalla del agente
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Capacidades }
+  /api/v1/admin/agents/{id}/screen/sessions:
+    post:
+      tags: [Screen]
+      summary: Crea sesión de pantalla remota (VNC/noVNC)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Sesión creada }
+  /api/v1/admin/screen/sessions:
+    get:
+      tags: [Screen]
+      summary: Lista sesiones de pantalla
+      responses:
+        "200": { description: Lista de sesiones }
+
+  /api/v1/admin/proxmox/instances:
+    get:
+      tags: [Proxmox]
+      summary: Lista instancias Proxmox VE registradas
+      responses:
+        "200": { description: Lista de instancias }
+    post:
+      tags: [Proxmox]
+      summary: Registra una instancia Proxmox VE
+      responses:
+        "201": { description: Instancia registrada }
+  /api/v1/admin/proxmox/restore:
+    post:
+      tags: [Proxmox]
+      summary: Restaura una VM/CT en Proxmox VE
+      responses:
+        "202": { description: Job de restauración encolado }
+
+  /api/v1/admin/vmware/instances:
+    get:
+      tags: [VMware]
+      summary: Lista instancias ESXi/vCenter registradas
+      responses:
+        "200": { description: Lista de instancias }
+    post:
+      tags: [VMware]
+      summary: Registra una instancia VMware
+      responses:
+        "201": { description: Instancia registrada }
+  /api/v1/admin/vmware/plans:
+    get:
+      tags: [VMware]
+      summary: Lista planes programados VMware CBT
+      responses:
+        "200": { description: Lista de planes VMware }
+    post:
+      tags: [VMware]
+      summary: Crea un plan programado VMware CBT
+      responses:
+        "201": { description: Plan VMware creado }
+
+  /api/v1/admin/sql/discover:
+    post:
+      tags: [SQL]
+      summary: Descubre instancias SQL Server en un agente
+      responses:
+        "202": { description: Job de descubrimiento encolado }
+  /api/v1/admin/sql/backup:
+    post:
+      tags: [SQL]
+      summary: Lanza backup nativo de base de datos SQL Server
+      responses:
+        "202": { description: Job encolado }
+  /api/v1/admin/sql/restore:
+    post:
+      tags: [SQL]
+      summary: Restaura una base de datos SQL Server
+      responses:
+        "202": { description: Job encolado }
+  /api/v1/admin/sql/plans:
+    get:
+      tags: [SQL]
+      summary: Lista planes SQL Server
+      responses:
+        "200": { description: Lista de planes SQL }
+    post:
+      tags: [SQL]
+      summary: Crea plan programado SQL Server
+      responses:
+        "201": { description: Plan SQL creado }
+
+  /api/v1/admin/pg/discover:
+    post:
+      tags: [PostgreSQL]
+      summary: Descubre instancias PostgreSQL en un agente
+      responses:
+        "202": { description: Job encolado }
+  /api/v1/admin/pg/dump:
+    post:
+      tags: [PostgreSQL]
+      summary: Lanza dump lógico PostgreSQL
+      responses:
+        "202": { description: Job encolado }
+  /api/v1/admin/pg/restore:
+    post:
+      tags: [PostgreSQL]
+      summary: Restaura un dump PostgreSQL
+      responses:
+        "202": { description: Job encolado }
+
+  /api/v1/admin/config/backup:
+    get:
+      tags: [Config]
+      summary: Exporta snapshot de configuración del plano de control
+      responses:
+        "200": { description: Snapshot JSON de configuración }
+  /api/v1/admin/config/restore:
+    post:
+      tags: [Config]
+      summary: Restaura configuración desde snapshot JSON
+      responses:
+        "200": { description: Configuración restaurada }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: bdt_token
+      description: Token de API (`bdt_...`) o token de administración de arranque (`BDR_ADMIN_TOKEN`)
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: bdr_session
+      description: Sesión de panel web (requiere `X-CSRF-Token` en métodos mutantes)
+  schemas:
+    Health:
+      type: object
+      properties:
+        status: { type: string }
+        version: { type: string }
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        request_id: { type: string }
+    MeResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            email: { type: string }
+            name: { type: string }
+            role: { type: string, enum: [viewer, operator, admin] }
+            totp_enabled: { type: boolean }
+        session:
+          type: object
+          properties:
+            auth_method: { type: string, enum: [session, api_token] }
+            mfa_passed: { type: boolean }
+        csrf_token: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+    APITokenView:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [viewer, operator, admin] }
+        prefix: { type: string }
+        owner_user_id: { type: string }
+        created_at: { type: string, format: date-time }
+        created_by: { type: string }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+    APITokenCreated:
+      allOf:
+        - $ref: "#/components/schemas/APITokenView"
+        - type: object
+          properties:
+            token: { type: string, description: "Secreto bdt_... devuelto una sola vez" }
+    APITokenList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/APITokenView" }
+    AgentList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              hostname: { type: string }
+              os_family: { type: string }
+              arch: { type: string }
+              agent_version: { type: string }
+              status: { type: string }
+              online: { type: boolean }

@@ -1308,12 +1308,12 @@ type PVEMigrateResponse struct {
 
 // MigratePVESendJobPayload es el payload del job MIGRATE_PVE_SEND (origen PVE).
 type MigratePVESendJobPayload struct {
-	InstanceID      string                   `json:"instance_id"`
-	Node            string                   `json:"node,omitempty"`
-	VMID            int                      `json:"vmid"`
-	Name            string                   `json:"name,omitempty"`
-	ConsistencyMode string                   `json:"consistency_mode,omitempty"` // "shutdown" | "snapshot"
-	SessionID       string                   `json:"session_id"`
+	InstanceID      string                    `json:"instance_id"`
+	Node            string                    `json:"node,omitempty"`
+	VMID            int                       `json:"vmid"`
+	Name            string                    `json:"name,omitempty"`
+	ConsistencyMode string                    `json:"consistency_mode,omitempty"` // "shutdown" | "snapshot"
+	SessionID       string                    `json:"session_id"`
 	LocalRecv       *MigratePVERecvJobPayload `json:"local_recv,omitempty"`
 }
 

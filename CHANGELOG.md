@@ -4,6 +4,33 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.28.0] - 2026-12-17
+
+### Añadido
+
+- **API REST pública (OpenAPI 3.1 + `/api/docs`):** especificación embebida en
+  `/api/v1/openapi.json` y `/api/v1/openapi.yaml`, y visor HTML interactivo
+  autohospedado en `/api/docs` (sin CDNs externos, con CSP estricta).
+- **Tokens personales *self-service* (`/api/v1/auth/tokens`):** emisión, listado
+  y revocación (`DELETE /api/v1/auth/tokens/{id}` y `current`) acotados al rol
+  vigente del usuario autenticado, con revocación automática en cascada al
+  deshabilitar o eliminar cuentas.
+- **Panel web (*Ajustes → API y CLI*):** gestión de API tokens (admin y
+  personales), comando listo para copiar `bdrctl login` y enlaces directos a
+  `/api/docs`, `openapi.json` y `openapi.yaml`.
+- **SDK Go (`packages/bdrclient`) y CLI multiplataforma `bdrctl` (`cmd/bdrctl`):**
+  perfiles locales `0600`, login por token o interactivo (email + contraseña +
+  TOTP), formatos `table`/`wide`/`json`/`yaml`/`-q`, seguimiento en vivo por
+  SSE (`jobs watch`), terminal remota interactiva por WebSocket (`bdrctl
+  shell`), comando genérico `bdrctl api` y autocompletado; integrado en el
+  pipeline de releases para las 6 plataformas.
+
+### Corregido
+
+- **RBAC `viewer`:** `GET` en `/api/v1/admin/backup-plans`, `/admin/groups`,
+  `/admin/vmware/instances` y `/admin/vmware/plans` pasa a exigir permiso
+  `"read"` en lugar de `"operate"`.
+
 ## [0.27.7] - 2026-12-17
 
 ### Corregido

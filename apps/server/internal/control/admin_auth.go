@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -731,6 +732,18 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 			}
 			if req.Disabled != nil {
 				u.Disabled = *req.Disabled
+				if *req.Disabled {
+					for h, sess := range st.Sessions {
+						if sess.UserID == id {
+							delete(st.Sessions, h)
+						}
+					}
+					for _, tok := range st.APITokens {
+						if tok.OwnerUserID == id && tok.RevokedAt == nil {
+							tok.RevokedAt = &now
+						}
+					}
+				}
 			}
 			if newHash != "" {
 				u.PasswordHash = newHash
@@ -769,6 +782,7 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "No puedes eliminar tu propia cuenta")
 			return
 		}
+		now := s.Now().UTC()
 		err := s.Store.Update(r.Context(), func(st *store.State) error {
 			u := st.Users[id]
 			if u == nil {
@@ -778,6 +792,11 @@ func (s *Server) handleAdminUser(w http.ResponseWriter, r *http.Request) {
 			for h, sess := range st.Sessions {
 				if sess.UserID == id {
 					delete(st.Sessions, h)
+				}
+			}
+			for _, tok := range st.APITokens {
+				if tok.OwnerUserID == id && tok.RevokedAt == nil {
+					tok.RevokedAt = &now
 				}
 			}
 			return nil
@@ -918,9 +937,174 @@ func (s *Server) handleAPITokenAction(w http.ResponseWriter, r *http.Request) {
 func apiTokenView(t store.APIToken) contracts.APITokenView {
 	return contracts.APITokenView{
 		ID: t.ID, Name: t.Name, Role: t.Role, Prefix: t.Prefix,
-		CreatedAt: t.CreatedAt, CreatedBy: t.CreatedBy,
+		OwnerUserID: t.OwnerUserID,
+		CreatedAt:   t.CreatedAt, CreatedBy: t.CreatedBy,
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt,
 	}
+}
+
+// --- Tokens personales self-service ---
+
+const (
+	defaultSelfTokenTTL = 90 * 24 * time.Hour
+	maxSelfTokenTTL     = 365 * 24 * time.Hour
+)
+
+func (s *Server) handleAuthTokens(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "read")
+	if !ok {
+		return
+	}
+	ownerID := ""
+	switch a.kind {
+	case "user":
+		ownerID = a.id
+	case "api":
+		ownerID = a.ownerUserID
+	}
+	if ownerID == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "Solo disponible para cuentas de usuario")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		var toks []store.APIToken
+		_ = s.Store.View(r.Context(), func(st *store.State) error {
+			for _, t := range st.APITokens {
+				if t.OwnerUserID == ownerID {
+					toks = append(toks, *t)
+				}
+			}
+			return nil
+		})
+		sort.Slice(toks, func(i, j int) bool { return toks[i].CreatedAt.After(toks[j].CreatedAt) })
+		items := make([]contracts.APITokenView, 0, len(toks))
+		for _, t := range toks {
+			items = append(items, apiTokenView(t))
+		}
+		writeJSON(w, http.StatusOK, contracts.APITokenList{Items: items})
+	case http.MethodPost:
+		if a.kind != "user" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "La creación de tokens personales exige sesión de usuario")
+			return
+		}
+		var req contracts.SelfAPITokenRequest
+		if !decodeJSON(w, r, &req, maxBodyAdmin) {
+			return
+		}
+		req.Name = strings.TrimSpace(req.Name)
+		if req.Name == "" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "name es obligatorio")
+			return
+		}
+		ttl := time.Duration(req.ExpiresInSeconds) * time.Second
+		if ttl <= 0 {
+			ttl = defaultSelfTokenTTL
+		} else if ttl > maxSelfTokenTTL {
+			ttl = maxSelfTokenTTL
+		}
+		secret, err := auth.NewSecret(32)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		token := "bdt_" + secret
+		id, err := newID()
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		now := s.Now().UTC()
+		exp := now.Add(ttl)
+		var rec store.APIToken
+		err = s.Store.Update(r.Context(), func(st *store.State) error {
+			u := st.Users[ownerID]
+			if u == nil || u.Disabled {
+				return store.ErrNotFound
+			}
+			if _, ok := roleCaps[u.Role]; !ok {
+				return store.ErrNotFound
+			}
+			rec = store.APIToken{
+				ID:          id,
+				Name:        req.Name,
+				Role:        u.Role,
+				Prefix:      token[:10],
+				TokenHash:   auth.Hash(token),
+				OwnerUserID: u.ID,
+				CreatedAt:   now,
+				CreatedBy:   u.Email,
+				ExpiresAt:   &exp,
+			}
+			st.APITokens[id] = &rec
+			return nil
+		})
+		if err != nil {
+			if err == store.ErrNotFound {
+				s.problem(w, r, http.StatusUnauthorized, "E_AUTH_TOKEN", "Usuario no válido o deshabilitado")
+				return
+			}
+			s.internalError(w, r, err)
+			return
+		}
+		s.audit(r, a, "auth.token_created", "api_token", id, "ok", map[string]string{"name": req.Name, "role": rec.Role})
+		writeJSON(w, http.StatusCreated, contracts.APITokenCreated{APITokenView: apiTokenView(rec), Token: token})
+	}
+}
+
+func (s *Server) handleAuthTokenAction(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodDelete) {
+		return
+	}
+	r, a, ok := s.authorize(w, r, "read")
+	if !ok {
+		return
+	}
+	ownerID := ""
+	switch a.kind {
+	case "user":
+		ownerID = a.id
+	case "api":
+		ownerID = a.ownerUserID
+	}
+	if ownerID == "" {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "Solo disponible para cuentas de usuario")
+		return
+	}
+	id := pathID("/api/v1/auth/tokens/", r.URL.Path)
+	if id == "current" {
+		if a.kind != "api" {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "'current' solo aplica cuando se autentica con un token de API")
+			return
+		}
+		id = a.id
+	}
+	if id == "" || strings.Contains(id, "/") {
+		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Token no encontrado")
+		return
+	}
+	now := s.Now().UTC()
+	err := s.Store.Update(r.Context(), func(st *store.State) error {
+		t := st.APITokens[id]
+		if t == nil || t.OwnerUserID == "" || t.OwnerUserID != ownerID {
+			return store.ErrNotFound
+		}
+		t.RevokedAt = &now
+		return nil
+	})
+	if err != nil {
+		if err == store.ErrNotFound {
+			s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Token no encontrado")
+			return
+		}
+		s.internalError(w, r, err)
+		return
+	}
+	s.audit(r, a, "auth.token_revoked", "api_token", id, "ok", nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- Sesiones ---

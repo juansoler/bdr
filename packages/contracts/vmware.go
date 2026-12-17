@@ -683,23 +683,23 @@ type VMwareMigrateToPVERequest struct {
 
 // MigrateVMwareToPVESendJobPayload es el payload del job MIGRATE_VMWARE_PVE_SEND.
 type MigrateVMwareToPVESendJobPayload struct {
-	InstanceID      string `json:"instance_id"` // VMware origen
-	VMMoRef         string `json:"vm_moref"`
-	VMInstanceUUID  string `json:"vm_instance_uuid,omitempty"`
-	ConsistencyMode string `json:"consistency_mode,omitempty"`
-	OnShutdownFail  string `json:"on_shutdown_fail,omitempty"`
-	TargetStorage   string `json:"target_storage"`
-	TargetName      string `json:"target_name,omitempty"`
-	DiskBus         string `json:"disk_bus,omitempty"`
-	NetBridge       string `json:"net_bridge,omitempty"`
-	NetModel        string `json:"net_model,omitempty"`
-	NetLinkDown     *bool  `json:"net_link_down,omitempty"`
-	Firmware        string `json:"firmware,omitempty"`
-	TPM             *bool  `json:"tpm,omitempty"`
-	SecureBoot      *bool  `json:"secure_boot,omitempty"`
-	Cores           int                      `json:"cores,omitempty"`
-	MemoryMiB       int                      `json:"memory_mib,omitempty"`
-	SessionID       string                   `json:"session_id"`
+	InstanceID      string                    `json:"instance_id"` // VMware origen
+	VMMoRef         string                    `json:"vm_moref"`
+	VMInstanceUUID  string                    `json:"vm_instance_uuid,omitempty"`
+	ConsistencyMode string                    `json:"consistency_mode,omitempty"`
+	OnShutdownFail  string                    `json:"on_shutdown_fail,omitempty"`
+	TargetStorage   string                    `json:"target_storage"`
+	TargetName      string                    `json:"target_name,omitempty"`
+	DiskBus         string                    `json:"disk_bus,omitempty"`
+	NetBridge       string                    `json:"net_bridge,omitempty"`
+	NetModel        string                    `json:"net_model,omitempty"`
+	NetLinkDown     *bool                     `json:"net_link_down,omitempty"`
+	Firmware        string                    `json:"firmware,omitempty"`
+	TPM             *bool                     `json:"tpm,omitempty"`
+	SecureBoot      *bool                     `json:"secure_boot,omitempty"`
+	Cores           int                       `json:"cores,omitempty"`
+	MemoryMiB       int                       `json:"memory_mib,omitempty"`
+	SessionID       string                    `json:"session_id"`
 	LocalRecv       *MigratePVERecvJobPayload `json:"local_recv,omitempty"`
 }
 

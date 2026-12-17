@@ -250,6 +250,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/auth/totp/setup", s.handleTOTPSetup)
 	mux.HandleFunc("/api/v1/auth/totp/enable", s.handleTOTPEnable)
 	mux.HandleFunc("/api/v1/auth/totp/disable", s.handleTOTPDisable)
+	mux.HandleFunc("/api/v1/auth/tokens", s.handleAuthTokens)
+	mux.HandleFunc("/api/v1/auth/tokens/", s.handleAuthTokenAction)
 
 	// Administración.
 	mux.HandleFunc("/api/v1/admin/users", s.handleAdminUsers)
@@ -321,6 +323,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/agent/migrate-streams/{session_id}/push", s.handleAgentMigrateStreamPush)
 	mux.HandleFunc("GET /api/v1/agent/migrate-streams/{session_id}/pull", s.handleAgentMigrateStreamPull)
 
+	// Documentación OpenAPI 3.1 y visor interactivo autohospedado.
+	mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPIJSON)
+	mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPIYAML)
+	mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
+
 	// Panel web embebido: mismo origen que la API. Los assets del export
 	// estático y el fallback SPA se sirven desde el propio binario.
 	mux.Handle("/", webui.Handler())
@@ -378,12 +385,13 @@ func (s *Server) cors(next http.Handler) http.Handler {
 // --- Identidad de la petición ---
 
 type actor struct {
-	kind    string // admin | user | api | agent | anon
-	id      string
-	name    string
-	role    string
-	session *store.Session
-	caps    []string
+	kind        string // admin | user | api | agent | anon
+	id          string
+	name        string
+	role        string
+	ownerUserID string
+	session     *store.Session
+	caps        []string
 }
 
 func (a *actor) can(cap string) bool {
@@ -427,14 +435,28 @@ func (s *Server) resolveActor(r *http.Request) (*actor, *store.Agent) {
 	}
 	if strings.HasPrefix(tok, "bdt_") {
 		var apiTok *store.APIToken
+		var ownerRole string
 		_ = s.Store.View(r.Context(), func(st *store.State) error {
-			if t := st.APITokenByHash(auth.Hash(tok)); t != nil && t.RevokedAt == nil && (t.ExpiresAt == nil || t.ExpiresAt.After(s.Now())) {
-				c := *t
-				apiTok = &c
+			t := st.APITokenByHash(auth.Hash(tok))
+			if t == nil || t.RevokedAt != nil || (t.ExpiresAt != nil && !t.ExpiresAt.After(s.Now())) {
+				return nil
 			}
+			if t.OwnerUserID != "" {
+				u := st.Users[t.OwnerUserID]
+				if u == nil || u.Disabled {
+					return nil
+				}
+				ownerRole = u.Role
+			}
+			c := *t
+			apiTok = &c
 			return nil
 		})
 		if apiTok != nil {
+			role := apiTok.Role
+			if ownerRole != "" {
+				role = ownerRole
+			}
 			now := s.Now().UTC()
 			_ = s.Store.UpdateLazy(r.Context(), func(st *store.State) error {
 				if t := st.APITokens[apiTok.ID]; t != nil {
@@ -442,7 +464,10 @@ func (s *Server) resolveActor(r *http.Request) (*actor, *store.Agent) {
 				}
 				return nil
 			})
-			return &actor{kind: "api", id: apiTok.ID, name: apiTok.Name, role: apiTok.Role, caps: roleCaps[apiTok.Role]}, nil
+			return &actor{
+				kind: "api", id: apiTok.ID, name: apiTok.Name,
+				role: role, ownerUserID: apiTok.OwnerUserID, caps: roleCaps[role],
+			}, nil
 		}
 	}
 

@@ -8,6 +8,7 @@ build:
 	mkdir -p $(BIN)
 	go build $(GOFLAGS) -o $(BIN)/bdr-control ./apps/server/cmd/bdr-control
 	go build $(GOFLAGS) -o $(BIN)/bdr-agent ./apps/agent/cmd/bdr-agent
+	go build $(GOFLAGS) -o $(BIN)/bdrctl ./cmd/bdrctl
 
 test:
 	go test $(GOFLAGS) ./...
@@ -16,7 +17,7 @@ vet:
 	go vet ./...
 
 fmt:
-	gofmt -w apps packages
+	gofmt -w apps packages internal cmd tools
 
 smoke: build
 	./scripts/smoke.sh

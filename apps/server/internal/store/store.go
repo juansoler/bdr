@@ -374,16 +374,17 @@ type Session struct {
 
 // APIToken es un token de integración. Solo se guarda su hash.
 type APIToken struct {
-	ID         string     `json:"ID"`
-	Name       string     `json:"Name"`
-	Role       string     `json:"Role"`
-	Prefix     string     `json:"Prefix"`
-	TokenHash  string     `json:"TokenHash"`
-	CreatedAt  time.Time  `json:"CreatedAt"`
-	CreatedBy  string     `json:"CreatedBy,omitempty"`
-	ExpiresAt  *time.Time `json:"ExpiresAt,omitempty"`
-	LastUsedAt *time.Time `json:"LastUsedAt,omitempty"`
-	RevokedAt  *time.Time `json:"RevokedAt,omitempty"`
+	ID          string     `json:"ID"`
+	Name        string     `json:"Name"`
+	Role        string     `json:"Role"`
+	Prefix      string     `json:"Prefix"`
+	TokenHash   string     `json:"TokenHash"`
+	OwnerUserID string     `json:"OwnerUserID,omitempty"`
+	CreatedAt   time.Time  `json:"CreatedAt"`
+	CreatedBy   string     `json:"CreatedBy,omitempty"`
+	ExpiresAt   *time.Time `json:"ExpiresAt,omitempty"`
+	LastUsedAt  *time.Time `json:"LastUsedAt,omitempty"`
+	RevokedAt   *time.Time `json:"RevokedAt,omitempty"`
 }
 
 // IdempotencyRecord guarda la respuesta de un POST con Idempotency-Key (24 h).

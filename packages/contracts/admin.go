@@ -97,17 +97,24 @@ type APITokenRequest struct {
 	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty"`
 }
 
+// SelfAPITokenRequest crea un token personal acotado al rol del usuario autenticado.
+type SelfAPITokenRequest struct {
+	Name             string `json:"name"`
+	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty"`
+}
+
 // APITokenView es un token de integración sin secreto.
 type APITokenView struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Role       string     `json:"role"`
-	Prefix     string     `json:"prefix"`
-	CreatedAt  time.Time  `json:"created_at"`
-	CreatedBy  string     `json:"created_by,omitempty"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Role        string     `json:"role"`
+	Prefix      string     `json:"prefix"`
+	OwnerUserID string     `json:"owner_user_id,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	CreatedBy   string     `json:"created_by,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
 }
 
 // APITokenCreated devuelve el token en claro una sola vez.

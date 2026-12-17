@@ -15,7 +15,7 @@ mods=$(
   for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
     GOOS=${target%/*} GOARCH=${target#*/} \
       go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' \
-      ./apps/server/cmd/bdr-control ./apps/agent/cmd/bdr-agent ./cmd/bdr-sql
+      ./apps/server/cmd/bdr-control ./apps/agent/cmd/bdr-agent ./cmd/bdr-sql ./cmd/bdrctl
   done | sed '/^$/d' | sort -u
 )
 while read -r mod _ver _dir; do

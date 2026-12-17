@@ -48,6 +48,7 @@ jobs:
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-linux-amd64 ./apps/server/cmd/bdr-control
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-linux-amd64 ./apps/agent/cmd/bdr-agent
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-linux-amd64 ./cmd/bdr-sql
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-linux-amd64 ./cmd/bdrctl
       - name: Compilar linux/arm64
         timeout-minutes: 25
         run: |
@@ -55,6 +56,7 @@ jobs:
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-linux-arm64 ./apps/server/cmd/bdr-control
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-linux-arm64 ./apps/agent/cmd/bdr-agent
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-linux-arm64 ./cmd/bdr-sql
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-linux-arm64 ./cmd/bdrctl
       - name: Compilar linux/arm (armv7)
         timeout-minutes: 25
         run: |
@@ -62,6 +64,7 @@ jobs:
           GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-linux-arm ./apps/server/cmd/bdr-control
           GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-linux-arm ./apps/agent/cmd/bdr-agent
           GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-linux-arm ./cmd/bdr-sql
+          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-linux-arm ./cmd/bdrctl
       - name: Compilar darwin/amd64
         timeout-minutes: 25
         run: |
@@ -69,6 +72,7 @@ jobs:
           GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-darwin-amd64 ./apps/server/cmd/bdr-control
           GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-darwin-amd64 ./apps/agent/cmd/bdr-agent
           GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-darwin-amd64 ./cmd/bdr-sql
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-darwin-amd64 ./cmd/bdrctl
       - name: Compilar darwin/arm64
         timeout-minutes: 25
         run: |
@@ -76,6 +80,7 @@ jobs:
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-darwin-arm64 ./apps/server/cmd/bdr-control
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-darwin-arm64 ./apps/agent/cmd/bdr-agent
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-darwin-arm64 ./cmd/bdr-sql
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-darwin-arm64 ./cmd/bdrctl
       - name: Compilar windows/amd64
         timeout-minutes: 25
         run: |
@@ -83,6 +88,7 @@ jobs:
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o bin/bdr-control-windows-amd64.exe ./apps/server/cmd/bdr-control
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-agent-windows-amd64.exe ./apps/agent/cmd/bdr-agent
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdr-sql-windows-amd64.exe ./cmd/bdr-sql
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/juansoler/bdr/packages/version.Version=$VERSION" -o dist/bdrctl-windows-amd64.exe ./cmd/bdrctl
 
       - name: Construir y verificar arranque de la ISO oficial (bdr-rescue-amd64.iso)
         timeout-minutes: 20
@@ -116,6 +122,7 @@ jobs:
             dist/bdr-control-*
             dist/bdr-agent-*
             dist/bdr-sql-*
+            dist/bdrctl-*
             dist/bdr-rescue-*.iso
             dist/uninstall-*
             dist/latest.json
@@ -130,6 +137,7 @@ jobs:
             dist/bdr-control-*
             dist/bdr-agent-*
             dist/bdr-sql-*
+            dist/bdrctl-*
             dist/bdr-rescue-*.iso
             dist/uninstall-*
             dist/install-*

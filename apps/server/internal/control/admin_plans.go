@@ -21,7 +21,11 @@ func (s *Server) handlePlans(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	cap := "read"
+	if r.Method == http.MethodPost {
+		cap = "operate"
+	}
+	r, a, ok := s.authorize(w, r, cap)
 	if !ok {
 		return
 	}
@@ -489,8 +493,11 @@ func (s *Server) planItem(w http.ResponseWriter, r *http.Request, id string) {
 	if !allowMethod(w, r, http.MethodGet, http.MethodPatch, http.MethodDelete) {
 		return
 	}
-	cap := "operate"
-	if r.Method == http.MethodDelete {
+	cap := "read"
+	switch r.Method {
+	case http.MethodPatch:
+		cap = "operate"
+	case http.MethodDelete:
 		cap = "admin"
 	}
 	r, a, ok := s.authorize(w, r, cap)
@@ -702,7 +709,11 @@ func (s *Server) planAssignments(w http.ResponseWriter, r *http.Request, planID 
 	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
 		return
 	}
-	r, a, ok := s.authorize(w, r, "operate")
+	cap := "read"
+	if r.Method == http.MethodPost {
+		cap = "operate"
+	}
+	r, a, ok := s.authorize(w, r, cap)
 	if !ok {
 		return
 	}

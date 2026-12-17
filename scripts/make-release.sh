@@ -183,6 +183,14 @@ for f in sorted(os.listdir(out)):
             "size": os.path.getsize(full),
         }
 
+cli = {}
+for f in sorted(os.listdir(out)):
+    if f.startswith("bdrctl-") and not f.endswith("SUMS"):
+        plat = f[len("bdrctl-"):]
+        plat = plat[:-4] if plat.endswith(".exe") else plat
+        h = hashlib.sha256(open(os.path.join(out, f), "rb").read()).hexdigest()
+        cli[plat] = {"url": f"{repo}/{f}", "sha256": h}
+
 manifest = {
     "version": version.removeprefix("v"),
     "channel": "stable",
@@ -191,6 +199,8 @@ manifest = {
     "server": server,
     "agents": agents,
 }
+if cli:
+    manifest["cli"] = cli
 if rescue_iso:
     manifest["rescue_iso"] = rescue_iso
 with open(os.path.join(out, "latest.json"), "w") as fh:
@@ -208,6 +218,12 @@ done
 
 # CLI del motor SQL Server (bdr-sql) también verificable.
 for f in "$OUT"/bdr-sql-*; do
+  [[ -f "$f" ]] || continue
+  (cd "$OUT" && shasum -a 256 "$(basename "$f")" >> SHA256SUMS)
+done
+
+# CLI de operación del plano de control (bdrctl).
+for f in "$OUT"/bdrctl-*; do
   [[ -f "$f" ]] || continue
   (cd "$OUT" && shasum -a 256 "$(basename "$f")" >> SHA256SUMS)
 done

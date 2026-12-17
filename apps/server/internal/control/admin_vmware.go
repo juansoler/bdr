@@ -121,7 +121,7 @@ func (s *Server) vmwareInstancesList(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodGet) {
 		return
 	}
-	if _, _, ok := s.authorize(w, r, "operate"); !ok {
+	if _, _, ok := s.authorize(w, r, "read"); !ok {
 		return
 	}
 	var out contracts.VMwareInstanceList
@@ -488,7 +488,7 @@ func (s *Server) vmwareInstanceInventoryGet(w http.ResponseWriter, r *http.Reque
 	if !allowMethod(w, r, http.MethodGet) {
 		return
 	}
-	if _, _, ok := s.authorize(w, r, "operate"); !ok {
+	if _, _, ok := s.authorize(w, r, "read"); !ok {
 		return
 	}
 	var out *store.VMwareInventorySnapshot

@@ -70,8 +70,8 @@ Los binarios se compilan con Go y embeben su runtime.
 
 ## 3. Dependencias Go enlazadas en los binarios
 
-Versiones resueltas por `go.mod`, enlazadas en `bdr-control`, `bdr-agent` y/o
-`bdr-sql`.
+Versiones resueltas por `go.mod`, enlazadas en `bdr-control`, `bdr-agent`,
+`bdr-sql` y/o `bdrctl`.
 
 ### 3.1 Apache-2.0
 
@@ -195,7 +195,8 @@ Texto completo: sección 7.2.
 | golang.org/x/crypto | v0.59.0 | Copyright 2009 The Go Authors |
 | golang.org/x/net | v0.63.0 | Copyright 2009 The Go Authors |
 | golang.org/x/sync | v0.25.0 | Copyright 2009 The Go Authors |
-| golang.org/x/sys | v0.50.0 | Copyright 2009 The Go Authors |
+| golang.org/x/sys | v0.51.0 | Copyright 2009 The Go Authors |
+| golang.org/x/term | v0.49.0 | Copyright 2009 The Go Authors |
 | golang.org/x/text | v0.44.0 | Copyright 2009 The Go Authors |
 
 Además, `github.com/minio/md5-simd` (Apache-2.0) incluye porciones de código de
