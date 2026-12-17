@@ -167,20 +167,40 @@ func sortStrings(s []string) {
 }
 
 // nbdConnect conecta un volumen a /dev/nbdN con qemu-nbd y devuelve la ruta
-// del dispositivo. El módulo nbd se carga automáticamente si falta. format
-// fuerza el formato de imagen (qcow2/raw); vacío deja que qemu-nbd sondee.
+// del dispositivo.
+//
+// Fast-path directo sin qemu-nbd ni /dev/nbdN: para volúmenes de bloque raw
+// (LVM-thin, ZFS zvol) o ficheros regulares .raw, se abre volumePath
+// directamente (elimina la dependencia del módulo nbd y evita conflictos de
+// lock de QEMU sobre volúmenes raw). Para qcow2 u otros formatos que requieren
+// traducción, se conecta vía /dev/nbdN comprobando /sys/block/nbdN/pid y
+// devolviendo el error real de qemu-nbd si falla.
 func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (string, func(), error) {
+	if fi, err := os.Stat(volumePath); err == nil {
+		isRaw := format == "raw" || (format == "" && (fi.Mode()&os.ModeDevice != 0 || strings.HasSuffix(strings.ToLower(volumePath), ".raw")))
+		if isRaw && (fi.Mode()&os.ModeDevice != 0 || fi.Mode().IsRegular()) {
+			return volumePath, func() {}, nil
+		}
+	}
+
 	if _, err := os.Stat("/dev/nbd0"); err != nil {
 		// El módulo nbd no está cargado: se carga (el agente corre como
 		// root en el nodo PVE).
-		_, _ = runProbe(30, "modprobe", "nbd", "max_part=8")
+		if out, merr := runProbe(30, "modprobe", "nbd", "max_part=8"); merr != nil {
+			return "", nil, fmt.Errorf("modprobe nbd max_part=8 failed: %v (%s)", merr, strings.TrimSpace(out))
+		}
 	}
+	var lastErr error
 	for n := 0; n < 8; n++ {
 		dev := fmt.Sprintf("/dev/nbd%d", n)
 		if _, err := os.Stat(dev); err != nil {
 			continue
 		}
-		// ¿Ocupado? qemu-nbd -d falla si está libre; eso está bien.
+		// Si /sys/block/nbdN/pid existe y no está vacío, ese dispositivo está
+		// realmente conectado a un proceso qemu-nbd activo: saltar.
+		if pidBytes, perr := os.ReadFile(fmt.Sprintf("/sys/block/nbd%d/pid", n)); perr == nil && len(strings.TrimSpace(string(pidBytes))) > 0 {
+			continue
+		}
 		args := []string{"qemu-nbd", "--cache=none", "--connect=" + dev}
 		if format != "" {
 			args = append(args, "--format="+format)
@@ -189,19 +209,35 @@ func nbdConnect(ctx context.Context, volumePath, format string, readOnly bool) (
 			args = append(args, "--read-only")
 		}
 		args = append(args, volumePath)
-		if _, err := runProbe(30, args[0], args[1:]...); err != nil {
-			continue // probablemente en uso: prueba el siguiente
+		out, err := runProbe(30, args[0], args[1:]...)
+		if err != nil && readOnly && format == "qcow2" && (strings.Contains(out, "Failed to get") || strings.Contains(err.Error(), "Failed to get") || strings.Contains(out, "lock") || strings.Contains(err.Error(), "lock")) {
+			// Fallback solo lectura cuando QEMU mantiene lock de escritura sobre el qcow2.
+			optSpec := fmt.Sprintf("driver=qcow2,file.driver=file,file.filename=%s,file.locking=off", volumePath)
+			out2, err2 := runProbe(30, "qemu-nbd", "--cache=none", "--read-only", "--connect="+dev, "--image-opts", optSpec)
+			if err2 == nil {
+				err = nil
+			} else {
+				err = fmt.Errorf("%v (%s)", err2, strings.TrimSpace(out2))
+			}
+		}
+		if err != nil {
+			lastErr = fmt.Errorf("qemu-nbd on %s (%s): %v %s", dev, volumePath, err, strings.TrimSpace(out))
+			continue
 		}
 		cleanup := func() {
 			_, _ = runProbe(30, "qemu-nbd", "--disconnect", dev)
 		}
 		return dev, cleanup, nil
 	}
+	if lastErr != nil {
+		return "", nil, lastErr
+	}
 	return "", nil, fmt.Errorf("no free /dev/nbdN — run on the node: modprobe nbd max_part=8 (and check active qemu-nbd processes)")
 }
 
 // blockDeviceSize devuelve la capacidad en bytes de un dispositivo de
-// bloque: blockdev --getsize64, con fallback a /sys/block/<n>/size × 512.
+// bloque: blockdev --getsize64, con fallback a /sys/block/<n>/size × 512
+// o tamaño del fichero si es un .raw regular.
 func blockDeviceSize(dev string) int64 {
 	if out, err := runProbe(30, "blockdev", "--getsize64", dev); err == nil {
 		if n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64); perr == nil {
@@ -213,6 +249,9 @@ func blockDeviceSize(dev string) int64 {
 		if sectors, perr := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); perr == nil {
 			return sectors * 512
 		}
+	}
+	if fi, err := os.Stat(dev); err == nil && fi.Mode().IsRegular() {
+		return fi.Size()
 	}
 	return 0
 }

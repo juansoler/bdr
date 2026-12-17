@@ -52,6 +52,21 @@ func TestDiskParamsAndSizeToG(t *testing.T) {
 	}
 }
 
+func TestNBDConnectDirectRawFile(t *testing.T) {
+	f := volumenTest(t, 64<<10)
+	dev, cleanup, err := nbdConnect(context.Background(), f.Name(), "raw", true)
+	if err != nil {
+		t.Fatalf("nbdConnect raw file: %v", err)
+	}
+	defer cleanup()
+	if dev != f.Name() {
+		t.Fatalf("expected direct path %q, got %q", f.Name(), dev)
+	}
+	if sz := blockDeviceSize(dev); sz != 64<<10 {
+		t.Fatalf("expected size %d, got %d", 64<<10, sz)
+	}
+}
+
 func sinEsperaReintentos(t *testing.T) {
 	t.Helper()
 	espera := restoreRetryDelay

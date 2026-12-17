@@ -4,6 +4,19 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.27.5] - 2026-12-17
+
+### Corregido
+
+- **Proxmox (`nbdConnect`): acceso directo a volúmenes `raw` / LVM-thin / ZFS
+  sin `qemu-nbd` ni `/dev/nbdN`** (`E_VM_NBD: no free /dev/nbdN`): cuando el
+  volumen es un dispositivo de bloque `raw` (LVM-thin, ZFS zvol) o un fichero
+  `.raw`, se abre directamente sin pasar por `qemu-nbd` ni requerir el módulo
+  `nbd` del kernel (evitando también conflictos de file-lock de QEMU). Para
+  `qcow2` u otros formatos que sí usan `qemu-nbd`, se verifica `/sys/block/nbdN/pid`,
+  se aplica fallback `--image-opts ...,file.locking=off` en solo lectura si hay
+  lock de QEMU y se propaga el error real de `qemu-nbd`.
+
 ## [0.27.4] - 2026-12-17
 
 ### Corregido
