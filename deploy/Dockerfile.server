@@ -31,6 +31,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY packages ./packages
 COPY internal ./internal
+COPY third_party ./third_party
 COPY apps/agent ./apps/agent
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 # GOOS/GOARCH explícitos por binario: sin ellos todo compila para el host
@@ -76,6 +77,7 @@ COPY --from=agents /agents/ /opt/bdr/agents/
 # La imagen es una redistribución: la Apache-2.0 exige incluir la licencia y
 # los avisos (Kopia, panel, fuentes). Quedan en /opt/bdr/share/doc/bdr/.
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /opt/bdr/share/doc/bdr/
+COPY third_party/proxsave/LICENSE third_party/proxsave/NOTICE /opt/bdr/share/doc/bdr/proxsave/
 # agents.json: SHAs de los agentes de la imagen para las ofertas de
 # auto-actualización (bdr-control lo lee junto a su binario).
 RUN cd /opt/bdr/agents \

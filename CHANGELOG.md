@@ -2,6 +2,13 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.31.2] - 2026-12-18
+
+### Corregido
+
+- **Imagen Docker (`deploy/Dockerfile.server`):**
+  añadido `COPY third_party ./third_party` en la fase `agents-build` (necesario para compilar `bdr-agent` con el motor ProxSave embebido) y copia de `third_party/proxsave/{LICENSE,NOTICE}` en `/opt/bdr/share/doc/bdr/proxsave/` dentro de la imagen final.
+
 ## [0.31.1] - 2026-12-18
 
 ### Corregido
