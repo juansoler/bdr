@@ -108,14 +108,44 @@ func (r *VMRunner) backupPVEHostWithEnv(ctx context.Context, creds *contracts.Re
 	start := time.Now()
 	progress(5, "collecting Proxmox host configuration", 0)
 
-	archiveBytes, info, filesCount, warnings, err := buildPVEHostArchive(env, payload.Node, payload.IncludeSecrets)
-	if err != nil {
-		return nil, &CodeError{Code: "E_PVE_HOST_BACKUP", Message: err.Error()}
+	var (
+		archiveBytes []byte
+		info         pveHostInfo
+		filesCount   int
+		warnings     []string
+		engineName   = "bdr-legacy"
+		proxType     = "pve"
+	)
+	if runtime.GOOS == "linux" && env.pveDir == "/etc/pve" {
+		var pt string
+		archiveBytes, info, filesCount, pt, warnings, err = collectWithProxSave(ctx, env, payload)
+		if err != nil {
+			return nil, &CodeError{Code: "E_PVE_HOST_BACKUP", Message: err.Error()}
+		}
+		engineName = "proxsave"
+		if pt != "" {
+			proxType = pt
+		}
+	} else {
+		archiveBytes, info, filesCount, warnings, err = buildPVEHostArchive(env, payload.Node, payload.IncludeSecrets)
+		if err != nil {
+			return nil, &CodeError{Code: "E_PVE_HOST_BACKUP", Message: err.Error()}
+		}
 	}
 	for _, w := range warnings {
 		if r.Log != nil {
 			r.Log.Warn(w)
 		}
+	}
+
+	encrypted := false
+	if strings.TrimSpace(payload.AgePublicKey) != "" {
+		enc, eerr := encryptWithAge(archiveBytes, payload.AgePublicKey)
+		if eerr != nil {
+			return nil, &CodeError{Code: "E_PVE_HOST_ENCRYPT", Message: eerr.Error()}
+		}
+		archiveBytes = enc
+		encrypted = true
 	}
 
 	machine := guestMachine(info.Node, "pve-host")
@@ -144,6 +174,9 @@ func (r *VMRunner) backupPVEHostWithEnv(ctx context.Context, creds *contracts.Re
 			ArchiveSHA256: archSum,
 			Bridges:       info.Bridges,
 			FilesCount:    filesCount,
+			Engine:        engineName,
+			ProxmoxType:   proxType,
+			Encrypted:     encrypted,
 		},
 		Disks: []pkgimg.Disk{{Index: 0, TotalBytes: int64(len(archiveBytes))}},
 	}
@@ -181,6 +214,17 @@ func (r *VMRunner) backupPVEHostWithEnv(ctx context.Context, creds *contracts.Re
 	if err != nil {
 		return nil, err
 	}
+	localCopyWritten := ""
+	if strings.TrimSpace(payload.LocalCopyPath) != "" {
+		lpath, lerr := writeLocalPVEHostCopy(payload.LocalCopyPath, info.Node, manifest.ManifestID, encrypted, archiveBytes)
+		if lerr != nil {
+			if r.Log != nil {
+				r.Log.Warn("local copy failed: " + lerr.Error())
+			}
+		} else {
+			localCopyWritten = lpath
+		}
+	}
 	progress(100, fmt.Sprintf("Proxmox host configuration backed up (%d files)", filesCount), total)
 	return json.Marshal(contracts.PVEHostBackupResult{
 		ManifestID:     manifest.ManifestID,
@@ -188,6 +232,10 @@ func (r *VMRunner) backupPVEHostWithEnv(ctx context.Context, creds *contracts.Re
 		ManifestSHA256: manifest.Tooling.ManifestSHA256,
 		ArchiveSHA256:  archSum,
 		Node:           info.Node,
+		Engine:         engineName,
+		ProxmoxType:    proxType,
+		Encrypted:      encrypted,
+		LocalCopyPath:  localCopyWritten,
 		PVEVersion:     info.PVEVersion,
 		ClusterName:    info.ClusterName,
 		Bridges:        info.Bridges,
@@ -269,6 +317,14 @@ func (r *VMRunner) restorePVEHostWithEnv(ctx context.Context, creds *contracts.R
 		if got := sha256Hex(archiveBytes); !strings.EqualFold(got, manifest.PVEHost.ArchiveSHA256) {
 			return nil, &CodeError{Code: "E_RESTORE_VERIFY", Message: "host config archive SHA-256 mismatch"}
 		}
+	}
+
+	if (manifest.PVEHost != nil && manifest.PVEHost.Encrypted) || isAgeEncrypted(archiveBytes) {
+		plain, derr := decryptWithAge(archiveBytes, payload.AgeSecretKey)
+		if derr != nil {
+			return nil, &CodeError{Code: "E_PVE_HOST_DECRYPT", Message: derr.Error()}
+		}
+		archiveBytes = plain
 	}
 
 	progress(70, "applying Proxmox host configuration layers", done)
@@ -652,7 +708,7 @@ func applyPVEHostArchive(env pveHostEnv, archiveBytes []byte, nodeOverride strin
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			continue
 		}
-		clean := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		clean := normalizeProxSaveArchivePath(strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./"))
 		data, err := io.ReadAll(io.LimitReader(tr, 64<<20))
 		if err != nil {
 			return contracts.PVEHostRestoreResult{}, fmt.Errorf("read %s: %w", clean, err)
@@ -666,6 +722,22 @@ func applyPVEHostArchive(env pveHostEnv, archiveBytes []byte, nodeOverride strin
 		_ = json.Unmarshal(rawInfo, &info)
 	}
 	srcNode := info.Node
+	if srcNode == "" {
+		if hnBytes, ok := files["system/etc/hostname"]; ok {
+			srcNode = strings.Split(strings.TrimSpace(string(hnBytes)), ".")[0]
+		}
+	}
+	if srcNode == "" {
+		for k := range files {
+			if strings.HasPrefix(k, "pve/nodes/") && strings.HasSuffix(k, "/host.fw") {
+				rest := strings.TrimPrefix(k, "pve/nodes/")
+				if idx := strings.IndexByte(rest, '/'); idx > 0 {
+					srcNode = rest[:idx]
+					break
+				}
+			}
+		}
+	}
 
 	res := contracts.PVEHostRestoreResult{
 		Node:   dstNode,

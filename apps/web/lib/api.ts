@@ -1250,6 +1250,63 @@ export interface PVEOperationList {
   items: PVEOperation[];
 }
 
+export interface PVEHostBackupRequest {
+  storage_target_id: string;
+  retention_days?: number;
+  include_secrets?: boolean;
+  custom_paths?: string[];
+  exclude_patterns?: string[];
+  age_public_key?: string;
+  local_copy_path?: string;
+}
+
+export interface PVEHostRestoreRequest {
+  target_instance_id: string;
+  restore_point_id: string;
+  layers: PVEHostRestoreLayers;
+  age_secret_key?: string;
+  dry_run?: boolean;
+}
+
+export interface PVEHostPlanRequest {
+  name: string;
+  instance_id: string;
+  storage_target_id: string;
+  schedule_cron: string;
+  retention_days?: number;
+  include_secrets?: boolean;
+  custom_paths?: string[];
+  exclude_patterns?: string[];
+  age_public_key?: string;
+  local_copy_path?: string;
+  enabled: boolean;
+}
+
+export interface PVEHostPlanView {
+  id: string;
+  name: string;
+  instance_id: string;
+  instance_name?: string;
+  storage_target_id: string;
+  schedule_cron: string;
+  retention_days: number;
+  include_secrets: boolean;
+  custom_paths?: string[];
+  exclude_patterns?: string[];
+  age_public_key?: string;
+  local_copy_path?: string;
+  enabled: boolean;
+  last_run_at?: string;
+  last_job_id?: string;
+  last_job_state?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PVEHostPlanList {
+  items: PVEHostPlanView[];
+}
+
 export interface VMwareMigrateToPVERequest {
   target_instance_id: string;
   target_storage: string;

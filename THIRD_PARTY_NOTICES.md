@@ -156,6 +156,7 @@ limitations under the License.
 | Módulo | Versión | Copyright |
 |---|---|---|
 | github.com/cespare/xxhash/v2 | v2.3.0 | Copyright (c) 2016 Caleb Spare |
+| github.com/charmbracelet/x/ansi | v0.12.1 | Copyright (c) 2024-2026 Charmbracelet, Inc. |
 | github.com/cloudsoda/sddl | v0.0.0-20261105185302-1c8f96799263 | Copyright 2026 Diskover Data, Inc. |
 | github.com/creack/pty | v1.1.24 | Copyright (c) 2011 Keith Rarick |
 | github.com/dustin/go-humanize | v1.0.1 | Copyright (c) 2005-2008 Dustin Sallings |
@@ -168,6 +169,7 @@ limitations under the License.
 | github.com/rs/xid | v1.6.0 | Copyright (c) 2015 Olivier Poitrey |
 | github.com/shopspring/decimal | v1.4.0 | Copyright (c) 2015 Spring, Inc. |
 | github.com/tinylib/msgp | v1.6.4 | Copyright (c) 2014 Philip Hofer; porciones Copyright (c) 2009 The Go Authors |
+| github.com/tis24dev/proxsave | a4354f6 (vendored en `third_party/proxsave`) | Copyright (c) 2025 tis24dev |
 | go.yaml.in/yaml/v3 | v3.0.5 | Copyright 2011-2016 Canonical Ltd. (ficheros portados de libyaml) |
 
 Texto completo: sección 7.1.
@@ -185,6 +187,8 @@ Texto completo: sección 7.2.
 
 | Módulo | Versión | Copyright |
 |---|---|---|
+| filippo.io/age | v1.3.2 | Copyright (c) 2019 The age Authors |
+| filippo.io/hpke | v0.4.0 | Copyright (c) 2024 Filippo Valsorda |
 | github.com/geoffgarside/ber | v1.1.0 | Copyright (c) 2009 The Go Authors |
 | github.com/golang-sql/sqlexp | v0.1.0 | Copyright (c) 2017 The Go Authors |
 | github.com/google/uuid | v1.6.0 | Copyright (c) 2009,2014 Google Inc. |

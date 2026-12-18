@@ -301,6 +301,28 @@ type VMwarePlan struct {
 	UpdatedAt       time.Time `json:"UpdatedAt"`
 }
 
+// PVEHostPlan programa un backup periódico de configuración del host Proxmox (ProxSave).
+type PVEHostPlan struct {
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	InstanceID      string     `json:"instance_id"`
+	StorageTargetID string     `json:"storage_target_id"`
+	ScheduleCron    string     `json:"schedule_cron"`
+	RetentionDays   int        `json:"retention_days,omitempty"`
+	IncludeSecrets  bool       `json:"include_secrets,omitempty"`
+	CustomPaths     []string   `json:"custom_paths,omitempty"`
+	ExcludePatterns []string   `json:"exclude_patterns,omitempty"`
+	AgePublicKey    string     `json:"age_public_key,omitempty"`
+	LocalCopyPath   string     `json:"local_copy_path,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt       time.Time  `json:"next_run_at,omitempty"`
+	LastJobID       string     `json:"last_job_id,omitempty"`
+	LastJobState    string     `json:"last_job_state,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
 // SQLBackupMeta guarda lo propio de un punto de restauración SQL Server:// instancia/base, tipo de backup, LSNs (numeric(25,0) como texto) y flags
 // de integridad. Los LSN permiten seleccionar la cadena para PITR.
 type SQLBackupMeta struct {
@@ -792,6 +814,7 @@ type State struct {
 	PVE               map[string]*PVEInstance             `json:"proxmox_instances"`
 	PVEBundles        map[string]*PVEBundle               `json:"pve_bundles,omitempty"`
 	PVEOperations     map[string]*PVEOperation            `json:"pve_operations,omitempty"`
+	PVEHostPlans      map[string]*PVEHostPlan             `json:"pve_host_plans,omitempty"`
 	VMware            map[string]*VMwareInstance          `json:"vmware_instances,omitempty"`
 	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
 	VMwarePlans       map[string]*VMwarePlan              `json:"vmware_plans,omitempty"`
@@ -871,6 +894,9 @@ func (s *State) ensureMaps() {
 	}
 	if s.PVEOperations == nil {
 		s.PVEOperations = map[string]*PVEOperation{}
+	}
+	if s.PVEHostPlans == nil {
+		s.PVEHostPlans = map[string]*PVEHostPlan{}
 	}
 	if s.VMware == nil {
 		s.VMware = map[string]*VMwareInstance{}

@@ -171,6 +171,9 @@ type PVEHostMeta struct {
 	ArchiveSHA256 string   `json:"archive_sha256,omitempty"`
 	Bridges       []string `json:"bridges,omitempty"`
 	FilesCount    int      `json:"files_count,omitempty"`
+	Engine        string   `json:"engine,omitempty"`
+	ProxmoxType   string   `json:"proxmox_type,omitempty"`
+	Encrypted     bool     `json:"encrypted,omitempty"`
 }
 
 // Manifest es el documento completo de imagen.

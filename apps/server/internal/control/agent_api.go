@@ -752,6 +752,12 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupPVEHost {
 				s.recordPVEHostRestorePoint(st, j, now)
 			}
+			if j.Type == contracts.JobTypeBackupPVEHost && j.PlanID != "" {
+				if p := st.PVEHostPlans[j.PlanID]; p != nil {
+					p.LastJobState = req.State
+					p.UpdatedAt = now
+				}
+			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeSQLBackup {
 				sqlCertAlert = s.recordSQLRestorePoint(st, j, now)
 			}

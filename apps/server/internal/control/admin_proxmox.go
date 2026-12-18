@@ -92,6 +92,10 @@ func (s *Server) handleProxmoxInstances(w http.ResponseWriter, r *http.Request) 
 		s.handleProxmoxMigrateHost(w, r, id)
 	case len(parts) == 2 && parts[1] == "manifest" && r.Method == http.MethodGet:
 		s.handleProxmoxManifest(w, r, id)
+	case len(parts) == 3 && parts[1] == "host" && parts[2] == "backup" && r.Method == http.MethodPost:
+		s.handleProxmoxHostBackup(w, r, id)
+	case len(parts) == 3 && parts[1] == "host" && parts[2] == "restore-points" && r.Method == http.MethodGet:
+		s.handleProxmoxHostRestorePoints(w, r, id)
 	default:
 		s.problem(w, r, http.StatusNotFound, "E_NOT_FOUND", "Ruta no encontrada")
 	}

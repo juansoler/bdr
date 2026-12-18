@@ -53,6 +53,7 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	var sqlDue []string
 	var sqlVerifyDue []string
 	var vmwareDue []string
+	var pveHostDue []string
 	var offlineAlerts []notifPayload
 	var expiredJobs []string
 
@@ -207,6 +208,27 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 			}
 			vmwareDue = append(vmwareDue, p.ID)
 		}
+
+		// 7. Planes de configuración de host Proxmox (ProxSave) vencidos.
+		for _, p := range st.PVEHostPlans {
+			if !p.Enabled || p.NextRunAt.IsZero() || p.NextRunAt.After(now) {
+				continue
+			}
+			inst := st.PVE[p.InstanceID]
+			if inst == nil || inst.AgentID == "" || !agentActive(st, inst.AgentID) {
+				continue
+			}
+			if inMaint, _, _ := s.agentInMaintenance(st, inst.AgentID, now); inMaint {
+				continue
+			}
+			if tg := st.Storage[p.StorageTargetID]; tg == nil || !tg.Enabled {
+				continue
+			}
+			if agentBusy(st, inst.AgentID) {
+				continue
+			}
+			pveHostDue = append(pveHostDue, p.ID)
+		}
 		return nil
 	})
 	if err != nil {
@@ -277,6 +299,11 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	// Planes VMware vencidos.
 	for _, id := range vmwareDue {
 		s.launchVMwareScheduled(ctx, id, now)
+	}
+
+	// Planes de configuración de host Proxmox vencidos.
+	for _, id := range pveHostDue {
+		s.launchPVEHostScheduled(ctx, id, now)
 	}
 
 	// Alertas de offline.
@@ -487,6 +514,62 @@ func (s *Server) launchVMwareScheduled(ctx context.Context, planID string, now t
 	})
 	if err == nil {
 		s.Logger.Info("job VMware programado creado", "plan_id", planID)
+	}
+}
+
+// launchPVEHostScheduled crea el job BACKUP_PVE_HOST de un plan de host Proxmox
+// vencido y avanza su NextRunAt.
+func (s *Server) launchPVEHostScheduled(ctx context.Context, planID string, now time.Time) {
+	err := s.Store.Update(ctx, func(st *store.State) error {
+		p := st.PVEHostPlans[planID]
+		if p == nil || !p.Enabled {
+			return errAbort
+		}
+		inst := st.PVE[p.InstanceID]
+		if inst == nil || inst.AgentID == "" || !agentActive(st, inst.AgentID) {
+			return errAbort
+		}
+		if agentBusy(st, inst.AgentID) {
+			return errAbort
+		}
+		tg := st.Storage[p.StorageTargetID]
+		if tg == nil || !tg.Enabled {
+			return errAbort
+		}
+		retDays := p.RetentionDays
+		if retDays == 0 {
+			retDays = tg.RetentionDays
+		}
+		payload := contracts.BackupPVEHostJobPayload{
+			InstanceID:      p.InstanceID,
+			StorageTargetID: p.StorageTargetID,
+			RetentionDays:   retDays,
+			IncludeSecrets:  p.IncludeSecrets,
+			CustomPaths:     p.CustomPaths,
+			ExcludePatterns: p.ExcludePatterns,
+			AgePublicKey:    p.AgePublicKey,
+			LocalCopyPath:   p.LocalCopyPath,
+		}
+		id, _ := newID()
+		pj, _ := json.Marshal(payload)
+		st.Jobs[id] = &store.Job{
+			ID: id, Type: contracts.JobTypeBackupPVEHost, State: store.JobPending,
+			AgentID: inst.AgentID, PlanID: p.ID, Trigger: "schedule",
+			Payload: pj, MaxAttempts: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		st.AppendJobEvent(contracts.JobEvent{JobID: id, Kind: "state", State: store.JobPending, At: now})
+		runAt := now
+		p.LastRunAt = &runAt
+		p.LastJobID = id
+		p.LastJobState = store.JobPending
+		p.UpdatedAt = now
+		if sch, perr := cron.Parse(p.ScheduleCron); perr == nil {
+			p.NextRunAt = sch.Next(now)
+		}
+		return nil
+	})
+	if err == nil {
+		s.Logger.Info("job de configuración de host Proxmox programado creado", "plan_id", planID)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/juansoler/bdr/packages/contracts"
 	"github.com/juansoler/bdr/packages/logging"
 )
@@ -285,5 +286,127 @@ func TestFramedStreamSHA256Verification(t *testing.T) {
 	out.Reset()
 	if _, _, err := readFramedStream(context.Background(), bytes.NewReader(corrupt), &out, nil); err == nil {
 		t.Fatal("expected SHA-256 mismatch error")
+	}
+}
+
+func TestAgeEncryptDecryptRoundtrip(t *testing.T) {
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatalf("generate x25519 identity: %v", err)
+	}
+	payload := []byte("proxsave-tar-zst-payload-bytes")
+
+	enc, err := encryptWithAge(payload, id.Recipient().String())
+	if err != nil {
+		t.Fatalf("encryptWithAge x25519: %v", err)
+	}
+	if !isAgeEncrypted(enc) {
+		t.Fatal("expected isAgeEncrypted=true for X25519 ciphertext")
+	}
+	dec, err := decryptWithAge(enc, id.String())
+	if err != nil {
+		t.Fatalf("decryptWithAge x25519: %v", err)
+	}
+	if !bytes.Equal(dec, payload) {
+		t.Fatalf("x25519 roundtrip mismatch: got %q", dec)
+	}
+
+	// Passphrase (scrypt) roundtrip
+	encPass, err := encryptWithAge(payload, "correct-horse-battery-staple")
+	if err != nil {
+		t.Fatalf("encryptWithAge passphrase: %v", err)
+	}
+	if !isAgeEncrypted(encPass) {
+		t.Fatal("expected isAgeEncrypted=true for scrypt ciphertext")
+	}
+	decPass, err := decryptWithAge(encPass, "correct-horse-battery-staple")
+	if err != nil {
+		t.Fatalf("decryptWithAge passphrase: %v", err)
+	}
+	if !bytes.Equal(decPass, payload) {
+		t.Fatalf("passphrase roundtrip mismatch: got %q", decPass)
+	}
+	if _, err := decryptWithAge(encPass, "wrong-passphrase"); err == nil {
+		t.Fatal("expected error with wrong passphrase")
+	}
+}
+
+func TestProxSaveArchiveLayoutAndSafeRestore(t *testing.T) {
+	staging := t.TempDir()
+	mustWrite := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(staging, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("etc/hostname", "pve-src\n")
+	mustWrite("etc/pve/user.cfg", "user:ops@pve:1:0:::\n")
+	mustWrite("etc/pve/datacenter.cfg", "keyboard: es\n")
+	mustWrite("etc/pve/storage.cfg", "dir: local\n\tpath /var/lib/vz\n\nnfs: nas01\n\tserver 10.0.0.5\n\texport /tank\n")
+	mustWrite("etc/network/interfaces", "auto vmbr0\niface vmbr0 inet static\n\taddress 10.0.0.10/24\n")
+	mustWrite("var/lib/proxsave-info/packages.txt", "pve-manager 8.2\n")
+
+	archiveBytes, count, err := packDirToTarZst(staging)
+	if err != nil {
+		t.Fatalf("packDirToTarZst: %v", err)
+	}
+	if count != 6 {
+		t.Fatalf("expected 6 files, got %d", count)
+	}
+
+	dstRoot := t.TempDir()
+	dstEnv := pveHostEnv{
+		pveDir:    filepath.Join(dstRoot, "etc/pve"),
+		etcDir:    filepath.Join(dstRoot, "etc"),
+		backupDir: filepath.Join(dstRoot, "var/backups"),
+		hostnameFunc: func() (string, error) {
+			return "pve-dst", nil
+		},
+	}
+	if err := os.MkdirAll(dstEnv.pveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dstEnv.etcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dstEnv.etcDir, "network-keep"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	layers := contracts.DefaultPVEHostRestoreLayers()
+	layers.StageSystemFiles = true
+
+	// Dry-run must not write anything
+	dryRes, err := applyPVEHostArchive(dstEnv, archiveBytes, "", layers, nil, true, "op-dry")
+	if err != nil {
+		t.Fatalf("dry-run applyPVEHostArchive: %v", err)
+	}
+	if !dryRes.DryRun || len(dryRes.AppliedFiles) == 0 {
+		t.Fatalf("unexpected dry-run result: %+v", dryRes)
+	}
+	if _, err := os.Stat(filepath.Join(dstEnv.pveDir, "user.cfg")); !os.IsNotExist(err) {
+		t.Fatal("dry-run should not have written user.cfg")
+	}
+
+	// Real SAFE apply
+	res, err := applyPVEHostArchive(dstEnv, archiveBytes, "", layers, nil, false, "op-real")
+	if err != nil {
+		t.Fatalf("applyPVEHostArchive: %v", err)
+	}
+	if res.RollbackArchive == "" {
+		t.Fatal("expected rollback archive to be created")
+	}
+	if b, err := os.ReadFile(filepath.Join(dstEnv.pveDir, "user.cfg")); err != nil || !strings.Contains(string(b), "ops@pve") {
+		t.Fatalf("user.cfg not restored: err=%v body=%q", err, string(b))
+	}
+	if b, err := os.ReadFile(filepath.Join(dstEnv.pveDir, "storage.cfg")); err != nil || !strings.Contains(string(b), "nfs: nas01") || strings.Contains(string(b), "dir: local") {
+		t.Fatalf("expected remote storage merge without local storage, got: %q (err=%v)", string(b), err)
+	}
+	if _, err := os.Stat(filepath.Join(res.StagedDir, "system/etc/network/interfaces")); err != nil {
+		t.Fatalf("expected network interfaces in staging dir %s: %v", res.StagedDir, err)
 	}
 }

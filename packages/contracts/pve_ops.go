@@ -48,12 +48,16 @@ type PVENetworkBridge struct {
 
 // BackupPVEHostJobPayload es el payload de BACKUP_PVE_HOST.
 type BackupPVEHostJobPayload struct {
-	InstanceID      string `json:"instance_id"`
-	Node            string `json:"node,omitempty"`
-	StorageTargetID string `json:"storage_target_id"`
-	RetentionDays   int    `json:"retention_days,omitempty"`
-	IncludeSecrets  bool   `json:"include_secrets,omitempty"`
-	ResumePrefix    string `json:"resume_prefix,omitempty"`
+	InstanceID      string   `json:"instance_id"`
+	Node            string   `json:"node,omitempty"`
+	StorageTargetID string   `json:"storage_target_id"`
+	RetentionDays   int      `json:"retention_days,omitempty"`
+	IncludeSecrets  bool     `json:"include_secrets,omitempty"`
+	CustomPaths     []string `json:"custom_paths,omitempty"`
+	ExcludePatterns []string `json:"exclude_patterns,omitempty"`
+	AgePublicKey    string   `json:"age_public_key,omitempty"`
+	LocalCopyPath   string   `json:"local_copy_path,omitempty"`
+	ResumePrefix    string   `json:"resume_prefix,omitempty"`
 }
 
 // PVEHostBackupResult es el resultado de BACKUP_PVE_HOST.
@@ -63,6 +67,10 @@ type PVEHostBackupResult struct {
 	ManifestSHA256 string              `json:"manifest_sha256,omitempty"`
 	ArchiveSHA256  string              `json:"archive_sha256"`
 	Node           string              `json:"node"`
+	Engine         string              `json:"engine,omitempty"`
+	ProxmoxType    string              `json:"proxmox_type,omitempty"`
+	Encrypted      bool                `json:"encrypted,omitempty"`
+	LocalCopyPath  string              `json:"local_copy_path,omitempty"`
 	PVEVersion     string              `json:"pve_version,omitempty"`
 	ClusterName    string              `json:"cluster_name,omitempty"`
 	Bridges        []string            `json:"bridges,omitempty"`
@@ -80,6 +88,7 @@ type RestorePVEHostJobPayload struct {
 	StorageTargetID string               `json:"storage_target_id"`
 	Layers          PVEHostRestoreLayers `json:"layers"`
 	VMIDMap         map[int]int          `json:"vmid_map,omitempty"`
+	AgeSecretKey    string               `json:"age_secret_key,omitempty"`
 	DryRun          bool                 `json:"dry_run,omitempty"`
 	OperationID     string               `json:"operation_id,omitempty"`
 }
@@ -291,4 +300,68 @@ type PVEOperationView struct {
 // PVEOperationList es la respuesta de listado de operaciones PVE.
 type PVEOperationList struct {
 	Items []PVEOperationView `json:"items"`
+}
+
+// --- API de Backup/Restore de Host Proxmox (ProxSave embebido) y Planes Cron ---
+
+// PVEHostBackupRequest solicita un backup de configuración del host Proxmox (ProxSave).
+type PVEHostBackupRequest struct {
+	StorageTargetID string   `json:"storage_target_id"`
+	RetentionDays   int      `json:"retention_days,omitempty"`
+	IncludeSecrets  bool     `json:"include_secrets,omitempty"`
+	CustomPaths     []string `json:"custom_paths,omitempty"`
+	ExcludePatterns []string `json:"exclude_patterns,omitempty"`
+	AgePublicKey    string   `json:"age_public_key,omitempty"`
+	LocalCopyPath   string   `json:"local_copy_path,omitempty"`
+}
+
+// PVEHostRestoreRequest solicita restaurar un punto de configuración del host Proxmox en modo SAFE.
+type PVEHostRestoreRequest struct {
+	TargetInstanceID string               `json:"target_instance_id"`
+	RestorePointID   string               `json:"restore_point_id"`
+	Layers           PVEHostRestoreLayers `json:"layers"`
+	AgeSecretKey     string               `json:"age_secret_key,omitempty"`
+	DryRun           bool                 `json:"dry_run,omitempty"`
+}
+
+// PVEHostPlanRequest crea o actualiza un plan programado de backup de host Proxmox.
+type PVEHostPlanRequest struct {
+	Name            string   `json:"name"`
+	InstanceID      string   `json:"instance_id"`
+	StorageTargetID string   `json:"storage_target_id"`
+	ScheduleCron    string   `json:"schedule_cron"`
+	RetentionDays   int      `json:"retention_days,omitempty"`
+	IncludeSecrets  bool     `json:"include_secrets,omitempty"`
+	CustomPaths     []string `json:"custom_paths,omitempty"`
+	ExcludePatterns []string `json:"exclude_patterns,omitempty"`
+	AgePublicKey    string   `json:"age_public_key,omitempty"`
+	LocalCopyPath   string   `json:"local_copy_path,omitempty"`
+	Enabled         bool     `json:"enabled"`
+}
+
+// PVEHostPlanView es la vista API de un plan programado de backup de host Proxmox.
+type PVEHostPlanView struct {
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	InstanceID      string     `json:"instance_id"`
+	InstanceName    string     `json:"instance_name,omitempty"`
+	StorageTargetID string     `json:"storage_target_id"`
+	ScheduleCron    string     `json:"schedule_cron"`
+	RetentionDays   int        `json:"retention_days"`
+	IncludeSecrets  bool       `json:"include_secrets"`
+	CustomPaths     []string   `json:"custom_paths,omitempty"`
+	ExcludePatterns []string   `json:"exclude_patterns,omitempty"`
+	AgePublicKey    string     `json:"age_public_key,omitempty"`
+	LocalCopyPath   string     `json:"local_copy_path,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+	LastJobID       string     `json:"last_job_id,omitempty"`
+	LastJobState    string     `json:"last_job_state,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// PVEHostPlanList es la respuesta de listado de planes de host Proxmox.
+type PVEHostPlanList struct {
+	Items []PVEHostPlanView `json:"items"`
 }

@@ -2,6 +2,25 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.31.0] - 2026-12-18
+
+### Añadido
+
+- **Motor ProxSave embebido (`third_party/proxsave/`, MIT `tis24dev/proxsave` commit `a4354f6b5eeb790725c025690efab4a20bb0123c`):**
+  integrado directamente en `bdr-agent` (Linux) para backup de configuración de host Proxmox VE / PBS (`config.db`, `/etc/pve`, red, ZFS/LVM, SSH/TLS, cron, arranque) sin discos de VMs/LXC y sin requerir binarios externos (`proxsave` ni `zstd`).
+- **Cifrado `age` y copia local 3-2-1 (`apps/agent/internal/jobs/pve_host_age.go`):**
+  cifrado/descifrado opcional con `filippo.io/age v1.3.2` (clave pública X25519 `age1...` o *passphrase* scrypt), copia local 3-2-1 con sidecar `.sha256`, rutas personalizadas y patrones de exclusión.
+- **Restauración de host en modo SAFE y redacción de claves (`apps/agent/internal/jobs/pve_host.go`):**
+  restauración por capas con *Dry-Run*, *rollback* automático previo, merge seguro de storages remotos, normalización de rutas ProxSave y redacción automática de `age_secret_key` en vistas admin (`jobView`) entregando el payload íntegro al agente (`jobViewForAgent`).
+- **Endpoints y planes programados por cron (`apps/server/internal/control/admin_proxmox_host.go`, `scheduler.go`):**
+  nuevos endpoints `/api/v1/admin/proxmox/instances/{id}/host/backup`, `/host/restore-points`, `/api/v1/admin/proxmox/host/restore` y CRUD + ejecución manual de `/api/v1/admin/proxmox/host-plans` integrados en `runSchedulerTick`.
+- **Panel Web (`/proxmox`):**
+  añadidos **«Backup config Host (ProxSave)»**, **«Puntos Host»** (restauración SAFE + *Dry-Run*) y **«Planes programados de Host (ProxSave)»**.
+
+### Cambiado
+
+- **Panel Web (`/proxmox`):** retirada la UI de bundles multi-máquina y migración de host PVE completo; las VMs y contenedores LXC mantienen todas sus copias, restauraciones y migraciones individuales.
+
 ## [0.30.3] - 2026-12-18
 
 ### Corregido
