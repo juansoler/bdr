@@ -30,7 +30,12 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   throw "La instalación de bdr-agent requiere un PowerShell como administrador."
 }
-if ($checksum -eq '__BDR_AGENT_SHA256__') {
+# El sentinela del guard va POR CONCATENACIÓN: si lo escribiera literal, el
+# .Replace() del CI reescribiría también esta comparación y el guard fallaría
+# SIEMPRE (mordió a la moderación de v0.29.0: "checksum no resuelto" con el
+# checksum perfectamente resuelto).
+$sentinel = '__BDR_AGENT' + '_SHA256__'
+if ($checksum -eq $sentinel) {
   throw "checksum no resuelto: el paquete debe construirse con el job de packaging de release.yml."
 }
 

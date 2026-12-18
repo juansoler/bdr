@@ -118,6 +118,12 @@ para que cualquier corrección o feature llegue publicada.
   (automática, normalmente en horas; la primera versión de un maintainer
   nuevo puede ir a revisión manual). `choco install` falla con «package was
   not found» hasta entonces: no es un fallo del paquete.
+- Un sentinela que el CI sustituye con `.Replace()` **no puede usarse también
+  en el guard que comprueba su sustitución**: el Replace reescribe la
+  comparación y el guard falla SIEMPRE (v0.29.0: «checksum no resuelto» con
+  el checksum resuelto — rechazado por el verificador de chocolatey.org).
+  El guard debe comparar contra un sentinela construido por concatenación
+  (`'__X' + '_Y__'`) para que sobreviva a la sustitución.
 - NetBird: el primer "NetBird IP" de `netbird status --detail` es el del
   **servidor de gestión** (primer peer listado), NO el de la máquina propia.
   La identidad propia está en `netbird status` (líneas `FQDN:` y
