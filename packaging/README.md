@@ -1,14 +1,16 @@
-# Packaging — Chocolatey y Homebrew
+# Packaging — Chocolatey, Homebrew y Dokploy
 
-Publicación de `bdr-agent` y `bdrctl` en los gestores de paquetes de consola.
-Ambos canales se actualizan **solo** desde el workflow Release
-(`.github/workflows/release.yml`), en los jobs `packaging-choco` y
-`packaging-brew` que corren tras publicar la release.
+Publicación de `bdr-agent`, `bdrctl` y la plantilla oficial de Dokploy.
+Todos los canales se actualizan **solo** desde el workflow Release
+(`.github/workflows/release.yml`), en los jobs `packaging-choco`,
+`packaging-brew` y `packaging-dokploy` que corren tras publicar la release
+(con `workflow_dispatch` se puede elegir un canal concreto mediante `target`).
 
 | Canal | Paquete | Comando |
 |---|---|---|
 | chocolatey.org | `bdr-agent` | `choco install bdr-agent --params "'/Server:http://SERVIDOR:8080 /Token:TOKEN'"` |
 | Tap `juansoler/homebrew-bdr` | `bdr-agent`, `bdrctl` | `brew install juansoler/bdr/bdr-agent juansoler/bdr/bdrctl` |
+| Catálogo `Dokploy/templates` | `blueprints/bdr` | PR automático a `canary` desde `juansoler/templates` |
 
 ## Cómo funciona
 
@@ -56,6 +58,21 @@ Ambos canales se actualizan **solo** desde el workflow Release
   y no falla la release.
 - `brew livecheck juansoler/bdr/bdr-agent` funciona: las fórmulas llevan
   bloque `livecheck` contra la última release de GitHub.
+
+## Dokploy (`dokploy/`)
+
+- `docker-compose.yml.template`, `meta.json.template`, `template.toml`,
+  `instructions.md` y `bdr.svg`: el job `packaging-dokploy` comprueba que
+  `ghcr.io/juansoler/bdr-control:vX.Y.Z` existe en GHCR, renderiza
+  `__BDR_VERSION__` y valida el JSON (`jq`) y la sintaxis compose
+  (`docker compose config -q`).
+- Sincroniza `juansoler/templates:canary` con `Dokploy/templates:canary` y hace
+  push a la rama fija reutilizable `chore/bdr-template`: si ya hay un PR
+  abierto lo actualiza in-place con la nueva versión; si el anterior se
+  mergeó, abre uno nuevo.
+- Usa el secreto `DOKPLOY_PR_TOKEN`: un **Classic PAT** con scope `public_repo`
+  (necesario para abrir PRs cross-fork en `Dokploy/templates`). Sin secreto,
+  el job valida la plantilla, avisa y no falla la release.
 
 ## Versionado
 

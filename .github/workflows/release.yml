@@ -12,6 +12,15 @@ on:
         description: "Solo packaging: la release ya está publicada"
         type: boolean
         default: false
+      target:
+        description: "Canal de packaging a ejecutar (all, choco, brew, dokploy)"
+        type: choice
+        default: all
+        options:
+          - all
+          - choco
+          - brew
+          - dokploy
 
 permissions:
   contents: read
@@ -189,7 +198,7 @@ jobs:
     name: Chocolatey — pack y push a chocolatey.org
     runs-on: windows-latest
     needs: release # la release debe estar publicada (el paquete descarga sus assets)
-    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') && (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'choco') }}
     permissions:
       contents: read
     steps:
@@ -248,7 +257,7 @@ jobs:
     name: Homebrew tap — fórmulas de la release
     runs-on: ubuntu-latest
     needs: release # la release debe estar publicada (las fórmulas fijan sus SHAs)
-    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') && (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'brew') }}
     permissions:
       contents: read
     steps:
@@ -327,4 +336,100 @@ jobs:
           else
             git commit -m "bdr-agent y bdrctl v${VERSION}"
             git push
+          fi
+
+  packaging-dokploy:
+    name: Dokploy templates — PR automático
+    runs-on: ubuntu-latest
+    needs: release # la imagen ghcr.io/juansoler/bdr-control:vX.Y.Z debe existir
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') && (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'dokploy') }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Renderizar y validar plantilla de Dokploy
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${DISPATCH_TAG:-$GITHUB_REF_NAME}"
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::tag inesperada: $TAG" >&2; exit 1 ;; esac
+          VERSION="${TAG#v}"
+
+          # Comprobar que la imagen multi-arch de la release está publicada en GHCR.
+          docker buildx imagetools inspect "ghcr.io/juansoler/bdr-control:${TAG}" >/dev/null
+
+          mkdir -p rendered
+          sed "s/__BDR_VERSION__/${VERSION}/g" packaging/dokploy/docker-compose.yml.template > rendered/docker-compose.yml
+          sed "s/__BDR_VERSION__/${VERSION}/g" packaging/dokploy/meta.json.template > rendered/meta.json
+          cp packaging/dokploy/template.toml packaging/dokploy/instructions.md packaging/dokploy/bdr.svg rendered/
+
+          for f in rendered/docker-compose.yml rendered/meta.json; do
+            if grep -q "__BDR_VERSION__" "$f"; then
+              echo "::error::$f con marcadores sin sustituir" >&2
+              exit 1
+            fi
+          done
+          jq empty rendered/meta.json
+          docker compose -f rendered/docker-compose.yml config -q
+
+      - name: Abrir o actualizar PR en Dokploy/templates
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+          DOKPLOY_PR_TOKEN: ${{ secrets.DOKPLOY_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${DISPATCH_TAG:-$GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          BRANCH="chore/bdr-template"
+
+          if [ -z "${DOKPLOY_PR_TOKEN:-}" ]; then
+            echo "::warning::DOKPLOY_PR_TOKEN no definido — plantilla validada pero NO se actualiza el PR en Dokploy/templates. Crea un Classic PAT con scope public_repo y añádelo como secreto."
+            exit 0
+          fi
+
+          export GH_TOKEN="$DOKPLOY_PR_TOKEN"
+          # Sincronizar el fork con upstream (API server-side: solo requiere public_repo).
+          gh api -X POST repos/juansoler/templates/merge-upstream -f branch=canary >/dev/null
+
+          git clone --branch canary "https://x-access-token:${DOKPLOY_PR_TOKEN}@github.com/juansoler/templates.git" templates-fork
+          cd templates-fork
+          git checkout -B "$BRANCH" origin/canary
+          mkdir -p blueprints/bdr
+          cp ../rendered/docker-compose.yml ../rendered/meta.json ../rendered/template.toml ../rendered/instructions.md ../rendered/bdr.svg blueprints/bdr/
+
+          git config user.name "bdr-release-bot"
+          git config user.email "juansoler@users.noreply.github.com"
+          git add blueprints/bdr
+          if git diff --cached --quiet; then
+            echo "Dokploy/templates:canary ya apunta a v${VERSION}: nada que actualizar"
+            exit 0
+          fi
+
+          git commit -m "chore(bdr): update template to v${VERSION}"
+          git push --force origin "$BRANCH"
+
+          TITLE="chore(bdr): update template to v${VERSION}"
+          BODY=$(sed 's/^          //' <<EOF
+          Updates the BDR Self-Hosted blueprint to \`v${VERSION}\`.
+
+          ## Changes
+
+          - **docker-compose.yml**: pin \`ghcr.io/juansoler/bdr-control:v${VERSION}\` (multi-arch \`linux/amd64\` + \`linux/arm64\`, shared by the control plane and Kopia Repository Server).
+          - **meta.json**: bump \`version\` to \`v${VERSION}\` and keep blueprint metadata in sync.
+          - **instructions.md** / **template.toml**: synced from \`juansoler/bdr\` release \`v${VERSION}\`.
+
+          Release notes: https://github.com/juansoler/bdr/releases/tag/v${VERSION}
+
+          Drop-in for existing deployments: volumes, certificates, Kopia repository and enrolled agents are preserved.
+          EOF
+          )
+
+          PR_NUM=$(gh pr list --repo Dokploy/templates --base canary --head "juansoler:${BRANCH}" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR_NUM" ]; then
+            gh pr edit "$PR_NUM" --repo Dokploy/templates --title "$TITLE" --body "$BODY"
+            echo "PR #${PR_NUM} actualizado a v${VERSION}"
+          else
+            gh pr create --repo Dokploy/templates --base canary --head "juansoler:${BRANCH}" --title "$TITLE" --body "$BODY"
           fi
