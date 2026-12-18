@@ -426,7 +426,7 @@ jobs:
           EOF
           )
 
-          PR_NUM=$(gh pr list --repo Dokploy/templates --base canary --head "juansoler:${BRANCH}" --state open --json number --jq '.[0].number // empty')
+          PR_NUM=$(gh pr list --repo Dokploy/templates --base canary --head "${BRANCH}" --author juansoler --state open --json number --jq '.[0].number // empty')
           if [ -n "$PR_NUM" ]; then
             gh pr edit "$PR_NUM" --repo Dokploy/templates --title "$TITLE" --body "$BODY"
             echo "PR #${PR_NUM} actualizado a v${VERSION}"

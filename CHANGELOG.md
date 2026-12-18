@@ -2,6 +2,23 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.30.1] - 2026-12-18
+
+### Añadido
+
+- **PR automático al catálogo `Dokploy/templates` (`packaging-dokploy`):**
+  plantillas canónicas en `packaging/dokploy/` y job en
+  `.github/workflows/release.yml` que verifica la imagen en GHCR, valida el
+  blueprint y mantiene actualizado un único PR reutilizable
+  (`chore/bdr-template`) en cada release, además del selector `target` en
+  `workflow_dispatch` (`all`, `choco`, `brew`, `dokploy`).
+
+### Corregido
+
+- **`packaging-dokploy`:** filtro `--head "$BRANCH" --author juansoler` en
+  `gh pr list` para detectar correctamente el PR abierto existente y
+  actualizarlo *in-place* en lugar de intentar abrir uno duplicado.
+
 ## [0.30.0] - 2026-12-18
 
 ### Añadido
