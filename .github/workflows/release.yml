@@ -172,3 +172,131 @@ jobs:
             ghcr.io/juansoler/bdr-control:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  packaging-choco:
+    name: Chocolatey — pack y push a chocolatey.org
+    runs-on: windows-latest
+    needs: release # la release debe estar publicada (el paquete descarga sus assets)
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolver versión y checksum de la release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $sumsUrl = "https://github.com/juansoler/bdr/releases/download/v$version/SHA256SUMS"
+          $sums = $null
+          for ($i = 1; $i -le 10; $i++) {
+            try {
+              $sums = (Invoke-WebRequest -Uri $sumsUrl -UseBasicParsing).Content
+              break
+            } catch {
+              Write-Host "SHA256SUMS aún no visible (intento $i/10): $($_.Exception.Message)"
+              Start-Sleep -Seconds 15
+            }
+          }
+          if (-not $sums) { throw "SHA256SUMS no disponible tras 10 intentos" }
+          $line = ($sums -split "`r?`n") | Where-Object { $_ -match 'bdr-agent-windows-amd64\.exe' } | Select-Object -First 1
+          if (-not $line) { throw "SHA256SUMS sin bdr-agent-windows-amd64.exe" }
+          $sha = ($line.Trim() -split '\s+')[0]
+          Add-Content $env:GITHUB_ENV "VERSION=$version"
+          Add-Content $env:GITHUB_ENV "AGENT_SHA256=$sha"
+
+      - name: Sustituir marcadores y empaquetar (choco pack)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = 'packaging/chocolatey/bdr-agent'
+          # .Replace() (literal) y no -replace (regex): los valores no son
+          # patrones y el '$' del sustituto no debe interpretarse.
+          (Get-Content "$pkg/bdr-agent.nuspec" -Raw).Replace('__BDR_VERSION__', $env:VERSION) | Set-Content "$pkg/bdr-agent.nuspec" -NoNewline
+          (Get-Content "$pkg/tools/chocolateyInstall.ps1" -Raw).Replace('__BDR_AGENT_SHA256__', $env:AGENT_SHA256) | Set-Content "$pkg/tools/chocolateyInstall.ps1" -NoNewline
+          choco pack "$pkg/bdr-agent.nuspec" --out packaging/chocolatey
+          if (-not (Test-Path "packaging/chocolatey/bdr-agent.$env:VERSION.nupkg")) { throw "choco pack no generó el nupkg" }
+
+      - name: Publicar en chocolatey.org
+        shell: pwsh
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+        run: choco push "packaging/chocolatey/bdr-agent.$env:VERSION.nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY
+
+  packaging-brew:
+    name: Homebrew tap — fórmulas de la release
+    runs-on: ubuntu-latest
+    needs: release # la release debe estar publicada (las fórmulas fijan sus SHAs)
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Renderizar fórmulas con los SHAs de la release
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          SUMS=$(mktemp)
+          # curl con -L OBLIGATORIO: los assets de releases redirigen a S3
+          # (sin -L se descarga un fichero vacío y todo falla en falso).
+          ok=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsSL "https://github.com/juansoler/bdr/releases/download/v${VERSION}/SHA256SUMS" -o "$SUMS"; then ok=1; break; fi
+            sleep 15
+          done
+          if [ "$ok" != 1 ] || [ ! -s "$SUMS" ]; then
+            echo "::error::SHA256SUMS no disponible tras 10 intentos" >&2
+            exit 1
+          fi
+          sha_of() { awk -v f="$1" '$2 == f {print $1; exit}' "$SUMS"; }
+
+          mkdir -p rendered
+          sed -e "s/__BDR_VERSION__/${VERSION}/g" \
+              -e "s/__SHA256_DARWIN_AMD64__/$(sha_of bdr-agent-darwin-amd64)/" \
+              -e "s/__SHA256_DARWIN_ARM64__/$(sha_of bdr-agent-darwin-arm64)/" \
+              -e "s/__SHA256_LINUX_AMD64__/$(sha_of bdr-agent-linux-amd64)/" \
+              -e "s/__SHA256_LINUX_ARM64__/$(sha_of bdr-agent-linux-arm64)/" \
+              -e "s/__SHA256_LINUX_ARM__/$(sha_of bdr-agent-linux-arm)/" \
+            packaging/homebrew/bdr-agent.rb.template > rendered/bdr-agent.rb
+          sed -e "s/__BDR_VERSION__/${VERSION}/g" \
+              -e "s/__SHA256_DARWIN_AMD64__/$(sha_of bdrctl-darwin-amd64)/" \
+              -e "s/__SHA256_DARWIN_ARM64__/$(sha_of bdrctl-darwin-arm64)/" \
+              -e "s/__SHA256_LINUX_AMD64__/$(sha_of bdrctl-linux-amd64)/" \
+              -e "s/__SHA256_LINUX_ARM64__/$(sha_of bdrctl-linux-arm64)/" \
+              -e "s/__SHA256_LINUX_ARM__/$(sha_of bdrctl-linux-arm)/" \
+            packaging/homebrew/bdrctl.rb.template > rendered/bdrctl.rb
+          for f in rendered/bdr-agent.rb rendered/bdrctl.rb; do
+            if grep -q "__SHA256_\|__BDR_VERSION__" "$f"; then
+              echo "::error::$f con marcadores sin sustituir (¿falta un activo en la release?)" >&2
+              exit 1
+            fi
+            ruby -c "$f" >/dev/null || { echo "::error::$f no es Ruby válido" >&2; exit 1; }
+          done
+
+      - name: Publicar en el tap juansoler/homebrew-bdr
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "${TAP_TOKEN:-}" ]; then
+            echo "::warning::TAP_TOKEN no definido — fórmulas generadas pero el tap NO se actualiza. Crea el PAT fino (Contents: write sobre juansoler/homebrew-bdr) y añádelo como secreto."
+            exit 0
+          fi
+          # El tap puede estar vacío la primera vez: clone normal (sin
+          # --depth) y rama main explícita (el default de un repo vacío no
+          # está definido en el remoto).
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/juansoler/homebrew-bdr.git" tap
+          mkdir -p tap/Formula
+          cp rendered/bdr-agent.rb rendered/bdrctl.rb tap/Formula/
+          cd tap
+          git checkout -B main
+          git config user.name "bdr-release-bot"
+          git config user.email "juansoler@users.noreply.github.com"
+          git add Formula
+          if git diff --cached --quiet; then
+            echo "el tap ya apunta a v${VERSION}: nada que publicar"
+          else
+            git commit -m "bdr-agent y bdrctl v${VERSION}"
+            git push
+          fi
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}

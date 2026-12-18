@@ -9,10 +9,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,5 +168,71 @@ func TestBeatResetsFailureCounter(t *testing.T) {
 	a.beat(context.Background())
 	if a.hbFailures != 0 {
 		t.Fatalf("hbFailures = %d tras éxito, quiero 0", a.hbFailures)
+	}
+}
+
+// upgradeServer sirve heartbeats con una oferta de actualización válida y
+// cuenta las descargas del binario ofertado (que devuelve 404: Replace
+// verifica el SHA-256 y aborta antes de tocar ningún binario).
+func upgradeServer(t *testing.T, dlHits *int32) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/agent/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(contracts.HeartbeatResponse{
+			ServerTime: time.Now(),
+			Upgrade: &contracts.AgentUpgrade{
+				Version: "99.0.0",
+				URL:     "/bin/agent-new",
+				SHA256:  strings.Repeat("a", 64),
+				Force:   true,
+			},
+		})
+	})
+	mux.HandleFunc("/bin/agent-new", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(dlHits, 1)
+		http.NotFound(w, r)
+	})
+	return httptest.NewServer(mux)
+}
+
+// Con NoSelfUpdate (flag --no-selfupdate / BDR_NO_SELFUPDATE) el agente
+// ignora la oferta: ni descarga el binario ni reemplaza nada. Las
+// instalaciones gestionadas por un gestor de paquetes (choco, brew, deb)
+// dependen de esto para que el gestor siga siendo la fuente de verdad.
+func TestBeatNoSelfUpdateSkipsOffer(t *testing.T) {
+	var dlHits int32
+	srv := upgradeServer(t, &dlHits)
+	defer srv.Close()
+
+	a := newTestAgent(t, srv.URL, srv.URL, t.TempDir())
+	a.noSelfUpdate = true
+	restarted := false
+	a.restartSelf = func(exe string) error {
+		restarted = true
+		return nil
+	}
+	a.beat(context.Background())
+	if atomic.LoadInt32(&dlHits) != 0 {
+		t.Fatalf("descarga del binario ofertado con --no-selfupdate: %d hits", dlHits)
+	}
+	if restarted {
+		t.Fatal("restartSelf invocado con --no-selfupdate")
+	}
+}
+
+// Sin NoSelfUpdate la oferta sí se persigue: el gate es lo que bloquea (y no
+// una oferta inválida o un fallo previo del cliente).
+func TestBeatAppliesUpgradeWithoutNoSelfUpdate(t *testing.T) {
+	var dlHits int32
+	srv := upgradeServer(t, &dlHits)
+	defer srv.Close()
+
+	a := newTestAgent(t, srv.URL, srv.URL, t.TempDir())
+	a.restartSelf = func(exe string) error {
+		return errors.New("Replace no debe llegar a invocarlo: la descarga es inválida a propósito")
+	}
+	a.beat(context.Background())
+	if atomic.LoadInt32(&dlHits) != 1 {
+		t.Fatalf("descargas del binario ofertado = %d, quiero 1", dlHits)
 	}
 }

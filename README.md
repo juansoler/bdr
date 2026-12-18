@@ -205,6 +205,29 @@ curl -fsSL "https://bdr.example/api/v1/download/installer/linux-amd64/<TOKEN>" -
 irm "https://bdr.example/api/v1/download/installer/windows-amd64/<TOKEN>.ps1" | iex
 ```
 
+<details>
+<summary>📦 Package managers: Chocolatey / Homebrew</summary>
+
+```powershell
+# Windows (Chocolatey) — install and enroll in one step
+choco install bdr-agent --params "'/Server:http://bdr.example:8080 /Token:<TOKEN>'"
+```
+
+```bash
+# macOS / Linux (Homebrew tap) — install, enroll, start as a service
+brew install juansoler/bdr/bdrctl    # CLI to operate the control plane
+brew install juansoler/bdr/bdr-agent
+bdr-agent register --server http://bdr.example:8080 --token <TOKEN> --data-dir "$(brew --prefix)/var/bdr"
+brew services start juansoler/bdr/bdr-agent
+```
+
+Package-managed installs ship with the agent's self-update disabled
+(`BDR_NO_SELFUPDATE=1`): the version is upgraded with `choco upgrade
+bdr-agent` / `brew upgrade`, never by the binary itself. The one-liner
+installers remain the recommended path for managed fleets.
+
+</details>
+
 The agent enrolls over mTLS, publishes heartbeat and inventory, and appears in
 the panel. Launch a **backup now** and verify that the restore point is
 recoverable.

@@ -18,7 +18,7 @@ archivos — imagen/P2V y réplica 3-2-1 S3 son fases posteriores del roadmap
 | Docker ≥ 24 + Compose v2 | host Linux con kernel reciente |
 | 2 vCPU / 4 GB RAM / disco para `/data` | más espacio para el repositorio Kopia |
 | DNS | un nombre: `bdr.<dominio>` apuntando al host (panel + API + descargas de agentes en el mismo origen) |
-| Firewall | 80/443 (panel+API) y 8443 (agentes mTLS) abiertos al rango de gestión/agentes |
+| Firewall | 80/443 (panel+API), 8443 (agentes mTLS) y 51515 (KRS, agentes) abiertos al rango de gestión/agentes |
 
 ## 2. Secretos y variables
 
@@ -42,12 +42,14 @@ ${EDITOR:-vi} .env
 | `BDR_KOPIA_PASSWORD` | generado · contraseña del repositorio |
 | `BDR_KOPIA_CONTROL_PASSWORD` | generado · API de control del KRS |
 | `BDR_DB_PASSWORD` | generado en hex: va dentro de la URL de conexión |
-| `BDR_PUBLIC_HOST` | `bdr.empresa.test` · host que alcanzan los agentes (8443) |
+| `BDR_PUBLIC_HOST` | `bdr.empresa.test` · host que alcanzan los agentes (8443) y el KRS (51515) |
 | `BDR_DOMAIN` | `bdr.empresa.test` · dominio único del panel+API (Caddy) |
-| `BDR_KOPIA_SERVER_URL` | `https://bdr.empresa.test:51515` · alcanzable DESDE LOS AGENTES |
 | `BDR_ADMIN_EMAIL` | `admin@empresa.test` · primer usuario del panel |
 | `BDR_ADMIN_PASSWORD` | contraseña larga, 12+ caracteres |
 
+La URL del KRS (`https://$BDR_PUBLIC_HOST:$BDR_KOPIA_PORT`) se deriva sola y
+la huella de su certificado la escribe el servicio `kopia-certs` en
+`/data/krs.env`: solo hay que definirlas en `.env` para anularlas a mano.
 Las opcionales, con su valor por defecto, están descritas en la propia plantilla.
 
 - `BDR_SECRET_KEY` es la **clave maestra de secretos**: sin ella, las
@@ -62,17 +64,22 @@ Las opcionales, con su valor por defecto, están descritas en la propia plantill
 ## 3. Arranque
 
 ```bash
+docker compose -f docker-compose.prod.yml build                  # o usa la imagen publicada de ghcr.io
 docker compose -f docker-compose.prod.yml config -q              # valida las variables sin arrancar nada
-docker compose -f docker-compose.prod.yml run --rm kopia-init   # crea el repositorio (una vez)
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps
 ```
+
+El primer `up -d` prepara todo solo: `kopia-certs` genera el certificado TLS
+del KRS y su huella (`/data/krs.env`), `kopia-server` crea el repositorio si
+no existe y `control` arranca cuando la base de datos y el KRS están sanos.
 
 Verificación:
 
 ```bash
 curl -k https://bdr.<dominio>/healthz            # {"status":"ok",...}
 curl -kL https://bdr.<dominio>/                  # panel (login)
+docker compose -f docker-compose.prod.yml ps     # control y kopia-server «healthy»
 docker compose -f docker-compose.prod.yml logs control | grep migraciones
 ```
 
@@ -80,26 +87,24 @@ El control aplica las migraciones de PostgreSQL al arrancar y el servicio
 `db-backup` genera `bdr-<fecha>.dump` diarios (retención 14) en el volumen
 `bdr-db-backups`.
 
-## 3.1 Opcional: aislamiento por agente (Kopia Repository Server)
+## 3.1 Aislamiento por agente (Kopia Repository Server)
 
-El stack por defecto anuncia el KRS (`BDR_KOPIA_KIND=server`) para que cada
-agente tenga usuario y contraseña propios. Genera el certificado del KRS y
-arranca el perfil:
+Viene activo por defecto (`BDR_KOPIA_KIND=server`): cada agente recibe
+usuario y contraseña propios y solo ve sus snapshots. El certificado TLS del
+KRS se genera una vez por volumen de datos (`kopia-certs`, validez 10 años),
+su huella se escribe en `/data/krs.env` y el control la carga al arrancar:
+el certificado no depende del hostname, así que cambiar `BDR_PUBLIC_HOST`
+no obliga a regenerar nada.
+
+Para comprobar la huella que están fijando los agentes:
 
 ```bash
-docker run --rm -v bdr_bdr-control-data:/data alpine sh -c '
-  apk add --no-cache openssl >/dev/null 2>&1
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout /data/krs.key -out /data/krs.crt \
-    -days 825 -subj "/CN=kopia" -addext "subjectAltName=DNS:kopia-server,IP:127.0.0.1"
-  chown -R 10001:10001 /data
-  echo "BDR_KOPIA_SERVER_FP=sha256:$(openssl x509 -in /data/krs.crt -outform DER | sha256sum | cut -d" " -f1)"'
-docker compose -f docker-compose.prod.yml --profile server up -d kopia-server
-# exporta BDR_KOPIA_SERVER_FP=<la huella impresa> en .env y:
-docker compose -f docker-compose.prod.yml up -d control
+docker compose -f docker-compose.prod.yml exec control cat /data/krs.env
 ```
 
 Si prefieres el modo laboratorio compartido: `BDR_KOPIA_KIND=filesystem` en
-`.env` (todos los agentes comparten contraseña de repositorio).
+`.env` (todos los agentes comparten contraseña de repositorio; el KRS sigue
+arrancando y el control también navegará por él).
 
 ## 4. Altas de agentes
 
@@ -159,9 +164,7 @@ procedimiento como referencia.
 
 ```bash
 git pull && docker compose -f docker-compose.prod.yml build
-docker compose -f docker-compose.prod.yml stop control web
-docker compose -f docker-compose.prod.yml run --rm kopia-init sh -c \
-  'true'   # (no-op; las migraciones aplica al arrancar el control)
+docker compose -f docker-compose.prod.yml stop control
 ./scripts/backup-control-db.sh            # copia ANTES de arrancar la nueva versión
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml logs control | grep -i migración

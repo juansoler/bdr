@@ -64,6 +64,7 @@ directory. On Windows the service log is `C:\ProgramData\BDR\agent.log`
 | `--kopia-binary PATH` | Kopia binary used by the backup jobs (default `kopia`). |
 | `--kopia-config FILE` | Legacy Kopia configuration file. |
 | `--log-level LEVEL` | `debug`, `info`, `warn` or `error` (default `info`). |
+| `--no-selfupdate` | Disables the agent's self-update. Also enabled with `BDR_NO_SELFUPDATE=1`; used by package-managed installs (chocolatey, brew, deb) so the package manager stays the source of truth for the version. |
 | `--once` | Run one cycle (heartbeat, inventory and job if any) and exit. |
 
 Maintenance and advanced subcommands:
@@ -87,6 +88,7 @@ run them manually.
 |---|---|
 | `BDR_FORCE_REENROLL=1` | Skips the installer's duplicate guard and enrolls as a new machine without asking. |
 | `BDR_ENROLL_TOKEN` | Alternative way to pass the enrollment token to `register` (used by the installers). |
+| `BDR_NO_SELFUPDATE` | Set to `1`/`true`/`yes` to disable self-update (equivalent to `--no-selfupdate`); the Chocolatey service and the Homebrew `service` block set it. |
 | `BDR_DATA_DIR` | Overrides the data directory in the Linux/macOS installers. |
 | `BDR_SQL_STAGING` | SQL Server: staging folder for `.bak` files (default: the instance `BackupDirectory`). |
 | `BDR_PG_PASSWORD` | PostgreSQL: password for `pg_dump`/`pg_restore` and inventory. |
@@ -143,6 +145,41 @@ NetBird FQDN (`<host>.netbird.cloud`): the mesh DNS resolves it and it is
 stable.
 :::
 
+## Install with Chocolatey or Homebrew
+
+For single machines you can skip the one-liner installer and use a package
+manager. The binary is downloaded from the matching GitHub release and verified
+against its published SHA-256; the agent's self-update stays **disabled**
+(`BDR_NO_SELFUPDATE=1`), so versions move only through the package manager
+(`choco upgrade` / `brew upgrade`).
+
+Windows (Chocolatey), install and enroll in one step:
+
+```powershell
+choco install bdr-agent --params "'/Server:http://bdr.example:8080 /Token:<TOKEN>'"
+```
+
+The package uses the same layout as the panel installer
+(`C:\Program Files\BDR`, data in `C:\ProgramData\BDR`) and leaves the SCM
+service `bdr-agent` running with automatic recovery. Without `/Server` and
+`/Token` it installs the binary only and prints the enrollment instructions.
+
+macOS / Linux (Homebrew tap):
+
+```bash
+brew install juansoler/bdr/bdrctl     # CLI for the control plane
+brew install juansoler/bdr/bdr-agent  # agent
+bdr-agent register --server http://bdr.example:8080 --token <TOKEN> --data-dir "$(brew --prefix)/var/bdr"
+brew services start juansoler/bdr/bdr-agent
+```
+
+:::caution
+Enrollment creates a machine in the panel: re-running it (or reinstalling the
+Chocolatey package on an enrolled machine, unless you set
+`BDR_FORCE_REENROLL=1`) keeps the existing identity. To move a machine to a
+different server use the panel's **Reconnect** action instead.
+:::
+
 ## Updates
 
 Agents update themselves when idle. The update channel is a signed
@@ -150,6 +187,11 @@ manifest (Ed25519, public key embedded in the binary) and every downloaded
 binary is verified against its SHA-256 before the service restarts with
 it. The server only **notifies** updates in the panel; nothing is
 installed on the control plane without your confirmation.
+
+Package-managed installs (Chocolatey, Homebrew) run with self-update
+disabled: upgrade them with `choco upgrade bdr-agent` or
+`brew upgrade bdr-agent`, and the panel's update notifications remain
+advisory.
 
 Once the agent is enrolled, start protecting it with
 [Your first backup](/bdr/docs/quick-start/first-backup/), and keep agents and

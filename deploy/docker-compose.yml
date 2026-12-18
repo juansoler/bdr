@@ -1,8 +1,12 @@
 services:
   control:
+    image: bdr-control:local
     build:
       context: ..
       dockerfile: deploy/Dockerfile.server
+    # bdr-control cierra sus listeners HTTP (hasta 10 s cada uno) y luego el
+    # store tras SIGTERM: los 10 s de gracia por defecto lo cortan.
+    stop_grace_period: 30s
     environment:
       BDR_ADMIN_TOKEN: ${BDR_ADMIN_TOKEN:?define BDR_ADMIN_TOKEN}
       # Clave de cifrado de secretos (AES-256-GCM, base64, 32 bytes).
@@ -15,20 +19,50 @@ services:
       BDR_KOPIA_REPO_PATH: ${BDR_KOPIA_REPO_PATH:-/data/repo}
       BDR_KOPIA_PASSWORD: ${BDR_KOPIA_PASSWORD:?define BDR_KOPIA_PASSWORD}
       # Kopia Repository Server (perfil server): URL y huella del certificado.
-      # Generación del certificado y huella en deploy/README.md.
+      # La URL debe ser alcanzable desde los agentes; la huella la genera el
+      # servicio kopia-certs en /data/krs.env (o anúlala aquí a mano).
       BDR_KOPIA_SERVER_URL: ${BDR_KOPIA_SERVER_URL:-}
       BDR_KOPIA_SERVER_FP: ${BDR_KOPIA_SERVER_FP:-}
+      # Credenciales de la API de control del KRS (perfil server).
+      BDR_KOPIA_SERVER_CONTROL_USER: ${BDR_KOPIA_CONTROL_USER:-bdr-control}
+      BDR_KOPIA_SERVER_CONTROL_PASSWORD: ${BDR_KOPIA_CONTROL_PASSWORD:-}
       # Primer usuario administrador del panel (opcional).
       BDR_ADMIN_EMAIL: ${BDR_ADMIN_EMAIL:-}
       BDR_ADMIN_PASSWORD: ${BDR_ADMIN_PASSWORD:-}
-    # Por defecto el estado vive en /data/state.json (fichero). Para PostgreSQL:
-    # 1) levanta el perfil postgres (service db), 2) descomenta command:
-    # command: ["--store","postgres","--db-url","postgres://bdr:bdr@db:5432/bdr?sslmode=disable",
-    #           "--addr","0.0.0.0:8080","--data-dir","/data"]
+    # El wrapper carga la huella del certificado del KRS escrita por
+    # kopia-certs y cede el proceso a bdr-control.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        [ -n "$$BDR_ADMIN_TOKEN" ] && [ -n "$$BDR_KOPIA_PASSWORD" ] || {
+          echo "control: BDR_ADMIN_TOKEN y BDR_KOPIA_PASSWORD son obligatorias" >&2
+          exit 1
+        }
+        if [ -z "$$BDR_KOPIA_SERVER_FP" ] && [ -f /data/krs.env ]; then
+          set -a
+          . /data/krs.env
+          set +a
+        fi
+        exec /opt/bdr/bin/bdr-control \
+          --addr 0.0.0.0:8080 \
+          --data-dir /data \
+          --downloads-dir /opt/bdr/agents \
+          --kopia-binary /opt/bdr/bin/kopia
+    # Estado en PostgreSQL: levanta el perfil postgres (service db) y añade
+    # al exec del wrapper:
+    #   --store postgres --db-url "postgres://bdr:bdr@db:5432/bdr?sslmode=disable"
+    # Las migraciones (control_state, audit_events) se aplican al arrancar.
     ports:
       - "8080:8080"
     volumes:
       - bdr-control-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   # Estado del plano de control en PostgreSQL (perfil postgres).
@@ -49,7 +83,9 @@ services:
     restart: unless-stopped
     profiles: ["postgres"]
 
-  # Crea el repositorio Kopia del plano de control (una sola vez).
+  # Crea el repositorio Kopia del plano de control (una sola vez). Con el
+  # perfil server no hace falta: kopia-server crea el repositorio en su
+  # primer arranque si no existe.
   kopia-init:
     image: kopia/kopia:0.23.1
     entrypoint: >
@@ -65,39 +101,86 @@ services:
     profiles: ["init"]
 
   # Kopia Repository Server (perfil server): cada agente recibe usuario y
-  # contraseña propios y solo ve sus snapshots. Requiere:
-  #   1) kopia-init ejecutado (crea /data/kopia.config),
-  #   2) cert TLS generado una vez (comandos en deploy/README.md).
+  # contraseña propios y solo ve sus snapshots. Va en la imagen del control
+  # (misma versión de Kopia que maneja el plano de control, más curl para el
+  # healthcheck) y crea su repositorio en el primer arranque si no existe.
   # bdr-control gestiona los usuarios vía la conexión administrativa al
   # repositorio: aprovisiona al entregar credenciales y al rotar.
   kopia-server:
-    image: kopia/kopia:0.23.1
-    # Mismo UID que bdr-control (único escritor-propietario del repositorio)
-    # y cache/logs en el volumen: la imagen fija rutas /app solo válidas para root.
-    user: "10001:10001"
+    image: bdr-control:local
+    restart: unless-stopped
+    depends_on:
+      kopia-certs:
+        condition: service_completed_successfully
     environment:
-      KOPIA_PASSWORD: ${BDR_KOPIA_PASSWORD}
-      HOME: /data
-      KOPIA_CACHE_DIRECTORY: /data/krs-cache
-      KOPIA_LOG_DIR: /data/krs-logs
-      KOPIA_CONFIG_PATH: /data/kopia.config
-    command: >
-      server start
-      --config-file=/data/kopia.config
-      --address=0.0.0.0:51515
-      --tls-cert-file=/data/krs.crt
-      --tls-key-file=/data/krs.key
-      --server-control-username=${BDR_KOPIA_CONTROL_USER:-bdr-control}
-      --server-control-password=${BDR_KOPIA_CONTROL_PASSWORD:-}
-      --refresh-interval=15s
-      --cache-directory=/data/krs-cache
-      --log-dir=/data/krs-logs
-      --no-persistent-logs
+      BDR_KOPIA_PASSWORD: ${BDR_KOPIA_PASSWORD}
+      BDR_KOPIA_CONTROL_PASSWORD: ${BDR_KOPIA_CONTROL_PASSWORD:-}
+      BDR_KOPIA_CONTROL_USER: ${BDR_KOPIA_CONTROL_USER:-bdr-control}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mkdir -p /data/repo
+        if [ ! -f /data/kopia.config ]; then
+          echo "kopia-server: creando el repositorio Kopia"
+          KOPIA_CHECK_FOR_UPDATES=false KOPIA_PASSWORD="$$BDR_KOPIA_PASSWORD" /opt/bdr/bin/kopia \
+            --no-persist-credentials --config-file=/data/kopia.config repository create filesystem \
+            --path=/data/repo --cache-directory=/data/kcache
+        fi
+        export KOPIA_PASSWORD="$$BDR_KOPIA_PASSWORD" KOPIA_CHECK_FOR_UPDATES=false
+        exec /opt/bdr/bin/kopia server start \
+          --config-file=/data/kopia.config \
+          --address=0.0.0.0:51515 \
+          --tls-cert-file=/data/krs.crt \
+          --tls-key-file=/data/krs.key \
+          --server-control-username="$$BDR_KOPIA_CONTROL_USER" \
+          --server-control-password="$$BDR_KOPIA_CONTROL_PASSWORD" \
+          --refresh-interval=15s \
+          --cache-directory=/data/krs-cache \
+          --no-persistent-logs
     ports:
-      - "51515:51515"
+      - "${BDR_KOPIA_PORT:-51515}:51515"
     volumes:
       - bdr-control-data:/data
-    restart: unless-stopped
+    # Responde 200 cuando el repositorio está abierto y acepta las
+    # credenciales de control del plano de control. El certificado se
+    # valida, no se salta.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -sf -o /dev/null --cacert /data/krs.crt -u "$$BDR_KOPIA_CONTROL_USER:$$BDR_KOPIA_CONTROL_PASSWORD" https://127.0.0.1:51515/api/v1/control/status
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    profiles: ["server"]
+
+  # One-shot (perfil server): certificado TLS autofirmado del Kopia Repository
+  # Server. Los agentes fijan su huella SHA-256, que este job escribe en
+  # /data/krs.env para el plano de control. Se genera una vez por volumen de
+  # datos y nunca depende del hostname: a un cliente de Kopia solo le importa
+  # la huella fijada.
+  kopia-certs:
+    image: alpine:3.20
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -s /data/krs.crt ] || [ ! -s /data/krs.key ]; then
+          apk add --no-cache openssl >/dev/null
+          openssl genrsa -out /data/krs.key 2048 >/dev/null 2>&1 || { echo "kopia-certs: no se pudo generar la clave" >&2; exit 1; }
+          openssl req -x509 -new -key /data/krs.key -out /data/krs.crt -days 3650 \
+            -subj "/CN=kopia" -addext "subjectAltName=DNS:kopia-server,DNS:localhost,IP:127.0.0.1"
+          echo "kopia-certs: certificado del repositorio generado"
+        fi
+        fp="$$(sed -n '/^-----BEGIN CERTIFICATE-----$$/,/^-----END CERTIFICATE-----$$/p' /data/krs.crt | sed '1d;$$d' | base64 -d | sha256sum | cut -d' ' -f1)"
+        printf 'BDR_KOPIA_SERVER_FP=sha256:%s\n' "$$fp" > /data/krs.env
+        chown 10001:10001 /data /data/krs.crt /data/krs.key /data/krs.env
+        chmod 600 /data/krs.key
+    volumes:
+      - bdr-control-data:/data
     profiles: ["server"]
 
   # Panel tras Caddy con TLS interno (perfil tls): el panel va embebido en

@@ -521,6 +521,24 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
             </div>
             <p class="install-note">Binarios para Linux (<code>amd64</code>/<code>arm64</code>/<code>arm</code>), macOS y Windows. Gestiona tokens en <strong>Ajustes → API y CLI</strong> y consulta el visor OpenAPI en <code>/api/docs</code>.</p>
           </article>
+
+          <article class="install reveal">
+            <header><h3>Agente — Chocolatey / Homebrew</h3><span class="chip">equipos</span></header>
+            <div class="code">
+              <div class="code-head">
+                <span>consola</span>
+                <button class="copy" type="button" data-copy="cmd-pkg">Copiar</button>
+              </div>
+              <pre><code id="cmd-pkg"># Windows (Chocolatey): instala y enrola en un paso
+choco install bdr-agent --params "'/Server:http://&lt;servidor&gt;:8080 /Token:&lt;TOKEN&gt;'"
+
+# macOS / Linux (Homebrew): instala, enrola y arranca como servicio
+brew install juansoler/bdr/bdr-agent
+bdr-agent register --server http://&lt;servidor&gt;:8080 --token &lt;TOKEN&gt; --data-dir "$(brew --prefix)/var/bdr"
+brew services start juansoler/bdr/bdr-agent</code></pre>
+            </div>
+            <p class="install-note">El binario se descarga de la release y se verifica contra su SHA-256. La auto-actualización queda desactivada: la versión la mueve <code>choco upgrade</code> / <code>brew upgrade</code>.</p>
+          </article>
         </div>
 
         <ol class="steps reveal">

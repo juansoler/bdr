@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paquete de Chocolatey del agente BDR.
+
+     Los marcadores __BDR_VERSION__ y __BDR_AGENT_SHA256__ los sustituye el
+     job de packaging de .github/workflows/release.yml con la versión del tag
+     y el SHA-256 de bdr-agent-windows-amd64.exe publicado en esa release.
+     Para probar en local (con una release ya publicada): sustituye los
+     marcadores y ejecuta choco pack sobre este nuspec.
+-->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>bdr-agent</id>
+    <version>__BDR_VERSION__</version>
+    <authors>juansoler</authors>
+    <owners>juansoler</owners>
+    <title>BDR Agent</title>
+    <summary>Agente de copias de seguridad y restauración de BDR Self-Hosted</summary>
+    <description>
+BDR Agent conecta un equipo Windows (o macOS/Linux) con un servidor BDR
+Self-Hosted para copias de seguridad y restauración centralizadas.
+
+El agente ejecuta los trabajos que le asigna el plano de control: copias de
+ficheros (VSS), imágenes de disco y VMs (Proxmox/ESXi con CBT), bases de datos
+(SQL Server, PostgreSQL) e inventario de hardware. Las copias se envían
+deduplicadas al repositorio del servidor (Kopia) y se verifican
+automáticamente tras cada copia.
+
+Con los parámetros `/Server` y `/Token` (token de un solo uso generado por el
+panel, «Añadir equipo») el paquete enrola el equipo y deja el servicio Windows
+`bdr-agent` en marcha con recuperación automática. Sin parámetros, deja el
+binario instalado y las instrucciones de enrolamiento en el resumen.
+
+El servicio se crea con BDR_NO_SELFUPDATE=1: en instalaciones gestionadas por
+un gestor de paquetes la versión la actualiza `choco upgrade`, nunca el propio
+binario.
+
+Instalación típica (PowerShell como administrador):
+
+    choco install bdr-agent --params "'/Server:http://SERVIDOR:8080 /Token:TOKEN'"
+    </description>
+    <projectUrl>https://github.com/juansoler/bdr</projectUrl>
+    <projectSourceUrl>https://github.com/juansoler/bdr</projectSourceUrl>
+    <docsUrl>https://juansoler.github.io/bdr/docs/</docsUrl>
+    <bugTrackerUrl>https://github.com/juansoler/bdr/issues</bugTrackerUrl>
+    <releaseNotes>https://github.com/juansoler/bdr/releases/tag/v__BDR_VERSION__</releaseNotes>
+    <licenseUrl>https://github.com/juansoler/bdr/blob/main/LICENSE</licenseUrl>
+    <iconUrl>https://raw.githubusercontent.com/juansoler/bdr/main/site/assets/og-image.png</iconUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>bdr backup restore disaster-recovery vss proxmox vmware sqlserver postgresql kopia agente</tags>
+    <packageSourceUrl>https://github.com/juansoler/bdr/tree/main/packaging/chocolatey/bdr-agent</packageSourceUrl>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

@@ -38,6 +38,11 @@ type Options struct {
 	JobInterval       time.Duration
 	// LeaseWaitSeconds usa long-poll al pedir jobs (0 en modo --once).
 	LeaseWaitSeconds int
+	// NoSelfUpdate ignora las ofertas de autoactualización: installs
+	// gestionados por un gestor de paquetes (choco, brew, deb) donde la
+	// fuente de verdad de la versión es el paquete. También la fuerza el
+	// entorno con BDR_NO_SELFUPDATE (lo resuelve el main).
+	NoSelfUpdate bool
 	// RestartSelf re-ejecuta el proceso con el binario recién reemplazado
 	// (no retorna). Lo inyecta el main según plataforma; si es nil, la
 	// autoactualización queda deshabilitada.
@@ -59,6 +64,9 @@ type Agent struct {
 	cfg   config.Config
 
 	restartSelf func(exe string) error
+
+	// noSelfUpdate: ver Options.NoSelfUpdate.
+	noSelfUpdate bool
 
 	mu          sync.Mutex
 	activeID    string
@@ -98,16 +106,17 @@ func New(opts Options) *Agent {
 		jobEvery = 5 * time.Second
 	}
 	return &Agent{
-		client:      opts.Client,
-		dataDir:     opts.DataDir,
-		log:         opts.Log,
-		executor:    opts.Executor,
-		hbInterval:  hb,
-		invEvery:    inv,
-		jobEvery:    jobEvery,
-		leaseWait:   opts.LeaseWaitSeconds,
-		cfg:         opts.Config,
-		restartSelf: opts.RestartSelf,
+		client:       opts.Client,
+		dataDir:      opts.DataDir,
+		log:          opts.Log,
+		executor:     opts.Executor,
+		hbInterval:   hb,
+		invEvery:     inv,
+		jobEvery:     jobEvery,
+		leaseWait:    opts.LeaseWaitSeconds,
+		cfg:          opts.Config,
+		restartSelf:  opts.RestartSelf,
+		noSelfUpdate: opts.NoSelfUpdate,
 	}
 }
 
@@ -291,6 +300,14 @@ func (a *Agent) beat(ctx context.Context) {
 	}
 	if u := resp.Upgrade; upgrade.OfferValid(u, version.Version) {
 		switch {
+		case a.noSelfUpdate:
+			// Instalación gestionada por un gestor de paquetes (choco,
+			// brew, deb): la versión la actualiza el gestor, no el binario.
+			// La oferta se ignora en silencio (el servidor la sigue
+			// enviando en cada heartbeat hasta que el agente reporte la
+			// versión nueva, que no llegará por esta vía).
+			a.log.Debug("self-update skipped: package-managed install",
+				"version", u.Version, "forced", u.Force)
 		case state == contracts.StateIdle:
 			// Libre: se aplica ya (forzada o no).
 			if u.Force {

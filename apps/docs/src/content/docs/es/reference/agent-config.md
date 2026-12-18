@@ -66,6 +66,7 @@ datos.
 | `--kopia-binary PATH` | Binario de Kopia que usan los jobs de backup (default `kopia`). |
 | `--kopia-config FILE` | Fichero de configuración Kopia (modo antiguo). |
 | `--log-level LEVEL` | `debug`, `info`, `warn` o `error` (default `info`). |
+| `--no-selfupdate` | Desactiva la auto-actualización del agente. También se activa con `BDR_NO_SELFUPDATE=1`; lo usan las instalaciones gestionadas por un gestor de paquetes (chocolatey, brew, deb) para que el paquete siga siendo la fuente de verdad de la versión. |
 | `--once` | Ejecuta un ciclo (heartbeat, inventario y job si lo hay) y sale. |
 
 Subcomandos de mantenimiento y avanzados:
@@ -89,6 +90,7 @@ auto-actualización); no los ejecutes a mano.
 |---|---|
 | `BDR_FORCE_REENROLL=1` | Salta el guardián anti-duplicados del instalador y enrola como equipo nuevo sin preguntar. |
 | `BDR_ENROLL_TOKEN` | Forma alternativa de pasar el token de enrolamiento a `register` (la usan los instaladores). |
+| `BDR_NO_SELFUPDATE` | `1`/`true`/`yes` desactiva la auto-actualización (equivalente a `--no-selfupdate`); lo fijan el servicio de Chocolatey y el bloque `service` de Homebrew. |
 | `BDR_DATA_DIR` | Cambia el directorio de datos en los instaladores de Linux/macOS. |
 | `BDR_SQL_STAGING` | SQL Server: carpeta de staging para los ficheros `.bak` (default: el `BackupDirectory` de la instancia). |
 | `BDR_PG_PASSWORD` | PostgreSQL: contraseña para `pg_dump`/`pg_restore` e inventario. |
@@ -146,6 +148,42 @@ NetBird propio (`<host>.netbird.cloud`): lo resuelve el DNS de la malla
 y es estable.
 :::
 
+## Instalar con Chocolatey o Homebrew
+
+Para máquinas sueltas puedes saltarte el instalador de una línea y usar un
+gestor de paquetes. El binario se descarga de la release de GitHub que
+corresponde a cada versión y se verifica contra su SHA-256 publicado; la
+auto-actualización del agente queda **desactivada** (`BDR_NO_SELFUPDATE=1`),
+de modo que la versión solo cambia con el gestor de paquetes (`choco
+upgrade` / `brew upgrade`).
+
+Windows (Chocolatey), instalar y enrolar en un paso:
+
+```powershell
+choco install bdr-agent --params "'/Server:http://bdr.ejemplo:8080 /Token:<TOKEN>'"
+```
+
+El paquete usa el mismo layout que el instalador del panel
+(`C:\Program Files\BDR`, datos en `C:\ProgramData\BDR`) y deja el servicio
+SCM `bdr-agent` en marcha con recuperación automática. Sin `/Server` y
+`/Token` instala solo el binario y muestra las instrucciones de enrolamiento.
+
+macOS / Linux (tap de Homebrew):
+
+```bash
+brew install juansoler/bdr/bdrctl     # CLI del plano de control
+brew install juansoler/bdr/bdr-agent  # agente
+bdr-agent register --server http://bdr.ejemplo:8080 --token <TOKEN> --data-dir "$(brew --prefix)/var/bdr"
+brew services start juansoler/bdr/bdr-agent
+```
+
+:::caution
+El enrolamiento crea un equipo en el panel: re-ejecutarlo (o reinstalar el
+paquete de Chocolatey en una máquina ya enrolada, salvo que definas
+`BDR_FORCE_REENROLL=1`) conserva la identidad existente. Para mover una
+máquina a otro servidor usa la acción **Reconectar** de su ficha en el panel.
+:::
+
 ## Actualizaciones
 
 Los agentes se auto-actualizan cuando están inactivos. El canal de
@@ -154,6 +192,11 @@ en el binario) y cada binario descargado se verifica contra su SHA-256
 antes de que el servicio reinicie con él. El servidor solo **notifica**
 las actualizaciones en el panel; nada se instala en el plano de control
 sin tu confirmación.
+
+Las instalaciones gestionadas por paquete (Chocolatey, Homebrew) corren con
+la auto-actualización desactivada: actualízalas con
+`choco upgrade bdr-agent` o `brew upgrade bdr-agent`; las notificaciones del
+panel quedan como aviso.
 
 Cuando el agente esté enrolado, empieza a protegerlo con
 [Tu primer backup](/bdr/docs/es/quick-start/first-backup/) y mantén agentes y

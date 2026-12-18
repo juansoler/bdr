@@ -1,0 +1,61 @@
+class Bdrctl < Formula
+  # Plantilla: los marcadores de versión y de SHA-256 (delimitados con doble
+  # guion bajo a cada lado) los sustituye el job packaging-brew de
+  # .github/workflows/release.yml. Publicado en el tap
+  # github.com/juansoler/homebrew-bdr (brew install juansoler/bdr/bdrctl).
+  desc "CLI de operación del plano de control de BDR Self-Hosted"
+  homepage "https://github.com/juansoler/bdr"
+  version "__BDR_VERSION__"
+  license "Apache-2.0"
+
+  livecheck do
+    url "https://github.com/juansoler/bdr/releases/latest"
+    regex(/^v?(\d+(?:\.\d+)+)$/i)
+    strategy :github_latest
+  end
+
+  on_macos do
+    if Hardware::CPU.intel?
+      url "https://github.com/juansoler/bdr/releases/download/v__BDR_VERSION__/bdrctl-darwin-amd64"
+      sha256 "__SHA256_DARWIN_AMD64__"
+    end
+    if Hardware::CPU.arm?
+      url "https://github.com/juansoler/bdr/releases/download/v__BDR_VERSION__/bdrctl-darwin-arm64"
+      sha256 "__SHA256_DARWIN_ARM64__"
+    end
+  end
+
+  on_linux do
+    if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
+      url "https://github.com/juansoler/bdr/releases/download/v__BDR_VERSION__/bdrctl-linux-amd64"
+      sha256 "__SHA256_LINUX_AMD64__"
+    elsif Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
+      url "https://github.com/juansoler/bdr/releases/download/v__BDR_VERSION__/bdrctl-linux-arm64"
+      sha256 "__SHA256_LINUX_ARM64__"
+    elsif Hardware::CPU.arm?
+      url "https://github.com/juansoler/bdr/releases/download/v__BDR_VERSION__/bdrctl-linux-arm"
+      sha256 "__SHA256_LINUX_ARM__"
+    end
+  end
+
+  def install
+    case
+    when OS.mac? && Hardware::CPU.intel?
+      bin.install "bdrctl-darwin-amd64" => "bdrctl"
+    when OS.mac? && Hardware::CPU.arm?
+      bin.install "bdrctl-darwin-arm64" => "bdrctl"
+    when OS.linux? && Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
+      bin.install "bdrctl-linux-amd64" => "bdrctl"
+    when OS.linux? && Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
+      bin.install "bdrctl-linux-arm64" => "bdrctl"
+    when OS.linux? && Hardware::CPU.arm?
+      bin.install "bdrctl-linux-arm" => "bdrctl"
+    else
+      odie "bdrctl: arquitectura no soportada"
+    end
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/bdrctl version")
+  end
+end

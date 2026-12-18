@@ -2,7 +2,46 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
-## [Sin publicar]
+## [0.29.0] - 2026-12-18
+
+### Añadido
+
+- **Chocolatey y Homebrew para el agente y la CLI:** paquete
+  `packaging/chocolatey/bdr-agent` (publicación automática a chocolatey.org
+  desde el Release con checksum estricto del activo, enrolamiento por
+  parámetros `/Server` `/Token` `/Fingerprint` y servicio Windows con
+  recuperación del SCM, idéntico al instalador del panel) y fórmulas
+  `packaging/homebrew/*.rb.template` renderizadas en el Release y publicadas
+  en el tap `juansoler/homebrew-bdr` (`brew install juansoler/bdr/bdr-agent
+  juansoler/bdr/bdrctl`). En ambos canales el binario se descarga de la
+  release fijada por versión y se verifica contra su SHA256SUMS.
+- **`bdr-agent run --no-selfupdate` / `BDR_NO_SELFUPDATE=1`:** desactiva la
+  autoactualización del agente para instalaciones gestionadas por un gestor
+  de paquetes (choco, brew, deb): la fuente de verdad de la versión pasa a
+  ser el paquete (`choco upgrade` / `brew upgrade`), no el binario. El
+  servicio creado por el paquete Chocolatey y el bloque `service` de la
+  fórmula de Homebrew lo fijan vía entorno.
+- **Deploy alineado con la plantilla de Dokploy (`blueprints/bdr`, PR #1403):**
+  servicio one-shot `kopia-certs` que genera el certificado TLS del Kopia
+  Repository Server y escribe su huella en `/data/krs.env` (validez 10 años,
+  sin dependencia del hostname); el KRS crea su repositorio en el primer
+  arranque (adiós al paso manual `kopia-init` en producción); healthchecks de
+  `control` (`/healthz`) y de `kopia-server` (API de control con certificado
+  validado); `depends_on` con condiciones (control espera al KRS sano, el KRS
+  a los certificados); `stop_grace_period: 30s` en el control; wrapper de
+  arranque que valida las variables obligatorias con un error claro; URL del
+  KRS derivada de `BDR_PUBLIC_HOST:BDR_KOPIA_PORT` y `--public-url`
+  explícito (`https://$BDR_DOMAIN`); credenciales del KRS por `environment`
+  en vez de interpoladas en la línea de comando; `kopia-server` sobre la
+  imagen del control (misma versión de Kopia + curl para el healthcheck).
+
+### Modificado
+
+- **Deploy:** `BDR_KOPIA_CONTROL_PASSWORD` pasa a obligatoria en el stack de
+  producción; `BDR_KOPIA_SERVER_URL` y `BDR_KOPIA_SERVER_FP` pasan a
+  opcionales (derivada y auto-generada respectivamente, conservan su papel de
+  anulación manual). Runbook (`deploy/PRODUCTION.md`) y guía
+  (`deploy/README.md`) actualizados al nuevo flujo de un solo `up -d`.
 
 ## [0.28.3] - 2026-12-18
 

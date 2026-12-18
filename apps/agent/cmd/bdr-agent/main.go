@@ -69,7 +69,8 @@ Usage:
   bdr-agent register --server URL --token TOKEN [--data-dir DIR] [--server-fingerprint sha256:HEX]
   bdr-agent enroll   (alias of register)
   bdr-agent run [--data-dir DIR] [--interval 30s] [--inventory-interval 6h]
-                [--job-interval 15s] [--kopia-binary PATH] [--kopia-config FILE] [--once]
+                [--job-interval 15s] [--kopia-binary PATH] [--kopia-config FILE]
+                [--no-selfupdate] [--once]
   bdr-agent renew-cert [--data-dir DIR]
   bdr-agent status [--data-dir DIR]
   bdr-agent rescue [--server URL --code BDR-XXXX-XXXX-XXXX] [--disk-map 0=/dev/nvme0n1]
@@ -84,6 +85,18 @@ Usage:
 
 func defaultDataDir() string {
 	return filepath.Join(".", "data", "agent")
+}
+
+// envNoSelfUpdate reporta si el entorno desactiva la autoactualización
+// (BDR_NO_SELFUPDATE=1/true/yes). Los servicios creados por los paquetes
+// choco/brew la exportan: en esas instalaciones la fuente de verdad de la
+// versión es el gestor de paquetes, nunca el binario.
+func envNoSelfUpdate() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("BDR_NO_SELFUPDATE"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
 }
 
 func cmdEnroll(args []string) {
@@ -222,6 +235,7 @@ func cmdRun(args []string) {
 	kopiaConfig := fs.String("kopia-config", "", "Kopia configuration file (legacy mode)")
 	logLevel := fs.String("log-level", "info", "log level: debug, info, warn, error")
 	once := fs.Bool("once", false, "run one cycle (heartbeat, inventory and job if any) then exit")
+	noSelfUpdate := fs.Bool("no-selfupdate", false, "disable self-update (installs managed by a package manager: choco, brew, deb)")
 	_ = fs.Parse(args)
 
 	log := logging.New(*logLevel)
@@ -229,6 +243,12 @@ func cmdRun(args []string) {
 	// <data-dir>\agent.log.
 	if isWindowsService() {
 		log = serviceLogger(*dataDir, *logLevel, log)
+	}
+	// El entorno manda igual que el flag: los servicios de los paquetes
+	// (choco, brew) exportan BDR_NO_SELFUPDATE sin tocar la línea de
+	// comandos del SCM/systemd.
+	if envNoSelfUpdate() {
+		*noSelfUpdate = true
 	}
 	cfg, err := config.Load(*dataDir)
 	if err != nil {
@@ -278,6 +298,7 @@ func cmdRun(args []string) {
 		InventoryInterval: *inventoryInterval,
 		JobInterval:       *jobInterval,
 		LeaseWaitSeconds:  leaseWait,
+		NoSelfUpdate:      *noSelfUpdate,
 		RestartSelf:       restartSelf,
 	})
 

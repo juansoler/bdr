@@ -157,6 +157,6 @@ para que cualquier corrección o feature llegue publicada.
   secreto conocido) y se valida con `docker compose -f
   docker-compose.prod.yml config -q` —única verificación en local, porque el
   proyecto se llama `bdr` y un `run`/`up` crearía los volúmenes reales—. `run`
-  interpola todos los servicios: `kopia-init` exige las obligatorias de todo el
+  interpola todos los servicios: cualquiera exige las obligatorias de todo el
   stack. Y `BDR_DB_PASSWORD` en hex: un `/` del base64 rompe la URL
   `postgres://…` del `--db-url`.
