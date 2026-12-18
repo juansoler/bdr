@@ -2,6 +2,18 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.30.3] - 2026-12-18
+
+### Corregido
+
+- **Jobs (`redactSensitiveJSON` en `admin_jobs.go` y `handleAgentJobLease` en `agent_api.go`):**
+  `redactSensitiveJSON` ya no sustituye flags booleanos (como `"include_secrets": true`
+  en `BACKUP_PVE_HOST` / `MIGRATE_PVE_HOST_SEND`) por la cadena `"[REDACTED]"`,
+  y el endpoint de lease al agente usa `jobViewForAgent` para entregar siempre
+  el payload íntegro sin redactar. Corrige `E_PAYLOAD: invalid job payload` al
+  ejecutar backups o migraciones de configuración de host PVE con secretos
+  habilitados.
+
 ## [0.30.2] - 2026-12-18
 
 ### Corregido

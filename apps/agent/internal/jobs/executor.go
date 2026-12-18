@@ -436,7 +436,7 @@ func (e *Executor) executeBackupPVEHost(ctx context.Context, job contracts.JobVi
 	}
 	var payload contracts.BackupPVEHostJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	return op.BackupPVEHost(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -451,7 +451,7 @@ func (e *Executor) executeRestorePVEHost(ctx context.Context, job contracts.JobV
 	}
 	var payload contracts.RestorePVEHostJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	return op.RestorePVEHost(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -466,7 +466,7 @@ func (e *Executor) executeMigratePVEHostSend(ctx context.Context, job contracts.
 	}
 	var payload contracts.MigratePVEHostSendJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	prog := func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -492,7 +492,7 @@ func (e *Executor) executeMigratePVEHostRecv(ctx context.Context, job contracts.
 	}
 	var payload contracts.MigratePVEHostRecvJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	return op.MigratePVEHostRecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -507,7 +507,7 @@ func (e *Executor) executeMigrateLXCSend(ctx context.Context, job contracts.JobV
 	}
 	var payload contracts.MigrateLXCSendJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	prog := func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
@@ -533,7 +533,7 @@ func (e *Executor) executeMigrateLXCRecv(ctx context.Context, job contracts.JobV
 	}
 	var payload contracts.MigrateLXCRecvJobPayload
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
-		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload: " + err.Error()}
 	}
 	return op.MigrateLXCRecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})

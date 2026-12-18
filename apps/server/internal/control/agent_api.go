@@ -523,7 +523,7 @@ func (s *Server) handleAgentLease(w http.ResponseWriter, r *http.Request) {
 				s.alertFailedJob(job, st)
 				return nil // job consumido y fallido; se sigue con el siguiente
 			}
-			v := jobView(job)
+			v := jobViewForAgent(job)
 			out = &v
 			st.AppendJobEvent(contracts.JobEvent{JobID: job.ID, Kind: "state", State: job.State, At: now})
 			return nil

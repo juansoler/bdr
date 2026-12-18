@@ -156,10 +156,18 @@ func TestProxmoxOpsBackupAndRestoreBundleFlow(t *testing.T) {
 	if credStatus != http.StatusOK {
 		t.Fatalf("GET repository-credentials for BACKUP_PVE_HOST = %d %s", credStatus, credBody)
 	}
-	leaseAndComplete(t, ts.URL, "key-src", contracts.JobTypeBackupPVEHost, store.JobSucceeded, contracts.PVEHostBackupResult{
+	hostJob := leaseAndComplete(t, ts.URL, "key-src", contracts.JobTypeBackupPVEHost, store.JobSucceeded, contracts.PVEHostBackupResult{
 		ManifestID: "m-host", ManifestKey: "backup/pve1/pve-host/manifest-host.json",
 		Node: "pve1", PVEVersion: "8.3.0", Bridges: []string{"vmbr0", "vmbr1"}, FilesCount: 10, BytesTotal: 4096,
 	})
+	var hp contracts.BackupPVEHostJobPayload
+	if err := json.Unmarshal(hostJob.Payload, &hp); err != nil || !hp.IncludeSecrets {
+		t.Fatalf("leased BACKUP_PVE_HOST payload corrupted: err=%v payload=%s", err, string(hostJob.Payload))
+	}
+	jStatus, jBody := doJSON(t, http.MethodGet, ts.URL+"/api/v1/admin/jobs/"+hostJob.ID, adminToken, nil)
+	if jStatus != http.StatusOK || !strings.Contains(string(jBody), `"include_secrets":true`) {
+		t.Fatalf("admin job view corrupted include_secrets: %d %s", jStatus, jBody)
+	}
 	// Paso 2: BACKUP_VM (100)
 	leaseAndComplete(t, ts.URL, "key-src", contracts.JobTypeBackupVM, store.JobSucceeded, map[string]any{
 		"manifest_id": "m-100", "manifest_key": "backup/pve1/db01/manifest-100.json", "vmid": 100, "bytes_total": 1024,

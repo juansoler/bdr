@@ -42,6 +42,16 @@ func jobView(j *store.Job) contracts.JobView {
 	return v
 }
 
+// jobViewForAgent devuelve el JobView íntegro para el agente autenticado por
+// mTLS (sin redactar el payload de entrada; p. ej. contraseñas de custodia).
+func jobViewForAgent(j *store.Job) contracts.JobView {
+	v := jobView(j)
+	if len(j.Payload) > 0 {
+		v.Payload = append(json.RawMessage(nil), j.Payload...)
+	}
+	return v
+}
+
 // redactSensitiveJSON sustituye los valores de claves sensibles (contraseñas,
 // secretos, tokens) antes de exponer el payload/result de un job por la API:
 // el listado y el detalle son legibles por el rol viewer y, p. ej., el job de
@@ -53,6 +63,9 @@ func redactSensitiveJSON(raw []byte) []byte {
 	}
 	redacted := false
 	for k := range m {
+		if _, isBool := m[k].(bool); isBool {
+			continue
+		}
 		lk := strings.ToLower(k)
 		if strings.Contains(lk, "password") || strings.Contains(lk, "secret") || strings.Contains(lk, "token") {
 			m[k] = "[REDACTED]"
