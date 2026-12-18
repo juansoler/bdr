@@ -884,10 +884,10 @@ func (a *Archiver) addToTar(ctx context.Context, tarWriter *tar.Writer, sourceDi
 			// ProxSave is built and released only for linux/amd64, where these
 			// Timespec fields are int64; 32-bit syscall widths are unsupported.
 			// Preserve access and modification times
-			header.AccessTime = time.Unix(stat.Atim.Sec, stat.Atim.Nsec)
-			header.ChangeTime = time.Unix(stat.Ctim.Sec, stat.Ctim.Nsec)
+			header.AccessTime = time.Unix(int64(stat.Atim.Sec), int64(stat.Atim.Nsec))
+			header.ChangeTime = time.Unix(int64(stat.Ctim.Sec), int64(stat.Ctim.Nsec))
 			// ModTime is already set by FileInfoHeader, but ensure it's accurate
-			header.ModTime = time.Unix(stat.Mtim.Sec, stat.Mtim.Nsec)
+			header.ModTime = time.Unix(int64(stat.Mtim.Sec), int64(stat.Mtim.Nsec))
 		} else {
 			// Fallback: at least log that we couldn't preserve ownership
 			a.logger.Warning("Could not extract uid/gid for %s, using defaults", path)

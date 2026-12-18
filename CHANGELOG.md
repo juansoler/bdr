@@ -2,6 +2,13 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.31.1] - 2026-12-18
+
+### Corregido
+
+- **Compilación cruzada `linux/arm` (`third_party/proxsave/internal/backup/`):**
+  conversión explícita a `int64(...)` de los campos `Sec`/`Nsec` de `syscall.Timespec` (`Atim`/`Ctim`/`Mtim`) en `archiver.go` y `collector.go`, corrigiendo el error de compilación en arquitecturas de 32 bits (`GOOS=linux GOARCH=arm GOARM=7`) dentro de la matriz de Release.
+
 ## [0.31.0] - 2026-12-18
 
 ### Añadido

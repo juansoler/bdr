@@ -789,8 +789,8 @@ func (c *Collector) applyMetadata(dest string, info os.FileInfo) {
 	if ok {
 		// ProxSave is built and released only for linux/amd64, where these
 		// Timespec fields are int64; 32-bit syscall widths are unsupported.
-		atime := time.Unix(stat.Atim.Sec, stat.Atim.Nsec)
-		mtime := time.Unix(stat.Mtim.Sec, stat.Mtim.Nsec)
+		atime := time.Unix(int64(stat.Atim.Sec), int64(stat.Atim.Nsec))
+		mtime := time.Unix(int64(stat.Mtim.Sec), int64(stat.Mtim.Nsec))
 		if err := os.Chtimes(dest, atime, mtime); err != nil {
 			c.logger.Debug("Failed to set timestamps on %s: %v", dest, err)
 		}
