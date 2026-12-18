@@ -106,6 +106,18 @@ para que cualquier corrección o feature llegue publicada.
   sobre v0.10.0, es v0.10.1 — no v0.9.x. Numerar a la baja deja el fix fuera
   del canal (la release "latest" es la última publicada) y los servidores
   actualizados no vuelven atrás.
+- Invoke-WebRequest en PowerShell 7+ devuelve **`Byte[]`** cuando el
+  content-type es `application/octet-stream` — el que GitHub usa para los
+  assets de releases. Un `-split` posterior parte la lista de NÚMEROS y
+  ningún patrón de línea casa nunca: decodifica primero
+  (`[Text.Encoding]::UTF8.GetString($r.Content)` si `-is [byte[]]`). Mordió
+  al job packaging-choco de v0.29.0. En bash, `curl` sin `-L` sigue siendo
+  su gemelo mortal.
+- Chocolatey: un `choco push` con éxito deja el paquete **visible en su
+  página web pero fuera del feed API** hasta que pasa moderación
+  (automática, normalmente en horas; la primera versión de un maintainer
+  nuevo puede ir a revisión manual). `choco install` falla con «package was
+  not found» hasta entonces: no es un fallo del paquete.
 - NetBird: el primer "NetBird IP" de `netbird status --detail` es el del
   **servidor de gestión** (primer peer listado), NO el de la máquina propia.
   La identidad propia está en `netbird status` (líneas `FQDN:` y
