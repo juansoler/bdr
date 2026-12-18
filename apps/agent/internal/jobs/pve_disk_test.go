@@ -26,6 +26,12 @@ func TestDiskParamsAndSizeToG(t *testing.T) {
 		t.Fatalf("volid no debe ser un parámetro: %v", p)
 	}
 	cases := map[string]string{
+		"1":    "1",
+		"2":    "2",
+		"7":    "7",
+		"9":    "9",
+		"49":   "49",
+		"7G":   "7",
 		"64G":  "64",
 		"1T":   "1024",
 		"8G":   "8",
@@ -39,6 +45,22 @@ func TestDiskParamsAndSizeToG(t *testing.T) {
 	}
 	if got := sizeToG(""); got != "" {
 		t.Errorf("sizeToG vacío = %q", got)
+	}
+	// buildNewVMCreatePlan conserva tamaños de 1 dígito ("backup2:7") y ordena numéricamente scsi0..scsi10.
+	_, diskArgs := buildNewVMCreatePlan(108, "vcenter-pve", map[string]string{
+		"scsi0":  "backup2:49,discard=on,iothread=1",
+		"scsi1":  "backup2:7,discard=on,iothread=1",
+		"scsi2":  "backup2:25,discard=on,iothread=1",
+		"scsi10": "backup2:10,discard=on,iothread=1",
+	}, "backup2")
+	if len(diskArgs) != 4 {
+		t.Fatalf("expected 4 diskArgs, got %v", diskArgs)
+	}
+	if !strings.HasPrefix(diskArgs[1], "--scsi1=backup2:7,") {
+		t.Fatalf("expected --scsi1=backup2:7,..., got %v", diskArgs)
+	}
+	if !strings.HasPrefix(diskArgs[3], "--scsi10=backup2:10,") {
+		t.Fatalf("expected --scsi10 last in natural order, got %v", diskArgs)
 	}
 	// Argumento qm create para un disco regular con parámetros preservados.
 	cfg := "DATA1:vm-105-disk-1,size=64G,ssd=1"

@@ -228,3 +228,129 @@ func TestProbeDiskStreamRaw(t *testing.T) {
 		t.Fatalf("passthrough raw alteró los datos: %q", out[:minInt(len(out), 20)])
 	}
 }
+
+func buildESXiAlignedStreamVMDK(t *testing.T, totalGrains int64, grainsBeforeGT []int64, grainsAfterGT []int64, includeEOS bool) ([]byte, []byte) {
+	t.Helper()
+	const grainSize = 128 * 512
+	var buf bytes.Buffer
+	expected := make([]byte, totalGrains*grainSize)
+
+	hdr := struct {
+		MagicNumber        uint32
+		Version            uint32
+		Flags              uint32
+		Capacity           uint64
+		GrainSize          uint64
+		DescriptorOffset   uint64
+		DescriptorSize     uint64
+		NumGTEsPerGT       uint32
+		RGDOffset          uint64
+		GDOffset           uint64
+		OverHead           uint64
+		UncleanShutdown    byte
+		SingleEndLine      byte
+		NonEndLine         byte
+		DoubleEndLineChar1 byte
+		DoubleEndLineChar2 byte
+		CompressAlgorithm  uint16
+		Padding            [433]byte
+	}{
+		MagicNumber:       streamOptimizedMagic,
+		Version:           3,
+		Capacity:          uint64(totalGrains * 128),
+		GrainSize:         128,
+		DescriptorOffset:  1,
+		DescriptorSize:    20,
+		NumGTEsPerGT:      512,
+		GDOffset:          vmdkGDAtEnd,
+		OverHead:          128,
+		CompressAlgorithm: 1,
+	}
+	if err := binary.Write(&buf, binary.LittleEndian, &hdr); err != nil {
+		t.Fatal(err)
+	}
+	buf.Write(make([]byte, (hdr.OverHead-1)*512))
+
+	writePaddedGrain := func(idx int64, seed byte) {
+		raw := make([]byte, grainSize)
+		for i := range raw {
+			raw[i] = byte((int(seed)*31 + i) % 251)
+		}
+		copy(expected[idx*grainSize:(idx+1)*grainSize], raw)
+
+		var zbuf bytes.Buffer
+		zw := zlib.NewWriter(&zbuf)
+		if _, err := zw.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		gh := struct {
+			Lba     uint64
+			CmpSize uint32
+		}{Lba: uint64(idx) * 128, CmpSize: uint32(zbuf.Len())}
+		if err := binary.Write(&buf, binary.LittleEndian, &gh); err != nil {
+			t.Fatal(err)
+		}
+		buf.Write(zbuf.Bytes())
+		if pad := (512 - ((12 + zbuf.Len()) % 512)) % 512; pad > 0 {
+			buf.Write(make([]byte, pad))
+		}
+	}
+
+	writeMarker := func(numSectors uint64, sectorType uint32) {
+		m := struct {
+			NumSectors uint64
+			Size       uint32
+			SectorType uint32
+			Padding    [496]byte
+		}{NumSectors: numSectors, Size: 0, SectorType: sectorType}
+		if err := binary.Write(&buf, binary.LittleEndian, &m); err != nil {
+			t.Fatal(err)
+		}
+		if numSectors > 0 {
+			buf.Write(make([]byte, numSectors*512))
+		}
+	}
+
+	for i, idx := range grainsBeforeGT {
+		writePaddedGrain(idx, byte(i+1))
+	}
+	writeMarker(4, markerGT)
+	for i, idx := range grainsAfterGT {
+		writePaddedGrain(idx, byte(50+i))
+	}
+	if includeEOS {
+		writeMarker(1, markerGD)
+		writeMarker(1, markerFooter)
+		writeMarker(0, markerEOS)
+	}
+	return buf.Bytes(), expected
+}
+
+func TestVMDKStreamESXiAlignedAndMarkers(t *testing.T) {
+	stream, want := buildESXiAlignedStreamVMDK(t, 525, []int64{0, 1, 16}, []int64{520}, true)
+	dec, err := NewVMDKStreamDecoder(bytes.NewReader(stream))
+	if err != nil {
+		t.Fatalf("decoder: %v", err)
+	}
+	out, err := io.ReadAll(dec)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if !bytes.Equal(out, want) {
+		t.Fatalf("decoded ESXi aligned stream mismatch (got %d bytes, want %d)", len(out), len(want))
+	}
+}
+
+func TestVMDKStreamESXiTruncatedFails(t *testing.T) {
+	stream, _ := buildESXiAlignedStreamVMDK(t, 8, []int64{0}, nil, false)
+	dec, err := NewVMDKStreamDecoder(bytes.NewReader(stream))
+	if err != nil {
+		t.Fatalf("decoder: %v", err)
+	}
+	if _, err := io.ReadAll(dec); CodeOf(err) != CodeDisk {
+		t.Fatalf("expected CodeDisk on truncated ESXi stream, got %v (code=%q)", err, CodeOf(err))
+	}
+}

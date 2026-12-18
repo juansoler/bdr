@@ -166,6 +166,52 @@ func sortStrings(s []string) {
 	}
 }
 
+func naturalSortStrings(s []string) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && naturalStringLess(s[j], s[j-1]); j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+func naturalStringLess(a, b string) bool {
+	ia, ib := 0, 0
+	for ia < len(a) && ib < len(b) {
+		ca, cb := a[ia], b[ib]
+		da := ca >= '0' && ca <= '9'
+		db := cb >= '0' && cb <= '9'
+		if da && db {
+			ea := ia
+			for ea < len(a) && a[ea] >= '0' && a[ea] <= '9' {
+				ea++
+			}
+			eb := ib
+			for eb < len(b) && b[eb] >= '0' && b[eb] <= '9' {
+				eb++
+			}
+			na := strings.TrimLeft(a[ia:ea], "0")
+			nb := strings.TrimLeft(b[ib:eb], "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			if ea-ia != eb-ib {
+				return (ea - ia) < (eb - ib)
+			}
+			ia, ib = ea, eb
+			continue
+		}
+		if ca != cb {
+			return ca < cb
+		}
+		ia++
+		ib++
+	}
+	return len(a[ia:]) < len(b[ib:])
+}
+
 // nbdConnect conecta un volumen a /dev/nbdN con qemu-nbd y devuelve la ruta
 // del dispositivo.
 //
@@ -1062,7 +1108,7 @@ func buildNewVMCreatePlan(targetVMID int, name string, targetCfg map[string]stri
 		}
 	}
 	sortStrings(optArgs)
-	sortStrings(diskArgs)
+	naturalSortStrings(diskArgs)
 	args := append([]string{"create", strconv.Itoa(targetVMID), "--name=" + name}, optArgs...)
 	return args, diskArgs
 }
@@ -1105,33 +1151,37 @@ func diskParams(v string) map[string]string {
 // sizeToG convierte un parámetro size (64G, 1T, 512M, 528K) a GiB entero
 // (redondeando hacia arriba los sub-GiB); vacío si no es interpretable.
 func sizeToG(s string) string {
-	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "B"))
+	s = strings.TrimSpace(s)
+	s = strings.TrimSuffix(strings.TrimSuffix(s, "B"), "b")
+	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}
 	unit := s[len(s)-1]
-	numStr := s[:len(s)-1]
-	num, err := strconv.ParseFloat(numStr, 64)
-	if err != nil {
-		return ""
-	}
 	var g float64
 	switch unit {
-	case 'T':
-		g = num * 1024
-	case 'G':
-		g = num
-	case 'M':
-		g = num / 1024
-	case 'K':
-		g = num / (1024 * 1024)
-	default:
-		// Sin unidad: se asume GiB.
-		if f, perr := strconv.ParseFloat(s, 64); perr == nil {
-			g = f
-		} else {
+	case 'T', 't', 'G', 'g', 'M', 'm', 'K', 'k':
+		num, err := strconv.ParseFloat(strings.TrimSpace(s[:len(s)-1]), 64)
+		if err != nil {
 			return ""
 		}
+		switch unit {
+		case 'T', 't':
+			g = num * 1024
+		case 'G', 'g':
+			g = num
+		case 'M', 'm':
+			g = num / 1024
+		case 'K', 'k':
+			g = num / (1024 * 1024)
+		}
+	default:
+		// Sin unidad: se asume GiB (incluye tamaños de 1 dígito como "7").
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return ""
+		}
+		g = f
 	}
 	if g < 1 {
 		g = 1

@@ -2,6 +2,22 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.29.1] - 2026-12-18
+
+### Corregido
+
+- **VMware VMDK `streamOptimized` (`vmdk_stream.go`):** soporte de alineación
+  a sector de 512 bytes en streams reales de ESXi/vCenter
+  (`GDOffset = 0xFFFFFFFFFFFFFFFF`), descarte de marcadores intercalados de
+  metadatos (`MARKER_GT=1`, `MARKER_GD=2`, `MARKER_FOOTER=3`) y error explícito
+  (`CodeDisk`) si el stream se trunca antes de `MARKER_EOS`. Corrige el
+  truncado silencioso tras el primer grain (64 KiB) en backups y migraciones
+  VMware → Proxmox.
+- **Proxmox (`sizeToG` y `buildNewVMCreatePlan` en `pve.go`):** corregido el
+  parseo de tamaños de un solo dígito sin sufijo (`"2"`..`"9"` GiB), que caía
+  a `1G` al crear discos (como `scsi1` de 7 GiB), y ordenación numérica natural
+  de `diskArgs` (`scsi0..scsi14`).
+
 ## [0.29.0] - 2026-12-18
 
 ### Añadido

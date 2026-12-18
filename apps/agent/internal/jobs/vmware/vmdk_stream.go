@@ -36,16 +36,26 @@ const vmdkHeaderLen = 512
 // grainHeaderLen es el tamaño de la cabecera de grain (12 bytes).
 const grainHeaderLen = 12
 
+const (
+	vmdkGDAtEnd      = ^uint64(0) // 0xFFFFFFFFFFFFFFFF: GD al final (streamOptimized real de ESXi/QEMU)
+	markerEOS        = uint32(0)
+	markerGT         = uint32(1)
+	markerGD         = uint32(2)
+	markerFooter     = uint32(3)
+	maxMarkerSectors = uint64(1 << 20) // 512 MiB máx. de metadatos por marcador
+)
+
 // streamOptimizedReader decodifica un VMDK streamOptimized a bytes raw.
 // Implementa io.Reader (solo-avance); consumirlo desordenado es un error.
 type streamOptimizedReader struct {
-	src        io.Reader
-	capacity   int64        // bytes virtuales del disco
-	grainBytes int64        // tamaño de grain (bytes)
-	cur        int64        // siguiente offset lógico a emitir
-	pending    []byte       // resto del grain decodificado
-	next       *grainHeader // cabecera leída pendiente de consumir
-	eos        bool         // fin de stream alcanzado
+	src           io.Reader
+	capacity      int64        // bytes virtuales del disco
+	grainBytes    int64        // tamaño de grain (bytes)
+	sectorAligned bool         // true en streamOptimized real de ESXi (GDOffset == ^uint64(0))
+	cur           int64        // siguiente offset lógico a emitir
+	pending       []byte       // resto del grain decodificado
+	next          *grainHeader // cabecera leída pendiente de consumir
+	eos           bool         // fin de stream alcanzado
 }
 
 type grainHeader struct {
@@ -103,9 +113,10 @@ func NewVMDKStreamDecoder(r io.Reader) (*streamOptimizedReader, error) {
 		return nil, Wrap(err, CodeDisk, "saltar metadatos VMDK")
 	}
 	return &streamOptimizedReader{
-		src:        r,
-		capacity:   int64(h.Capacity) * 512,
-		grainBytes: grainBytes,
+		src:           r,
+		capacity:      int64(h.Capacity) * 512,
+		grainBytes:    grainBytes,
+		sectorAligned: h.GDOffset == vmdkGDAtEnd,
 	}, nil
 }
 
@@ -158,6 +169,13 @@ func (d *streamOptimizedReader) Read(p []byte) (int, error) {
 			if _, err := io.ReadFull(d.src, comp); err != nil {
 				return 0, Wrap(err, CodeDisk, "leer datos comprimidos del grain")
 			}
+			if d.sectorAligned {
+				if pad := (vmdkHeaderLen - ((grainHeaderLen + int64(g.CmpSize)) % vmdkHeaderLen)) % vmdkHeaderLen; pad > 0 {
+					if _, err := io.CopyN(io.Discard, d.src, pad); err != nil {
+						return 0, Wrap(err, CodeDisk, "saltar padding de sector del grain")
+					}
+				}
+			}
 			zr, err := zlib.NewReader(bytes.NewReader(comp))
 			if err != nil {
 				return 0, Wrap(err, CodeDisk, "abrir zlib del grain")
@@ -180,16 +198,47 @@ func (d *streamOptimizedReader) Read(p []byte) (int, error) {
 		var gh grainHeader
 		if err := binary.Read(io.LimitReader(d.src, grainHeaderLen), binary.LittleEndian, &gh); err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				// Stream truncado sin marcador EOS: rellena hasta capacidad.
+				if d.sectorAligned {
+					return 0, Errorf(CodeDisk, "flujo VMDK truncado antes del marcador EOS en offset %d/%d", d.cur, d.capacity)
+				}
+				// Stream sintético sin marcador EOS: rellena hasta capacidad.
 				d.eos = true
 				continue
 			}
 			return 0, Wrap(err, CodeDisk, "leer cabecera de grain")
 		}
 		if gh.CmpSize == 0 {
-			// Marcador de fin de stream (metadatos con SectorType=0).
-			d.eos = true
-			continue
+			var sectorType uint32
+			if err := binary.Read(io.LimitReader(d.src, 4), binary.LittleEndian, &sectorType); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					if d.sectorAligned {
+						return 0, Errorf(CodeDisk, "flujo VMDK truncado en marcador de metadatos en offset %d/%d", d.cur, d.capacity)
+					}
+					d.eos = true
+					continue
+				}
+				return 0, Wrap(err, CodeDisk, "leer tipo de marcador VMDK")
+			}
+			switch sectorType {
+			case markerEOS:
+				d.eos = true
+				continue
+			case markerGT, markerGD, markerFooter:
+				if _, err := io.CopyN(io.Discard, d.src, vmdkHeaderLen-grainHeaderLen-4); err != nil {
+					return 0, Wrap(err, CodeDisk, "saltar cabecera de marcador VMDK")
+				}
+				if gh.Lba > maxMarkerSectors {
+					return 0, Errorf(CodeDisk, "marcador VMDK inválido (type=%d, numSectors=%d)", sectorType, gh.Lba)
+				}
+				if gh.Lba > 0 {
+					if _, err := io.CopyN(io.Discard, d.src, int64(gh.Lba)*vmdkHeaderLen); err != nil {
+						return 0, Wrap(err, CodeDisk, "saltar metadatos de marcador VMDK")
+					}
+				}
+				continue
+			default:
+				return 0, Errorf(CodeDisk, "marcador VMDK streamOptimized desconocido (type=%d, numSectors=%d)", sectorType, gh.Lba)
+			}
 		}
 		if int64(gh.Lba)*512 >= d.capacity {
 			// Grain más allá de la capacidad declarada: ignóralo (stream
