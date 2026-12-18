@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 
@@ -123,5 +125,54 @@ func TestMigrateVMwareToPVESendRecvEndToEnd(t *testing.T) {
 	sum := sha256.Sum256(d0)
 	if rRes.Disks[0].SHA256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("SHA256 mismatch")
+	}
+}
+
+func TestSynthesizeVMwareToPVE15DisksBusLimits(t *testing.T) {
+	disks := make([]pkgimg.Disk, 15)
+	vmwDisks := make([]pkgimg.VMwareDisk, 15)
+	for i := 0; i < 15; i++ {
+		disks[i] = pkgimg.Disk{
+			Index:      i,
+			DevicePath: fmt.Sprintf("[datastore] vcenter/vcenter_%d.vmdk", i),
+			TotalBytes: 10 * 1024 * 1024 * 1024,
+		}
+		vmwDisks[i] = pkgimg.VMwareDisk{
+			DeviceKey:     int32(2000 + i),
+			Label:         fmt.Sprintf("Hard disk %d", i+1),
+			CapacityBytes: 10 * 1024 * 1024 * 1024,
+			Supported:     true,
+		}
+	}
+	manifest := pkgimg.Manifest{
+		SchemaVersion: pkgimg.SchemaVersionV2,
+		Provider:      pkgimg.ProviderVMware,
+		Kind:          "vm",
+		Host:          pkgimg.Host{Hostname: "vcenter", OSFamily: "linux"},
+		Disks:         disks,
+		VMware: &pkgimg.VMwareVMInfo{
+			Name:     "vcenter",
+			Firmware: "bios",
+			Hardware: pkgimg.VMwareHardware{NumCPU: 2, MemoryMB: 8192},
+			Disks:    vmwDisks,
+		},
+	}
+
+	if _, _, err := synthesizeVMwareToPVE(manifest, contracts.RestoreVMJobPayload{DiskBus: "sata"}, "DATA1"); err == nil || !strings.Contains(err.Error(), "at most 6 disks") {
+		t.Fatalf("expected SATA 6-disk limit error, got %v", err)
+	}
+
+	vmMeta, keyMap, err := synthesizeVMwareToPVE(manifest, contracts.RestoreVMJobPayload{DiskBus: "scsi"}, "DATA1")
+	if err != nil {
+		t.Fatalf("synthesizeVMwareToPVE scsi 15 disks: %v", err)
+	}
+	for i := 0; i < 15; i++ {
+		want := fmt.Sprintf("scsi%d", i)
+		if keyMap[i] != want {
+			t.Fatalf("disk %d: keyMap=%q, want %q", i, keyMap[i], want)
+		}
+		if _, ok := vmMeta.Config[want]; !ok {
+			t.Fatalf("missing %s in synthesized config", want)
+		}
 	}
 }

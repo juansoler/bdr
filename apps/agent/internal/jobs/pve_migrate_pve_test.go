@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
 	"github.com/juansoler/bdr/packages/logging"
@@ -226,5 +228,160 @@ func TestExecutorLocalSameAgentMigration(t *testing.T) {
 	}
 	if !bytes.Contains(raw, []byte(`"target_vmid":301`)) {
 		t.Fatalf("expected recv result, got %s", raw)
+	}
+}
+
+type fakeLocalErrorMigrator struct {
+	sendFn func(context.Context, MigrateStreamClient, func(int, string, int64)) (json.RawMessage, error)
+	recvFn func(context.Context, MigrateStreamClient, func(int, string, int64)) (json.RawMessage, error)
+}
+
+func (f *fakeLocalErrorMigrator) MigratePVEToVMware(context.Context, *contracts.VMwareCredentials, contracts.MigratePVEToVMwareJobPayload, func(int, string, int64)) (json.RawMessage, error) {
+	return nil, nil
+}
+
+func (f *fakeLocalErrorMigrator) MigratePVESend(ctx context.Context, stream MigrateStreamClient, _ contracts.MigratePVESendJobPayload, progress func(int, string, int64)) (json.RawMessage, error) {
+	return f.sendFn(ctx, stream, progress)
+}
+
+func (f *fakeLocalErrorMigrator) MigratePVERecv(ctx context.Context, stream MigrateStreamClient, _ contracts.MigratePVERecvJobPayload, progress func(int, string, int64)) (json.RawMessage, error) {
+	return f.recvFn(ctx, stream, progress)
+}
+
+func TestExecutorLocalSameAgentMigrationPropagatesSendError(t *testing.T) {
+	exec := NewExecutor(&fakeRunner{}, logging.NewWithWriter(io.Discard, "error"))
+	mig := &fakeLocalErrorMigrator{
+		sendFn: func(ctx context.Context, _ MigrateStreamClient, prog func(int, string, int64)) (json.RawMessage, error) {
+			prog(2, "connecting to VMware", 0)
+			time.Sleep(15 * time.Millisecond)
+			return nil, &CodeError{Code: "E_VALIDATION", Message: "sata max 6 disks"}
+		},
+		recvFn: func(ctx context.Context, stream MigrateStreamClient, prog func(int, string, int64)) (json.RawMessage, error) {
+			prog(1, "waiting for source job 12345678 to stream", 0)
+			rc, err := stream.PullMigrateStream(ctx, "local-err-1")
+			if err != nil {
+				return nil, err
+			}
+			defer rc.Close()
+			if _, err := migratestream.NewReader(rc); err != nil {
+				return nil, &CodeError{Code: "E_STREAM", Message: "invalid migration stream header: " + err.Error()}
+			}
+			return json.RawMessage(`{}`), nil
+		},
+	}
+	exec.SetVMMigrator(mig)
+
+	payload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
+		InstanceID: "pve-1",
+		VMID:       100,
+		SessionID:  "local-err-1",
+		LocalRecv: &contracts.MigratePVERecvJobPayload{
+			InstanceID:    "pve-1",
+			TargetStorage: "local-lvm",
+			SessionID:     "local-err-1",
+		},
+	})
+	var (
+		mu   sync.Mutex
+		msgs []string
+	)
+	_, err := exec.Execute(context.Background(), contracts.JobView{
+		ID:      "job-local-err-1",
+		Type:    contracts.JobTypeMigratePVESend,
+		Payload: payload,
+	}, RunOptions{
+		Progress: func(p Progress) {
+			mu.Lock()
+			msgs = append(msgs, p.Message)
+			mu.Unlock()
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if code := ErrorCode(err); code != "E_VALIDATION" {
+		t.Fatalf("expected E_VALIDATION, got %s (%v)", code, err)
+	}
+	if !strings.Contains(err.Error(), "sata max 6 disks") {
+		t.Fatalf("expected sender message, got %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	sawSenderProg := false
+	for _, m := range msgs {
+		if strings.Contains(m, "waiting for source job") {
+			t.Fatalf("unexpected misleading receiver wait message: %q", m)
+		}
+		if strings.Contains(m, "connecting to VMware") {
+			sawSenderProg = true
+		}
+	}
+	if !sawSenderProg {
+		t.Fatalf("expected sender pre-stream progress message in %v", msgs)
+	}
+}
+
+func TestExecutorLocalSameAgentMigrationPropagatesRecvError(t *testing.T) {
+	exec := NewExecutor(&fakeRunner{}, logging.NewWithWriter(io.Discard, "error"))
+	mig := &fakeLocalErrorMigrator{
+		sendFn: func(ctx context.Context, stream MigrateStreamClient, _ func(int, string, int64)) (json.RawMessage, error) {
+			pr, pw := io.Pipe()
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- stream.PushMigrateStream(ctx, "local-err-2", pr)
+			}()
+			sw, err := migratestream.NewWriter(pw, migratestream.Header{
+				VMName: "test-vm",
+				Disks:  []migratestream.DiskHeader{{Index: 0, Key: "scsi0", VirtualBytes: 4096}},
+			})
+			if err != nil {
+				_ = pw.CloseWithError(err)
+				<-errCh
+				return nil, err
+			}
+			_, _, werr := sw.WriteDisk(ctx, 0, bytes.NewReader(make([]byte, 4096)), 4096, nil)
+			_ = pw.CloseWithError(werr)
+			perr := <-errCh
+			if werr != nil {
+				return nil, &CodeError{Code: "E_STREAM", Message: werr.Error()}
+			}
+			return nil, perr
+		},
+		recvFn: func(ctx context.Context, stream MigrateStreamClient, _ func(int, string, int64)) (json.RawMessage, error) {
+			rc, err := stream.PullMigrateStream(ctx, "local-err-2")
+			if err != nil {
+				return nil, err
+			}
+			defer rc.Close()
+			rd, err := migratestream.NewReader(rc)
+			if err != nil {
+				return nil, err
+			}
+			rd.Close()
+			return nil, &CodeError{Code: "E_VM_CREATE", Message: "storage full"}
+		},
+	}
+	exec.SetVMMigrator(mig)
+
+	payload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
+		InstanceID: "pve-1",
+		VMID:       100,
+		SessionID:  "local-err-2",
+		LocalRecv: &contracts.MigratePVERecvJobPayload{
+			InstanceID:    "pve-1",
+			TargetStorage: "local-lvm",
+			SessionID:     "local-err-2",
+		},
+	})
+	_, err := exec.Execute(context.Background(), contracts.JobView{
+		ID:      "job-local-err-2",
+		Type:    contracts.JobTypeMigratePVESend,
+		Payload: payload,
+	}, RunOptions{})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if code := ErrorCode(err); code != "E_VM_CREATE" {
+		t.Fatalf("expected E_VM_CREATE, got %s (%v)", code, err)
 	}
 }

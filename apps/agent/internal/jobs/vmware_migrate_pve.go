@@ -70,6 +70,19 @@ func (r *VMwareRunner) MigrateToPVESend(ctx context.Context, vmCreds *contracts.
 		return nil, &CodeError{Code: "E_VALIDATION", Message: fmt.Sprintf("invalid consistency_mode %q", mode)}
 	}
 
+	manifest, err := vmware.ManifestFromVM(*vm, vmware.VMwareManifestSource{
+		Type:       srcType,
+		Endpoint:   vmCreds.URL,
+		InstanceID: payload.InstanceID,
+		ESXiHost:   vm.HostName,
+	}, time.Now().UTC())
+	if err != nil {
+		return nil, toCodeError(err)
+	}
+	if _, _, err := synthesizeVMwareToPVE(*manifest, vmwareMigrateSynthPayload(payload), payload.TargetStorage); err != nil {
+		return nil, &CodeError{Code: "E_VALIDATION", Message: err.Error()}
+	}
+
 	orphansDeleted, orphansPending := c.CleanOrphanBDRCustomSnapshots(ctx, payload.VMMoRef, "")
 	for _, o := range orphansDeleted {
 		r.Log.Warn("orphan BDR snapshot removed", "vm", vm.Name, "snapshot", o)
@@ -146,17 +159,9 @@ func (r *VMwareRunner) MigrateToPVESend(ctx context.Context, vmCreds *contracts.
 		}
 	}
 
-	manifest, err := vmware.ManifestFromVM(*vm, vmware.VMwareManifestSource{
-		Type:       srcType,
-		Endpoint:   vmCreds.URL,
-		InstanceID: payload.InstanceID,
-		ESXiHost:   vm.HostName,
-	}, time.Now().UTC())
-	if err != nil {
-		return nil, toCodeError(err)
-	}
 	manifest.AgentID = r.AgentID
 	manifest.Consistency = consistency
+	manifest.CapturedAt = time.Now().UTC().Format(time.RFC3339)
 
 	var export *vmware.NFCExport
 	if snap != nil {
@@ -222,19 +227,7 @@ func (r *VMwareRunner) migrateVMwareToPVESendWithOpener(
 		return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED", Message: "VM has no exportable disks"}
 	}
 
-	synthPayload := contracts.RestoreVMJobPayload{
-		TargetName:  payload.TargetName,
-		DiskBus:     payload.DiskBus,
-		NetBridge:   payload.NetBridge,
-		NetModel:    payload.NetModel,
-		NetLinkDown: payload.NetLinkDown,
-		Firmware:    payload.Firmware,
-		TPM:         payload.TPM,
-		SecureBoot:  payload.SecureBoot,
-		Cores:       payload.Cores,
-		MemoryMiB:   payload.MemoryMiB,
-	}
-	vmMeta, diskKeyMap, err := synthesizeVMwareToPVE(*manifest, synthPayload, payload.TargetStorage)
+	vmMeta, diskKeyMap, err := synthesizeVMwareToPVE(*manifest, vmwareMigrateSynthPayload(payload), payload.TargetStorage)
 	if err != nil {
 		return nil, &CodeError{Code: "E_VALIDATION", Message: err.Error()}
 	}
@@ -350,4 +343,19 @@ func (r *VMwareRunner) migrateVMwareToPVESendWithOpener(
 	}
 	raw, _ := json.Marshal(out)
 	return raw, nil
+}
+
+func vmwareMigrateSynthPayload(payload contracts.MigrateVMwareToPVESendJobPayload) contracts.RestoreVMJobPayload {
+	return contracts.RestoreVMJobPayload{
+		TargetName:  payload.TargetName,
+		DiskBus:     payload.DiskBus,
+		NetBridge:   payload.NetBridge,
+		NetModel:    payload.NetModel,
+		NetLinkDown: payload.NetLinkDown,
+		Firmware:    payload.Firmware,
+		TPM:         payload.TPM,
+		SecureBoot:  payload.SecureBoot,
+		Cores:       payload.Cores,
+		MemoryMiB:   payload.MemoryMiB,
+	}
 }

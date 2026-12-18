@@ -139,13 +139,19 @@ func (e *NFCExport) DeviceForDisk(disk contracts.VMwareDiskMeta, allDisks []cont
 		}
 	}
 	// 2) Matching por orden: discos de la VM ordenados por device key ↔
-	// DeviceUrl en el orden dado por hostd (orden estable por device key).
+	// DeviceUrl en el orden dado por hostd (orden natural numérico por unidad,
+	// p. ej. ":2" antes de ":10", filtrando entradas no-disco).
 	sorted := make([]contracts.VMwareDiskMeta, len(allDisks))
 	copy(sorted, allDisks)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].DeviceKey < sorted[j].DeviceKey })
-	devices := make([]types.HttpNfcLeaseDeviceUrl, len(e.Devices))
-	copy(devices, e.Devices)
-	sort.Slice(devices, func(i, j int) bool { return devices[i].Key < devices[j].Key })
+	devices := make([]types.HttpNfcLeaseDeviceUrl, 0, len(e.Devices))
+	for _, d := range e.Devices {
+		if d.Disk != nil && !*d.Disk {
+			continue
+		}
+		devices = append(devices, d)
+	}
+	sort.Slice(devices, func(i, j int) bool { return naturalLess(devices[i].Key, devices[j].Key) })
 	idx := -1
 	for i := range sorted {
 		if sorted[i].DeviceKey == disk.DeviceKey {
@@ -157,6 +163,47 @@ func (e *NFCExport) DeviceForDisk(disk contracts.VMwareDiskMeta, allDisks []cont
 		return &devices[idx]
 	}
 	return nil
+}
+
+// naturalLess compara dos cadenas ordenando segmentos numéricos por su valor
+// entero en vez de orden lexicográfico (p. ej. "...:2" < "...:10").
+func naturalLess(a, b string) bool {
+	ia, ib := 0, 0
+	for ia < len(a) && ib < len(b) {
+		ca, cb := a[ia], b[ib]
+		da := ca >= '0' && ca <= '9'
+		db := cb >= '0' && cb <= '9'
+		if da && db {
+			ea := ia
+			for ea < len(a) && a[ea] >= '0' && a[ea] <= '9' {
+				ea++
+			}
+			eb := ib
+			for eb < len(b) && b[eb] >= '0' && b[eb] <= '9' {
+				eb++
+			}
+			na := strings.TrimLeft(a[ia:ea], "0")
+			nb := strings.TrimLeft(b[ib:eb], "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			// Mismo valor numérico: desempata por longitud con ceros a la izquierda.
+			if ea-ia != eb-ib {
+				return (ea - ia) < (eb - ib)
+			}
+			ia, ib = ea, eb
+			continue
+		}
+		if ca != cb {
+			return ca < cb
+		}
+		ia++
+		ib++
+	}
+	return len(a[ia:]) < len(b[ib:])
 }
 
 // Open abre el flujo de descarga de un dispositivo (disco). Devuelve el

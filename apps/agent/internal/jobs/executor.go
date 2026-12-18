@@ -11,6 +11,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
@@ -415,8 +417,8 @@ func (e *Executor) executeMigratePVESend(ctx context.Context, job contracts.JobV
 		e.log(opts, "info", msg)
 	}
 	if payload.LocalRecv != nil {
-		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient) (json.RawMessage, error) {
-			return m.MigratePVESend(lctx, stream, payload, func(int, string, int64) {})
+		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient, sendProg func(int, string, int64)) (json.RawMessage, error) {
+			return m.MigratePVESend(lctx, stream, payload, sendProg)
 		}, m)
 	}
 	return m.MigratePVESend(ctx, opts.MigrateStream, payload, prog)
@@ -455,19 +457,21 @@ func (e *Executor) executeMigrateVMwareToPVESend(ctx context.Context, job contra
 		if mig == nil {
 			return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox VM migration"}
 		}
-		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient) (json.RawMessage, error) {
-			return m.MigrateToPVESend(lctx, opts.VMware, stream, payload, func(int, string, int64) {})
+		return e.runLocalMigrationPair(ctx, *payload.LocalRecv, prog, func(lctx context.Context, stream MigrateStreamClient, sendProg func(int, string, int64)) (json.RawMessage, error) {
+			return m.MigrateToPVESend(lctx, opts.VMware, stream, payload, sendProg)
 		}, mig)
 	}
 	return m.MigrateToPVESend(ctx, opts.VMware, opts.MigrateStream, payload, prog)
 }
 
 type localPipeStream struct {
-	pr *io.PipeReader
-	pw *io.PipeWriter
+	pr            *io.PipeReader
+	pw            *io.PipeWriter
+	streamStarted atomic.Bool
 }
 
 func (p *localPipeStream) PushMigrateStream(ctx context.Context, sessionID string, body io.Reader) error {
+	p.streamStarted.Store(true)
 	_, err := io.Copy(p.pw, body)
 	if err != nil {
 		_ = p.pw.CloseWithError(err)
@@ -486,7 +490,7 @@ func (e *Executor) runLocalMigrationPair(
 	ctx context.Context,
 	recvPayload contracts.MigratePVERecvJobPayload,
 	prog func(int, string, int64),
-	runSend func(context.Context, MigrateStreamClient) (json.RawMessage, error),
+	runSend func(context.Context, MigrateStreamClient, func(int, string, int64)) (json.RawMessage, error),
 	mig VMMigrator,
 ) (json.RawMessage, error) {
 	localCtx, cancel := context.WithCancel(ctx)
@@ -495,27 +499,89 @@ func (e *Executor) runLocalMigrationPair(
 	pr, pw := io.Pipe()
 	pipe := &localPipeStream{pr: pr, pw: pw}
 
+	var (
+		errMu    sync.Mutex
+		firstErr error
+	)
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		defer errMu.Unlock()
+		if firstErr == nil || (ErrorCode(firstErr) == "E_CANCELED" && ErrorCode(err) != "E_CANCELED") {
+			firstErr = err
+		}
+	}
+
+	var (
+		progMu      sync.Mutex
+		lastSendPct int
+		lastSendMsg string
+	)
+	sendProg := func(percent int, msg string, bytesDone int64) {
+		if pipe.streamStarted.Load() {
+			return
+		}
+		progMu.Lock()
+		defer progMu.Unlock()
+		if pipe.streamStarted.Load() {
+			return
+		}
+		if percent > 4 {
+			percent = 4
+		}
+		lastSendPct = percent
+		lastSendMsg = msg
+		if prog != nil {
+			prog(percent, msg, bytesDone)
+		}
+	}
+	recvProg := func(percent int, msg string, bytesDone int64) {
+		progMu.Lock()
+		defer progMu.Unlock()
+		if !pipe.streamStarted.Load() && percent <= 1 {
+			if prog != nil {
+				if lastSendMsg != "" {
+					prog(lastSendPct, lastSendMsg, 0)
+				} else {
+					prog(1, "preparing source VM for local migration", 0)
+				}
+			}
+			return
+		}
+		if prog != nil {
+			prog(percent, msg, bytesDone)
+		}
+	}
+
 	type sendRes struct {
 		err error
 	}
 	sendCh := make(chan sendRes, 1)
 	go func() {
-		_, err := runSend(localCtx, pipe)
+		_, err := runSend(localCtx, pipe, sendProg)
 		if err != nil {
+			recordErr(err)
 			_ = pw.CloseWithError(err)
-			_ = pr.CloseWithError(err)
 			cancel()
+		} else {
+			_ = pw.Close()
 		}
 		sendCh <- sendRes{err: err}
 	}()
 
-	recvRaw, recvErr := mig.MigratePVERecv(localCtx, pipe, recvPayload, prog)
+	recvRaw, recvErr := mig.MigratePVERecv(localCtx, pipe, recvPayload, recvProg)
 	if recvErr != nil {
+		recordErr(recvErr)
 		_ = pr.CloseWithError(recvErr)
-		_ = pw.CloseWithError(recvErr)
 		cancel()
-		<-sendCh
-		return nil, recvErr
+		sr := <-sendCh
+		recordErr(sr.err)
+		errMu.Lock()
+		outErr := firstErr
+		errMu.Unlock()
+		return nil, outErr
 	}
 	sr := <-sendCh
 	if sr.err != nil {

@@ -243,7 +243,14 @@ func synthesizeVMwareToPVE(manifest pkgimg.Manifest, payload contracts.RestoreVM
 		if len(manifest.Disks) > 6 {
 			return nil, nil, fmt.Errorf("the QEMU SATA controller supports at most 6 disks (manifest has %d); use scsi or virtio", len(manifest.Disks))
 		}
-	case "scsi", "virtio":
+	case "scsi":
+		if len(manifest.Disks) > 31 {
+			return nil, nil, fmt.Errorf("the QEMU SCSI controller supports at most 31 disks (manifest has %d)", len(manifest.Disks))
+		}
+	case "virtio":
+		if len(manifest.Disks) > 16 {
+			return nil, nil, fmt.Errorf("the QEMU VirtIO Block controller supports at most 16 disks (manifest has %d); use scsi", len(manifest.Disks))
+		}
 	default:
 		return nil, nil, fmt.Errorf("unsupported disk bus for cross-restore to Proxmox: %q (use sata, scsi or virtio)", bus)
 	}

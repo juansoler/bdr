@@ -4,6 +4,28 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.28.2] - 2026-12-18
+
+### Corregido
+
+- **Migración local en el mismo agente (`runLocalMigrationPair`):**
+  propagación del error real del emisor en lugar de enmascararlo con
+  `E_STREAM: invalid migration stream header: read preamble: io: read/write on closed pipe`
+  (dejando de cerrar `pr` desde el emisor y guardando el primer error), además
+  de reenviar el progreso del emisor previo al stream y sustituir el mensaje
+  `waiting for source job` en migraciones locales.
+- **VMware → Proxmox (`MigrateToPVESend`):** validación de topología/bus
+  destino (`synthesizeVMwareToPVE`, incluyendo límites `sata` ≤ 6, `virtio` ≤ 16,
+  `scsi` ≤ 31) antes de apagar la VM origen, crear snapshots o abrir el lease
+  NFC.
+- **VMware ESXi standalone (`NFCExport.DeviceForDisk`):** ordenación natural
+  numérica de las claves del lease NFC (evitando que `:10`..`:15` se ordenen
+  antes de `:2` en VMs con ≥ 10 discos) y filtrado de entradas no-disco
+  (`Disk == false`).
+- **Panel web (`/vmware`):** en el modal de migración directa a Proxmox,
+  selección por defecto de `scsi` y bloqueo/deshabilitado de la opción `SATA`
+  cuando la VM tiene más de 6 discos.
+
 ## [0.28.1] - 2026-12-17
 
 ### Corregido

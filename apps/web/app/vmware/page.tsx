@@ -361,7 +361,8 @@ export default function VMwarePage() {
     setMVMID("");
     setMConsistency(vm.power_state === "poweredOff" ? "cold" : "shutdown");
     const isWin = (vm.guest_family || vm.guest_full_name || "").toLowerCase().includes("win");
-    setMDiskBus(isWin ? "sata" : "scsi");
+    const diskCount = (vm.disks ?? []).length;
+    setMDiskBus(isWin && diskCount <= 6 ? "sata" : "scsi");
     setMNetModel(isWin ? "e1000" : "virtio");
     setMNetBridge("vmbr0");
     setMFirmware("");
@@ -902,7 +903,10 @@ export default function VMwarePage() {
       )}
 
       {/* Migración directa a Proxmox */}
-      {migrateFor && (
+      {migrateFor && (() => {
+        const migrateDiskCount = migrateFor.disks?.length ?? 0;
+        const sataBlocked = migrateDiskCount > 6;
+        return (
       <Modal kicker={tr("Direct migration", "Migración directa")} title={`${migrateFor.name} → Proxmox`} onClose={() => setMigrateFor(null)}>
         <div className="grid gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -940,7 +944,11 @@ export default function VMwarePage() {
             </Field>
             <Field label={tr("Disk bus", "Bus de disco")}>
               <Select value={mDiskBus} onChange={(e) => setMDiskBus(e.target.value as "sata" | "scsi" | "virtio")}>
-                <option value="sata">SATA ({tr("Windows safe", "seguro Windows")})</option>
+                <option value="sata" disabled={sataBlocked}>
+                  SATA ({sataBlocked
+                    ? tr(`max 6 disks; VM has ${migrateDiskCount}`, `máx. 6 discos; la VM tiene ${migrateDiskCount}`)
+                    : tr("Windows safe", "seguro Windows")})
+                </option>
                 <option value="scsi">VirtIO SCSI ({tr("Linux / VirtIO drivers", "Linux / drivers VirtIO")})</option>
                 <option value="virtio">VirtIO Block</option>
               </Select>
@@ -969,6 +977,14 @@ export default function VMwarePage() {
             <input type="checkbox" checked={mStartAfter} onChange={(e) => setMStartAfter(e.target.checked)} />
             {tr("Start VM on Proxmox after migration", "Arrancar VM en Proxmox al finalizar")}
           </label>
+          {sataBlocked && mDiskBus === "sata" && (
+            <p className="border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">
+              {tr(
+                `SATA supports at most 6 disks and this VM has ${migrateDiskCount}. Select VirtIO SCSI or VirtIO Block.`,
+                `SATA admite un máximo de 6 discos y esta VM tiene ${migrateDiskCount}. Selecciona VirtIO SCSI o VirtIO Block.`,
+              )}
+            </p>
+          )}
           <p className="border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
             {tr(
               "The source VMware VM is never deleted automatically. In cold/shutdown mode it remains powered off to avoid IP/MAC conflicts; in snapshot mode changes written after the snapshot are not replicated.",
@@ -977,13 +993,14 @@ export default function VMwarePage() {
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setMigrateFor(null)}>{tr("Cancel", "Cancelar")}</Button>
-            <Button onClick={startMigrateToPVE} disabled={busy !== null || !mTargetPVE || !mStorage.trim()}>
+            <Button onClick={startMigrateToPVE} disabled={busy !== null || !mTargetPVE || !mStorage.trim() || (sataBlocked && mDiskBus === "sata")}>
               {tr("Start migration", "Iniciar migración")}
             </Button>
           </div>
         </div>
       </Modal>
-      )}
+        );
+      })()}
 
       {/* Asistente de restauración */}
       {restoreFor && (
