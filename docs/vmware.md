@@ -18,7 +18,7 @@
 | Quiescing (VMware Tools) | ✅ | Snapshot con quiesce |
 | Snapshots BDR temporales con limpieza garantizada | ✅ | `bdr-*` + purga de huérfanos |
 | RDM / discos raw | ⚠️ preservados, **no respaldados** | van en el manifiesto con `exclude_reason` |
-| vTPM / VM cifrada | ⚠️ indicador en el manifiesto | el estado criptográfico no se recupera sin el KMS original |
+| vTPM / VM cifrada | ⚠️ indicador en el manifiesto | requiere **vCenter + Key Provider** en destino (no posible en ESXi standalone); el estado criptográfico no se recupera sin el KMS original |
 | Break-Glass sin plano de control | ✅ (descubrimiento) | `DiscoverStorageManifests` incluye el namespace `vm/` |
 
 El proveedor se apoya en **govmomi** (SDK vSphere puro, sin VDDK): no se
@@ -148,6 +148,8 @@ siempre `cbt` (bool) y `cbt_fallback` (motivo).
 
 ## 6. Restauración (fases 6-7)
 
+> **Requisito de vTPM en VMware:** restaurar un backup con TPM o migrar una máquina con TPM hacia VMware (desde Proxmox, físico/VSS u otro vSphere) **exige vCenter Server con un Key Provider configurado** (Native Key Provider o KMS externo) y firmware EFI. **No es posible** hacerlo directamente contra un host **ESXi standalone**.
+
 ### VM nueva (`mode=new`, prioritario para DR)
 
 1. Descarga del manifiesto y **verificación de la cadena** (padres hasta la
@@ -241,10 +243,9 @@ restauración (nueva VM o in situ con confirmación destructiva).
    VDDK no hay lectura por rangos vía NFC.
 2. **RDM/raw**: preservados pero no respaldados (CBT tampoco los soporta en
    algunos modos); excluidos con motivo.
-3. **vTPM/VMs cifradas**: indicador en el manifiesto; la recuperación exige
-   el KMS original (BitLocker puede pedir la clave de recuperación).
+3. **vTPM/VMs cifradas**: indicador en el manifiesto. Adjuntar un vTPM al restaurar o migrar hacia VMware **exige vCenter Server con un Key Provider configurado** (no es posible directamente contra ESXi standalone, ni restaurando un backup ni migrando desde Proxmox). Además, el estado criptográfico no se recupera sin el KMS original (BitLocker puede pedir la clave de recuperación).
 4. **ESXi standalone**: `ExportSnapshot` degradado (fallback con snapshot
-   activo); `OvfManager` degradado (restore por datastore HTTP).
+   activo); `OvfManager` degradado (restore por datastore HTTP); **no soporta vTPM** (ni en restore de backup con TPM ni en migración directa Proxmox → ESXi con TPM).
 5. **vcsim**: no implementa `ExportVm` real ni `QueryChangedDiskAreas`; los
    tests unitarios cubren clasificación y gestión, el E2E real es el lab.
 6. **Object Lock + cadenas**: ver §5 (retención ≥ cadena).
@@ -315,9 +316,7 @@ Reglas y limitaciones (todas advertidas en el asistente y en el resultado):
 3. **El storage/datastore destino también lo pregunta el asistente**: en
    VMware desde el inventario del destino (con espacio libre), en Proxmox del
    `pvesm` del nodo. Sin valor por defecto en el endpoint.
-4. **vTPM**: se crea **vacío** (el estado criptográfico no cruza
-   hipervisores); BitLocker puede pedir la clave de recuperación. En VMware
-   exige firmware EFI y key provider local en el host.
+4. **vTPM**: en VMware exige **vCenter Server con un Key Provider configurado** (Native Key Provider o KMS externo) y firmware EFI. **No es posible** restaurar un backup con TPM ni migrar directamente desde Proxmox (o físico/VSS) a un **ESXi standalone** con TPM. Además, el vTPM se crea **vacío** (el estado criptográfico no cruza hipervisores), por lo que BitLocker puede pedir la clave de recuperación.
 5. **EFI/NVRAM**: el efidisk0/NVRAM se regenera; en el primer arranque puede
    haber que elegir el dispositivo de arranque en el menú (OVMF/BIOS boot
    manager).
