@@ -3,6 +3,15 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release a empaquetar (p. ej. v0.29.0)"
+        required: true
+      skip_release:
+        description: "Solo packaging: la release ya está publicada"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,6 +19,9 @@ permissions:
 jobs:
   release:
     name: Build, firmar y publicar
+    # En dispatch con skip_release no se reconstruye: solo corre el packaging
+    # contra la release ya publicada de ese tag.
+    if: github.event_name == 'push' || inputs.skip_release != true
     runs-on: ubuntu-latest
     permissions:
       contents: write # crear el release y subir assets
@@ -177,6 +189,7 @@ jobs:
     name: Chocolatey — pack y push a chocolatey.org
     runs-on: windows-latest
     needs: release # la release debe estar publicada (el paquete descarga sus assets)
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     permissions:
       contents: read
     steps:
@@ -184,14 +197,22 @@ jobs:
 
       - name: Resolver versión y checksum de la release
         shell: pwsh
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          $sumsUrl = "https://github.com/juansoler/bdr/releases/download/v$version/SHA256SUMS"
+          $tag = if ($env:DISPATCH_TAG) { $env:DISPATCH_TAG } else { $env:GITHUB_REF_NAME }
+          if ($tag -notmatch '^v\d') { throw "tag inesperada: $tag" }
+          $version = $tag.TrimStart('v')
+          $sumsUrl = "https://github.com/juansoler/bdr/releases/download/$tag/SHA256SUMS"
           $sums = $null
           for ($i = 1; $i -le 10; $i++) {
             try {
-              $sums = (Invoke-WebRequest -Uri $sumsUrl -UseBasicParsing).Content
+              $r = Invoke-WebRequest -Uri $sumsUrl -UseBasicParsing
+              # GitHub sirve los assets como application/octet-stream: en
+              # PowerShell 7+ .Content llega como byte[] y cualquier -split
+              # posterior parte la lista de NÚMEROS, no de líneas. Decodificar.
+              $sums = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }
               break
             } catch {
               Write-Host "SHA256SUMS aún no visible (intento $i/10): $($_.Exception.Message)"
@@ -227,21 +248,26 @@ jobs:
     name: Homebrew tap — fórmulas de la release
     runs-on: ubuntu-latest
     needs: release # la release debe estar publicada (las fórmulas fijan sus SHAs)
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
 
       - name: Renderizar fórmulas con los SHAs de la release
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${DISPATCH_TAG:-$GITHUB_REF_NAME}"
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::tag inesperada: $TAG" >&2; exit 1 ;; esac
+          VERSION="${TAG#v}"
           SUMS=$(mktemp)
           # curl con -L OBLIGATORIO: los assets de releases redirigen a S3
           # (sin -L se descarga un fichero vacío y todo falla en falso).
           ok=0
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            if curl -fsSL "https://github.com/juansoler/bdr/releases/download/v${VERSION}/SHA256SUMS" -o "$SUMS"; then ok=1; break; fi
+            if curl -fsSL "https://github.com/juansoler/bdr/releases/download/${TAG}/SHA256SUMS" -o "$SUMS"; then ok=1; break; fi
             sleep 15
           done
           if [ "$ok" != 1 ] || [ ! -s "$SUMS" ]; then
@@ -274,9 +300,12 @@ jobs:
           done
 
       - name: Publicar en el tap juansoler/homebrew-bdr
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${DISPATCH_TAG#v}"
           if [ -z "${TAP_TOKEN:-}" ]; then
             echo "::warning::TAP_TOKEN no definido — fórmulas generadas pero el tap NO se actualiza. Crea el PAT fino (Contents: write sobre juansoler/homebrew-bdr) y añádelo como secreto."
             exit 0
@@ -298,5 +327,3 @@ jobs:
             git commit -m "bdr-agent y bdrctl v${VERSION}"
             git push
           fi
-        env:
-          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
