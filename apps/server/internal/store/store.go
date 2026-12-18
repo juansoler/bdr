@@ -970,6 +970,9 @@ func (s *State) AppendJobEvent(ev contracts.JobEvent) contracts.JobEvent {
 func (s *State) LeaseJobFor(agentID string, now time.Time, lease, _ time.Duration) *Job {
 	for _, j := range s.Jobs {
 		if (j.State == JobLeased || j.State == JobRunning) && j.LeaseUntil != nil && now.After(*j.LeaseUntil) {
+			if j.MaxAttempts > 0 && j.Attempts >= j.MaxAttempts {
+				continue
+			}
 			j.State = JobPending
 			j.LeaseUntil = nil
 			j.UpdatedAt = now

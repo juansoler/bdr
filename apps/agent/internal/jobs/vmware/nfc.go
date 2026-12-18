@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"io"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -206,6 +207,18 @@ func naturalLess(a, b string) bool {
 	return len(a[ia:]) < len(b[ib:])
 }
 
+type nfcDiskReadCloser struct {
+	io.Reader
+	closer io.Closer
+}
+
+func (r *nfcDiskReadCloser) Close() error {
+	if r.closer != nil {
+		return r.closer.Close()
+	}
+	return nil
+}
+
 // Open abre el flujo de descarga de un dispositivo (disco). Devuelve el
 // lector (raw o streamOptimized decodificado) y el tamaño del flujo.
 func (e *NFCExport) Open(ctx context.Context, dev *types.HttpNfcLeaseDeviceUrl) (io.Reader, int64, error) {
@@ -231,11 +244,24 @@ func (e *NFCExport) Open(ctx context.Context, dev *types.HttpNfcLeaseDeviceUrl) 
 		// Sin huella pero con el PEM del certificado: pin directo.
 		e.client.vim().SetThumbprint(u.Host, soapThumbprintFromPEM(dev.SslCertificate))
 	}
-	dl := &soap.Download{}
-	rc, size, err := e.client.vim().Download(ctx, u, dl)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, 0, Errorf(CodeNFC, "crear petición NFC: %v", err)
+	}
+	if ua := e.client.vim().UserAgent; ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	dlClient := e.client.vim().Client.Client
+	dlClient.Timeout = 0
+	res, err := dlClient.Do(req)
 	if err != nil {
 		return nil, 0, Classify(err, e.client.URL)
 	}
+	if res.StatusCode != http.StatusOK {
+		_ = res.Body.Close()
+		return nil, 0, Errorf(CodeNFC, "descarga NFC %s: %s", u.Path, res.Status)
+	}
+	rc, size := res.Body, res.ContentLength
 	reader, streamSize, _, err := OpenDiskStream(rc)
 	if err != nil {
 		_ = rc.Close()
@@ -244,7 +270,7 @@ func (e *NFCExport) Open(ctx context.Context, dev *types.HttpNfcLeaseDeviceUrl) 
 	if streamSize == 0 {
 		streamSize = size
 	}
-	return reader, streamSize, nil
+	return &nfcDiskReadCloser{Reader: reader, closer: rc}, streamSize, nil
 }
 
 // clientURLHost devuelve el host (sin puerto si es el defecto) del endpoint

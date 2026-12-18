@@ -263,3 +263,38 @@ func TestFutureStateRejected(t *testing.T) {
 		t.Fatal("esperaba rechazo de un estado más nuevo")
 	}
 }
+
+func TestLeaseJobForDoesNotRequeueExhaustedJob(t *testing.T) {
+	now := time.Now().UTC()
+	expired := now.Add(-1 * time.Minute)
+	st := NewState(now)
+	st.Jobs["exhausted"] = &Job{
+		ID:          "exhausted",
+		AgentID:     "agent-1",
+		State:       JobRunning,
+		Attempts:    1,
+		MaxAttempts: 1,
+		LeaseUntil:  &expired,
+		CreatedAt:   now.Add(-15 * time.Minute),
+	}
+	if got := st.LeaseJobFor("agent-1", now, 10*time.Minute, 2*time.Minute); got != nil {
+		t.Fatalf("expected nil for exhausted job, got %+v", got)
+	}
+	if st.Jobs["exhausted"].State != JobRunning {
+		t.Fatalf("expected exhausted job to remain JobRunning for scheduler expiration, got %s", st.Jobs["exhausted"].State)
+	}
+
+	st.Jobs["retryable"] = &Job{
+		ID:          "retryable",
+		AgentID:     "agent-1",
+		State:       JobRunning,
+		Attempts:    1,
+		MaxAttempts: 3,
+		LeaseUntil:  &expired,
+		CreatedAt:   now.Add(-10 * time.Minute),
+	}
+	got := st.LeaseJobFor("agent-1", now, 10*time.Minute, 2*time.Minute)
+	if got == nil || got.ID != "retryable" {
+		t.Fatalf("expected retryable job to be leased, got %+v", got)
+	}
+}

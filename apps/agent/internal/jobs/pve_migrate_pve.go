@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/juansoler/bdr/packages/contracts"
@@ -141,7 +142,13 @@ func (r *VMRunner) migratePVESendWithOpener(
 	pr, pw := io.Pipe()
 	pushErrCh := make(chan error, 1)
 	go func() {
-		pushErrCh <- stream.PushMigrateStream(ctx, payload.SessionID, pr)
+		perr := stream.PushMigrateStream(ctx, payload.SessionID, pr)
+		if perr != nil {
+			_ = pr.CloseWithError(perr)
+		} else {
+			_ = pr.Close()
+		}
+		pushErrCh <- perr
 	}()
 
 	sw, err := migratestream.NewWriter(pw, hdr)
@@ -433,19 +440,59 @@ func (r *VMRunner) migratePVERecvWithProvisioner(
 		return nil, err
 	}
 
-	progress(5, fmt.Sprintf("receiving disks into VM %d (%s)", vmid, finalName), 0)
-	var lastNotify time.Time
+	initMsg := fmt.Sprintf("receiving disks into VM %d (%s)", vmid, finalName)
+	progress(5, initMsg, 0)
+	var (
+		progMu     sync.Mutex
+		lastNotify = time.Now()
+		lastPct    = 5
+		lastMsg    = initMsg
+		lastDone   int64
+	)
+	recvKeepCtx, stopRecvKeep := context.WithCancel(ctx)
+	defer stopRecvKeep()
+	go func() {
+		t := time.NewTicker(60 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-recvKeepCtx.Done():
+				return
+			case <-t.C:
+				progMu.Lock()
+				idle := time.Since(lastNotify) >= 60*time.Second
+				pct, msg, done := lastPct, lastMsg, lastDone
+				if idle {
+					lastNotify = time.Now()
+				}
+				progMu.Unlock()
+				if idle {
+					progress(pct, msg, done)
+				}
+			}
+		}
+	}()
+
 	diskResults, rerr := rd.ReceiveAll(ctx, openDisk, func(diskIdx int, diskDone, totalDone int64) {
 		now := time.Now()
-		if lastNotify.IsZero() || now.Sub(lastNotify) >= 2*time.Second {
+		progMu.Lock()
+		if now.Sub(lastNotify) >= 2*time.Second {
 			lastNotify = now
 			pct := 10
 			if totalBytes > 0 {
 				pct = 5 + int((totalDone*90)/totalBytes)
 			}
-			progress(pct, fmt.Sprintf("receiving disk %d: %s / %s", diskIdx, humanBytes(totalDone), humanBytes(totalBytes)), totalDone)
+			msg := fmt.Sprintf("receiving disk %d: %s / %s", diskIdx, humanBytes(totalDone), humanBytes(totalBytes))
+			lastPct = pct
+			lastMsg = msg
+			lastDone = totalDone
+			progMu.Unlock()
+			progress(pct, msg, totalDone)
+			return
 		}
+		progMu.Unlock()
 	})
+	stopRecvKeep()
 	if rerr != nil {
 		destroy(rerr.Error())
 		code := "E_STREAM"

@@ -134,7 +134,13 @@ func (r *ImageRunner) migratePhysicalToPVESendWithOpener(
 	pr, pw := io.Pipe()
 	pushErrCh := make(chan error, 1)
 	go func() {
-		pushErrCh <- stream.PushMigrateStream(ctx, payload.SessionID, pr)
+		perr := stream.PushMigrateStream(ctx, payload.SessionID, pr)
+		if perr != nil {
+			_ = pr.CloseWithError(perr)
+		} else {
+			_ = pr.Close()
+		}
+		pushErrCh <- perr
 	}()
 
 	sw, err := migratestream.NewWriter(pw, hdr)

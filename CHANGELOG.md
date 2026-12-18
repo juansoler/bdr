@@ -4,6 +4,25 @@ Formato basado en Keep a Changelog; versionado semántico mientras el producto n
 
 ## [Sin publicar]
 
+## [0.28.3] - 2026-12-18
+
+### Corregido
+
+- **Migraciones directas (`vmware_migrate_pve.go`, `pve_migrate_pve.go`,
+  `image_migrate.go`):** cierre explícito de `pr` al terminar
+  `PushMigrateStream` para evitar deadlocks indefinidos en `pw.Write` cuando
+  el receptor o el relay fallan a mitad del stream.
+- **VMware NFC (`NFCExport.Open`):** eliminado el límite global de 5 minutos
+  (`http.Client.Timeout`) en descargas NFC mediante copia superficial del
+  cliente con `Timeout = 0`, y cierre real del `res.Body` al finalizar cada
+  disco (`nfcDiskReadCloser`).
+- **Proxmox (`MigratePVERecv`):** keepalive de progreso cada 60 s durante
+  `ReceiveAll` para evitar caducidades del lease de 10 min en pausas largas de
+  ZFS o cambios de disco.
+- **Servidor (`State.LeaseJobFor`):** los jobs con lease caducado que ya
+  agotaron sus intentos (`Attempts >= MaxAttempts`) dejan de devolverse a
+  `Pending` para que el scheduler los marque `Expired` (`E_LEASE_LOST`).
+
 ## [0.28.2] - 2026-12-18
 
 ### Corregido

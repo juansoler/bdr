@@ -385,3 +385,71 @@ func TestExecutorLocalSameAgentMigrationPropagatesRecvError(t *testing.T) {
 		t.Fatalf("expected E_VM_CREATE, got %s (%v)", code, err)
 	}
 }
+
+func TestExecutorLocalSameAgentMigrationRecvFailsMidStreamNoDeadlock(t *testing.T) {
+	exec := NewExecutor(&fakeRunner{}, logging.NewWithWriter(io.Discard, "error"))
+	pveRunner := NewVMRunner(t.TempDir(), logging.NewWithWriter(io.Discard, "error"))
+	// Disco de 2 MiB (> 256 KiB de bufio.Writer) para que pw.Write bloquee
+	// activamente si pr queda abierto tras fallar el receptor.
+	const diskSize = 2 * 1024 * 1024
+	mig := &fakeLocalErrorMigrator{
+		sendFn: func(ctx context.Context, stream MigrateStreamClient, prog func(int, string, int64)) (json.RawMessage, error) {
+			prep := &preparedPVEDisks{
+				Name:   "vm-deadlock",
+				Config: map[string]string{"name": "vm-deadlock"},
+				Disks:  []vmDisk{{Key: "scsi0", Volid: "local-lvm:vm-100-disk-0", Virtual: diskSize}},
+			}
+			return pveRunner.migratePVESendWithOpener(
+				ctx,
+				stream,
+				contracts.MigratePVESendJobPayload{InstanceID: "pve-1", VMID: 100, SessionID: "local-deadlock"},
+				prep,
+				func(context.Context, vmDisk) (io.ReadCloser, int64, func(), error) {
+					return io.NopCloser(bytes.NewReader(make([]byte, diskSize))), diskSize, func() {}, nil
+				},
+				prog,
+			)
+		},
+		recvFn: func(ctx context.Context, stream MigrateStreamClient, _ func(int, string, int64)) (json.RawMessage, error) {
+			rc, err := stream.PullMigrateStream(ctx, "local-deadlock")
+			if err != nil {
+				return nil, err
+			}
+			defer rc.Close()
+			rd, err := migratestream.NewReader(rc)
+			if err != nil {
+				return nil, err
+			}
+			rd.Close()
+			return nil, &CodeError{Code: "E_VM_CREATE", Message: "simulated write failure"}
+		},
+	}
+	exec.SetVMMigrator(mig)
+
+	payload, _ := json.Marshal(contracts.MigratePVESendJobPayload{
+		InstanceID: "pve-1",
+		VMID:       100,
+		SessionID:  "local-deadlock",
+		LocalRecv: &contracts.MigratePVERecvJobPayload{
+			InstanceID:    "pve-1",
+			TargetStorage: "local-lvm",
+			SessionID:     "local-deadlock",
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := exec.Execute(ctx, contracts.JobView{
+		ID:      "job-local-deadlock",
+		Type:    contracts.JobTypeMigratePVESend,
+		Payload: payload,
+	}, RunOptions{})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("migration deadlocked until timeout: %v", ctx.Err())
+	}
+	if code := ErrorCode(err); code != "E_VM_CREATE" {
+		t.Fatalf("expected E_VM_CREATE, got %s (%v)", code, err)
+	}
+}
