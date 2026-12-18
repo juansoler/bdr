@@ -109,6 +109,7 @@ func TestProxmoxOpsBackupAndRestoreBundleFlow(t *testing.T) {
 	_ = st.Update(context.Background(), func(s *store.State) error {
 		s.Storage["st-1"] = &store.StorageTarget{
 			ID: "st-1", Name: "fs-target", Kind: contracts.RepoKindFilesystem, Path: t.TempDir(), Enabled: true,
+			RepoReady: true, RepoPasswordEnc: api.Box.MustSeal("repo-pass"),
 		}
 		return nil
 	})
@@ -150,7 +151,11 @@ func TestProxmoxOpsBackupAndRestoreBundleFlow(t *testing.T) {
 		t.Fatalf("unexpected operation: %+v", op)
 	}
 
-	// Paso 1: BACKUP_PVE_HOST (debe ser el único job pendiente)
+	// Paso 1: BACKUP_PVE_HOST (debe ser el único job pendiente; y el agente sin plan asignado debe poder pedir credenciales)
+	credStatus, credBody := doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/repository-credentials?target=st-1", "key-src", nil)
+	if credStatus != http.StatusOK {
+		t.Fatalf("GET repository-credentials for BACKUP_PVE_HOST = %d %s", credStatus, credBody)
+	}
 	leaseAndComplete(t, ts.URL, "key-src", contracts.JobTypeBackupPVEHost, store.JobSucceeded, contracts.PVEHostBackupResult{
 		ManifestID: "m-host", ManifestKey: "backup/pve1/pve-host/manifest-host.json",
 		Node: "pve1", PVEVersion: "8.3.0", Bridges: []string{"vmbr0", "vmbr1"}, FilesCount: 10, BytesTotal: 4096,
@@ -198,6 +203,10 @@ func TestProxmoxOpsBackupAndRestoreBundleFlow(t *testing.T) {
 		t.Fatalf("expected 2 steps (host_config + qemu 100), got %d", restOp.TotalSteps)
 	}
 
+	credStatus, credBody = doJSON(t, http.MethodGet, ts.URL+"/api/v1/agent/repository-credentials?target=st-1", "key-dst", nil)
+	if credStatus != http.StatusOK {
+		t.Fatalf("GET repository-credentials for RESTORE_PVE_HOST = %d %s", credStatus, credBody)
+	}
 	leaseAndComplete(t, ts.URL, "key-dst", contracts.JobTypeRestorePVEHost, store.JobSucceeded, contracts.PVEHostRestoreResult{Node: "pve2"})
 	vmJob := leaseAndComplete(t, ts.URL, "key-dst", contracts.JobTypeRestoreVM, store.JobSucceeded, map[string]any{"vmid": 100})
 	var vmPayload contracts.RestoreVMJobPayload

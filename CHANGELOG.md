@@ -2,6 +2,17 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.30.2] - 2026-12-18
+
+### Corregido
+
+- **Proxmox (`handleTargetRepoCredentials` en `agent_api.go`):** autorizados
+  los jobs ad-hoc `BACKUP_PVE_HOST` y `RESTORE_PVE_HOST` para solicitar
+  credenciales del destino de almacenamiento (`GET /api/v1/agent/repository-credentials?target=...`)
+  mientras el job está activo, sin exigir que el agente del nodo PVE tenga un
+  plan de archivos/imagen asignado sobre ese destino (corrige el error
+  `403 E_FORBIDDEN` en backups y restauraciones de configuración de host PVE).
+
 ## [0.30.1] - 2026-12-18
 
 ### Añadido

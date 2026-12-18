@@ -1347,6 +1347,7 @@ func (s *Server) handleTargetRepoCredentials(w http.ResponseWriter, r *http.Requ
 				}
 				if j.Type != contracts.JobTypeBackupVM && j.Type != contracts.JobTypeRestoreVM &&
 					j.Type != contracts.JobTypeBackupLXC && j.Type != contracts.JobTypeRestoreLXC &&
+					j.Type != contracts.JobTypeBackupPVEHost && j.Type != contracts.JobTypeRestorePVEHost &&
 					j.Type != contracts.JobTypeSQLBackup && j.Type != contracts.JobTypeSQLRestore &&
 					j.Type != contracts.JobTypeSQLVerify && j.Type != contracts.JobTypeSQLCertBackup &&
 					j.Type != contracts.JobTypePGDump && j.Type != contracts.JobTypePGRestore &&
