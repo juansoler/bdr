@@ -118,6 +118,14 @@ para que cualquier corrección o feature llegue publicada.
   (automática, normalmente en horas; la primera versión de un maintainer
   nuevo puede ir a revisión manual). `choco install` falla con «package was
   not found» hasta entonces: no es un fallo del paquete.
+- Chocolatey (paquete nuevo en moderación): si el verificador automático falla,
+  CCR deja la versión en **`Waiting for Maintainer`** (no `Rejected`) e impide
+  subir otra versión distinta devolviendo un `403` enmascarado por Cloudflare.
+  Hay que hacer *self-reject* de la versión pendiente en su página de paquete
+  (o re-subir esa misma versión). Además, el SCM de Windows lee las variables
+  de entorno de un servicio del valor `REG_MULTI_SZ` `Environment` sobre
+  `HKLM\SYSTEM\CurrentControlSet\Services\<svc>`, nunca de una subclave
+  `\Environment`.
 - Un sentinela que el CI sustituye con `.Replace()` **no puede usarse también
   en el guard que comprueba su sustitución**: el Replace reescribe la
   comparación y el guard falla SIEMPRE (v0.29.0: «checksum no resuelto» con

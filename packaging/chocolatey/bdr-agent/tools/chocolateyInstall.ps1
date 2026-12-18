@@ -1,4 +1,4 @@
-# =============================================================================
+﻿# =============================================================================
 # chocolateyInstall.ps1 — paquete de Chocolatey del agente BDR.
 #
 # El binario NUNCA va embebido en el paquete: se descarga de la release de
@@ -63,11 +63,11 @@ if ($service) {
   }
 }
 
+New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
+
 Write-Host "== descargando bdr-agent-windows-amd64.exe (v$version)…"
 Get-ChocolateyWebFile -PackageName 'bdr-agent' -FileFullPath $agentExe `
   -Url $url -Checksum $checksum -ChecksumType 'sha256'
-
-New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
 
 # Enrolamiento (solo con /Server y /Token, y sin enrolamiento previo: un
 # re-enrolamiento crearía un EQUIPO NUEVO en el panel; para mover el equipo
@@ -103,8 +103,17 @@ if (-not (Get-Service bdr-agent -ErrorAction SilentlyContinue)) {
     -StartupType Automatic | Out-Null
 }
 $svcReg = 'HKLM:\SYSTEM\CurrentControlSet\Services\bdr-agent'
-if (-not (Test-Path "$svcReg\Environment")) { New-Item -Path $svcReg -Name 'Environment' -Force | Out-Null }
-Set-ItemProperty -Path "$svcReg\Environment" -Name 'BDR_NO_SELFUPDATE' -Value '1' -Type String
+# El SCM lee las variables de entorno del servicio del valor REG_MULTI_SZ
+# «Environment» directamente sobre la clave del servicio (no de una subclave).
+# Preservamos entradas previas (p. ej. BDR_SQL_STAGING, BDR_PG_PASSWORD) y
+# reemplazamos/añadimos BDR_NO_SELFUPDATE=1.
+$existingEnv = @()
+$envProp = Get-ItemProperty -Path $svcReg -Name 'Environment' -ErrorAction SilentlyContinue
+if ($envProp -and $null -ne $envProp.Environment) {
+  $existingEnv = @($envProp.Environment | Where-Object { $_ -and ($_ -notmatch '^BDR_NO_SELFUPDATE=') })
+}
+$newEnv = [string[]]($existingEnv + 'BDR_NO_SELFUPDATE=1')
+Set-ItemProperty -Path $svcReg -Name 'Environment' -Value $newEnv -Type MultiString
 sc.exe failure bdr-agent reset= 86400 actions= restart/5000/restart/10000/restart/300000 | Out-Null
 sc.exe description bdr-agent 'Agente BDR: heartbeat, copias de seguridad y restauración' | Out-Null
 

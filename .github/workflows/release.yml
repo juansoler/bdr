@@ -305,7 +305,8 @@ jobs:
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="${DISPATCH_TAG#v}"
+          TAG="${DISPATCH_TAG:-$GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
           if [ -z "${TAP_TOKEN:-}" ]; then
             echo "::warning::TAP_TOKEN no definido — fórmulas generadas pero el tap NO se actualiza. Crea el PAT fino (Contents: write sobre juansoler/homebrew-bdr) y añádelo como secreto."
             exit 0
