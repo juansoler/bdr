@@ -256,7 +256,7 @@
             <ul class="ticks">
               <li>Hybrid BIOS+UEFI ISO with NetBird and NTP sync</li>
               <li>Direct P2V restore to a new Proxmox VM</li>
-              <li>Native service: systemd, SCM or launchd</li>
+              <li>Native service (systemd, SCM, launchd) or via Chocolatey / Homebrew</li>
             </ul>
           </article>
         </div>
@@ -303,8 +303,8 @@
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">▣</span>
-            <h3>Proxmox VMs, LXC and P2V</h3>
-            <p>Direct backup via <code>qemu-nbd</code>/<code>vzdump</code> and automatic P2V creation of VMs from physical images with OVMF/SeaBIOS and vTPM.</p>
+            <h3>Full Proxmox VE, LXC &amp; P2V</h3>
+            <p>Direct backup of VMs (<code>qemu-nbd</code>), LXC (<code>vzdump</code>) and <strong>full or selective PVE nodes</strong> (<code>PVEBundle</code>: <code>/etc/pve</code>, users, firewall, remote storages, <code>config.db</code> + chosen guests). Safe layered restore with automatic rollback, direct PVE → PVE migration with storage &amp; bridge remapping, plus P2V VM creation with OVMF/SeaBIOS and vTPM.</p>
           </article>
           <article class="feature reveal">
             <span class="feature-ico" aria-hidden="true">⛁</span>
@@ -355,6 +355,21 @@
             <span class="feature-ico" aria-hidden="true">{}</span>
             <h3>OpenAPI 3.1 &amp; Go SDK</h3>
             <p>Machine-readable spec at <code>/api/v1/openapi.json</code>, self-hosted interactive viewer at <code>/api/docs</code>, RBAC token management in the panel and reusable Go client <code>packages/bdrclient</code>.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">⬡</span>
+            <h3>Package managers (Chocolatey &amp; Homebrew)</h3>
+            <p>Install <code>bdr-agent</code> on Windows (<code>choco install bdr-agent</code> with <code>/Server</code> and <code>/Token</code> in one step) and <code>bdr-agent</code> + <code>bdrctl</code> on macOS/Linux (<code>brew install juansoler/bdr/…</code>). Strict SHA-256 verification and <code>BDR_NO_SELFUPDATE=1</code> keep the package manager in charge of versions.</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">⬢</span>
+            <h3>Dokploy &amp; multi-arch Docker</h3>
+            <p>One-click deployment from the official <code>Dokploy/templates</code> catalog (<code>blueprints/bdr</code>) or with <code>docker-compose.prod.yml</code> (Caddy TLS, Kopia Repository Server and PostgreSQL) on a multi-arch GHCR image (<code>amd64</code>/<code>arm64</code>).</p>
+          </article>
+          <article class="feature reveal">
+            <span class="feature-ico" aria-hidden="true">⚿</span>
+            <h3>mTLS, RBAC, TOTP &amp; audit log</h3>
+            <p>Mandatory per-machine mTLS identity issued by an internal CA, sessions with RBAC and TOTP, personal <code>bdt_…</code> tokens with cascading revocation and a hash-chained audit log.</p>
           </article>
         </div>
 
@@ -519,7 +534,7 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
 ./bdrctl agents backup &lt;machine&gt; --watch
 ./bdrctl shell &lt;machine&gt;</code></pre>
             </div>
-            <p class="install-note">Binaries for Linux (<code>amd64</code>/<code>arm64</code>/<code>arm</code>), macOS and Windows. Manage tokens under <strong>Settings → API &amp; CLI</strong> and browse the OpenAPI viewer at <code>/api/docs</code>.</p>
+            <p class="install-note">Binaries for Linux (<code>amd64</code>/<code>arm64</code>/<code>arm</code>), macOS and Windows. On macOS and Linux you can also install it with <code>brew install juansoler/bdr/bdrctl</code>. Manage tokens under <strong>Settings → API &amp; CLI</strong> and browse the OpenAPI viewer at <code>/api/docs</code>.</p>
           </article>
 
           <article class="install reveal">
@@ -532,12 +547,13 @@ docker compose -f docker-compose.prod.yml up -d</code></pre>
               <pre><code id="cmd-pkg"># Windows (Chocolatey): install and enroll in one step
 choco install bdr-agent --params "'/Server:http://&lt;server&gt;:8080 /Token:&lt;TOKEN&gt;'"
 
-# macOS / Linux (Homebrew): install, enroll and start as a service
+# macOS / Linux (Homebrew): install CLI + agent, enroll and start
+brew install juansoler/bdr/bdrctl
 brew install juansoler/bdr/bdr-agent
 bdr-agent register --server http://&lt;server&gt;:8080 --token &lt;TOKEN&gt; --data-dir "$(brew --prefix)/var/bdr"
 brew services start juansoler/bdr/bdr-agent</code></pre>
             </div>
-            <p class="install-note">The binary is downloaded from the release and verified against its SHA-256. The agent's self-update stays disabled: versions move with <code>choco upgrade</code> / <code>brew upgrade</code>.</p>
+            <p class="install-note">The binary is downloaded from the release and verified against its SHA-256. The agent's self-update stays disabled: versions move with <code>choco upgrade</code> / <code>brew upgrade</code>. <a href="../docs/quick-start/package-managers/">Chocolatey &amp; Homebrew guide</a>.</p>
           </article>
         </div>
 

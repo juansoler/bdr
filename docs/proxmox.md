@@ -98,3 +98,22 @@ El manifiesto de imagen de un equipo físico (`Kind: image`) y el de una VM
 desplegar un equipo físico dentro de un volumen de VM (P2V) y viceversa.
 El hallazgo G0.5 se mantiene: efidisk y tpmstate se mueven como copias
 completas junto a los discos de datos.
+
+## 6. Backup completo de PVE, Bundles y Migración directa PVE → PVE (v0.30.0+)
+
+- **Configuración del nodo (`BACKUP_PVE_HOST` / `RESTORE_PVE_HOST`, `Kind: pve_host`):**
+  captura `/etc/pve`, secretos `/etc/pve/priv/storage/*.pw`, ficheros de red y
+  sistema (`/etc/network/interfaces*`, `fstab`, `modprobe.d`, crontabs) y
+  `config.db` vía `sqlite3 .backup`. La restauración crea rollback previo en
+  `/var/backups/`, aplica solo capas portables (usuarios/ACLs, firewall
+  adaptado al nodo destino, datacenter, *merge* seguro de storages remotos sin
+  tocar locales, SDN) y deja red/sistema/`corosync.conf` en
+  `/var/backups/bdr-pve-restore/<op-id>/`.
+- **Bundles (`PVEBundle`) y selección múltiple:** desde **Proxmox → Backup PVE…**
+  se agrupa la configuración del host con todas o las VMs/LXCs seleccionadas y se
+  restaura en el mismo PVE o en un PVE nuevo vacío con remapeo de storages
+  (`StorageMap`), puentes (`BridgeMap`) y política de VMID (`preserve_or_auto`).
+- **Migración directa PVE → PVE (`PVEOperation`):** orquesta secuencialmente por
+  `MigrateRelay` en memoria la configuración del host, VMs QEMU y contenedores
+  LXC (`MIGRATE_LXC_SEND` / `MIGRATE_LXC_RECV`) con soporte de cancelación y
+  reintento de pasos fallidos.

@@ -1,6 +1,6 @@
 ---
 title: "Proxmox VE & PBS"
-description: "Back up Proxmox VE VMs and LXC containers with the node agent: qemu-nbd and vzdump+zstd, S3/SMB/local destinations, in-place or new restores."
+description: "Back up Proxmox VE VMs, LXC containers and full PVE node configurations (PVEBundle), restore onto a new empty PVE with layered safety and storage/bridge remapping, or migrate directly PVE-to-PVE."
 sidebar:
   order: 4
 ---
@@ -24,6 +24,7 @@ orchestrated against PBS instead.
 |---|---|---|
 | qemu VM | `pvesm path` + read-only `qemu-nbd` connect, 64 MiB segments with SHA-256 | The VM stays powered on; the read is snapshot-consistent with the volume at that instant (crash-consistent) |
 | LXC container | `vzdump --stdout --mode snapshot` (falls back to `stop` when the storage cannot snapshot), zstd compression in flight | The archive streams straight to the destination; no local dump file |
+| PVE host config | `tar.zst` of `/etc/pve`, `/etc/network/interfaces*`, `fstab`, `modprobe.d`, crontabs + `sqlite3 .backup` of `config.db` (`Kind: pve_host`) | Segmented & SHA-256 verified; restored in safe layers with automatic pre-restore rollback |
 | PBS datastore | The control plane calls `vzdump` with a PBS storage; catalogs snapshots and runs verify/prune/gc | The data path is node → PBS; the control plane only orchestrates |
 
 ### What the agent captures for a VM
@@ -144,6 +145,65 @@ physical machine into a new one — and the other way around:
 
 The full picture — image capture, the rescue ISO as the universal fallback and
 the restore routes — is in [Bare metal & rescue ISO](/bdr/docs/workloads/bare-metal/).
+
+## Full PVE node backup, bundles & PVE → PVE migration
+
+Beyond single-guest backups, BDR can back up, restore and directly migrate an
+**entire Proxmox VE node** — its host configuration plus either all guests or a
+selection of VMs and LXC containers.
+
+### Full or selective PVE backup (`PVEBundle`)
+
+From **Proxmox**, use the checkboxes on the VM/LXC table (or leave all
+selected) and click **Backup PVE…** to create a `PVEBundle` orchestrated
+sequentially (`PVEOperation`):
+
+- **Host configuration (`BACKUP_PVE_HOST`):** captures `/etc/pve` (`datacenter.cfg`,
+  `user.cfg`, `domains.cfg`, `tfa.cfg`, `storage.cfg`, `firewall/`, `sdn/`,
+  `jobs.cfg`, `nodes/<node>/`), optional storage secrets (`/etc/pve/priv/storage/*.pw`),
+  system files (`/etc/network/interfaces*`, `hosts`, `fstab`, `modprobe.d`,
+  crontabs), and a consistent snapshot of `/var/lib/pve-cluster/config.db` via
+  `sqlite3 .backup`.
+- **Selected guests:** backs up each selected QEMU VM (`BACKUP_VM`) and LXC
+  container (`BACKUP_LXC`) one by one and links all restore points into the
+  bundle.
+
+### Restoring onto a new empty PVE (layered & safe)
+
+Overwriting `/etc/network/interfaces` or `config.db` blindly on a new node with
+different NICs or hostname would break management connectivity. From **Bundles →
+Restore to PVE…**, BDR applies host configuration in **safe layers**:
+
+- **Automatic pre-restore rollback:** before changing `/etc/pve` on the target,
+  the agent saves a rollback tarball in `/var/backups/bdr-pve-pre-restore-<ts>.tar.zst`.
+- **Selectable portable layers:** users/ACLs (`user.cfg`, `domains.cfg`, `tfa.cfg`),
+  firewall (`cluster.fw`, `nodes/<src>/host.fw` adapted to `nodes/<dst>/host.fw`,
+  and `<vmid>.fw` remapped if needed), datacenter settings, SDN, and PVE `jobs.cfg`.
+- **Safe remote storage merge:** `nfs`, `cifs`, `pbs`, `iscsi`, `cephfs`/`rbd`
+  definitions (and their `.pw` secrets) are merged into `/etc/pve/storage.cfg`
+  only if absent, leaving destination local storages (`local`, `local-lvm`,
+  `local-zfs`) untouched.
+- **System & network staging:** `/etc/network/interfaces`, `fstab`, `corosync.conf`
+  and `config.db` are placed in `/var/backups/bdr-pve-restore/<op-id>/` for
+  manual review without disrupting the target node's management IP.
+- **Storage, bridge & VMID remapping:** map source storages (`DATA1 → local-lvm`)
+  and bridges (`vmbr1 → vmbr0`), and choose the VMID policy (`preserve_or_auto`
+  by default, `preserve_or_fail`, or `auto`). Restored machines stay powered off
+  by default (with optional **Start after completion** and **Disconnect NICs (`link_down`)**).
+
+### Direct PVE → PVE migration
+
+From **Proxmox → Migrate PVE…**, you can migrate host configuration layers and
+selected QEMU VMs and LXC containers directly from a source PVE to a target PVE
+without intermediate backup storage:
+
+- Streams through `bdr-control`'s in-memory `MigrateRelay` (0 bytes written to
+  the server disk) with SHA-256 verification for host config
+  (`MIGRATE_PVE_HOST_SEND`/`RECV`), QEMU VMs (`MIGRATE_PVE_SEND`/`RECV`) and LXC
+  containers (`MIGRATE_LXC_SEND`/`RECV`).
+- Executes sequentially step by step (`PVEOperation`), creating each relay
+  session on demand, with live progress, **Cancel**, and **Retry failed**
+  support.
 
 :::note[Application-consistent VM backups]
 NBD reads are crash-consistent. Quiescing the guest filesystem through the PVE

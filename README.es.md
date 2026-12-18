@@ -71,7 +71,7 @@ diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
 | **Servidor** | Binario único con API REST, panel web embebido bilingüe (EN/ES), mTLS y logs JSON | ✅ |
 | **Imagen completa y VSS** | Captura Windows VSS en vivo preservando GPT/MBR/ESP/MSR/WinRE, exclusión de carpetas por bitmap NTFS (ceros en subida + poda al restaurar) y streams dispersos de 4/16 MiB con SHA-256 | ✅ |
 | **ISO oficial de rescate** | ISO híbrida BIOS+UEFI con NetBird VPN, sincronización NTP para S3, asistente interactivo (`bdr-agent rescue`), verificación física SHA-256 (omisible con `ESC`) y reparación automática de arranque UEFI/NVRAM | ✅ |
-| **Proxmox y P2V** | Backup/restauración directa de VMs (`qemu-nbd`) y LXC (`vzdump` + zstd) a S3/SMB/local (`in_place` / `new`), más **creación y restauración P2V** desde imágenes físicas/VSS con OVMF/SeaBIOS y vTPM | ✅ |
+| **Proxmox y P2V** | Backup/restauración directa de VMs (`qemu-nbd`) y LXC (`vzdump` + zstd) a S3/SMB/local (`in_place` / `new`); **backup completo o selectivo de nodo PVE (`PVEBundle`)** con configuración del host (`/etc/pve`, usuarios/ACLs, firewall, storages remotos, `config.db`) + selección de VMs/LXCs; **restauración segura por capas** en un PVE nuevo vacío (rollback previo automático, *merge* seguro de storages remotos, `/etc/network/interfaces` en staging sin cortar la IP de gestión, remapeo de storages y puentes `vmbr*`, política de VMID `preserve_or_auto`); **migración directa PVE → PVE** (configuración del host + QEMU + LXC vía `MigrateRelay` en memoria); más **creación y restauración P2V** desde imágenes físicas/VSS con OVMF/SeaBIOS y vTPM | ✅ |
 | **VMware ESXi/vCenter** | Backup completo e **incremental por CBT** (VM encendida o apagada, consistencia crash/aplicación) por la API de vSphere sin instalar nada en el host; restauración a VM nueva o **in situ** con intercambio atómico de discos y rollback; restore cross-vCenter; planes programados con alertas de RPO (restauraciones/migraciones con **vTPM** requieren **vCenter con Key Provider configurado**, no soportado en ESXi standalone) | ✅ |
 | **S3 Object Lock y reanudación** | Subida multipart compatible con Ceph RGW / Hetzner, retención `GOVERNANCE`, sin límite global de 24 h y reanudación entre días reutilizando segmentos por clave y SHA-256 | ✅ |
 | **Backup de archivos** | Kopia real: incremental, dedup por contenido, compresión zstd, cifrado en cliente | ✅ |
@@ -81,6 +81,7 @@ diferencias de diseño: **código 100 % auditable**, **estándares abiertos** y
 | **Pantalla y terminal** | Consola y terminal remotas en el navegador (tiles JPEG estilo MeshCentral, helper nativo en Windows) | ✅ |
 | **CLI `bdrctl` y API OpenAPI 3.1** | CLI multiplataforma (`linux`/`macOS`/`Windows`) con perfiles, login por token o email/password/TOTP, `jobs watch` por SSE, terminal remota interactiva (`bdrctl shell`), `bdrctl api` y autocompletado; especificación `/api/v1/openapi.{json,yaml}`, visor autohospedado `/api/docs`, gestión de tokens en **Ajustes → API y CLI** y SDK Go (`packages/bdrclient`) | ✅ |
 | **Agentes** | Enrolamiento con token de un solo uso, inventario (discos, firmware/Secure Boot/TPM, BitLocker/LUKS), auto-actualización verificada | ✅ |
+| **Gestores de paquetes** | Paquete oficial de Chocolatey (`bdr-agent` para Windows con enrolamiento en un paso `/Server`/`/Token` y servicio SCM) y tap de Homebrew `juansoler/bdr` (`bdr-agent` y `bdrctl` en macOS/Linux con `brew services`), verificación estricta SHA-256 contra la release y `BDR_NO_SELFUPDATE=1` | ✅ |
 | **Programación** | Planes con cron, ventanas de horario, retención GFS, grupos con jerarquía | ✅ |
 | **Seguridad** | mTLS obligatorio de agentes, RBAC + sesiones + TOTP, tokens de API (`bdt_...`) y tokens personales *self-service* con revocación en cascada, auditoría encadenada, secretos cifrados AES-256-GCM | ✅ |
 | **Alertas** | Deduplicación, webhook firmado, email con reintentos | ✅ |
@@ -204,6 +205,31 @@ curl -fsSL "https://bdr.example/api/v1/download/installer/linux-amd64/<TOKEN>" -
 # Windows — PowerShell como administrador
 irm "https://bdr.example/api/v1/download/installer/windows-amd64/<TOKEN>.ps1" | iex
 ```
+
+<details>
+<summary>📦 Gestores de paquetes: Chocolatey / Homebrew</summary>
+
+```powershell
+# Windows (Chocolatey) — instala y enrola en un paso
+choco install bdr-agent --params "'/Server:http://bdr.example:8080 /Token:<TOKEN>'"
+```
+
+```bash
+# macOS / Linux (tap de Homebrew) — instala, enrola y arranca como servicio
+brew install juansoler/bdr/bdrctl    # CLI para operar el plano de control
+brew install juansoler/bdr/bdr-agent
+bdr-agent register --server http://bdr.example:8080 --token <TOKEN> --data-dir "$(brew --prefix)/var/bdr"
+brew services start juansoler/bdr/bdr-agent
+```
+
+Las instalaciones gestionadas por paquete desactivan la auto-actualización del
+agente (`BDR_NO_SELFUPDATE=1`): la versión se actualiza con `choco upgrade
+bdr-agent` / `brew upgrade bdr-agent bdrctl`, nunca por el propio binario.
+Consulta la [guía de Chocolatey y Homebrew](https://juansoler.github.io/bdr/docs/es/quick-start/package-managers/)
+para parámetros, actualizaciones y detalles; los instaladores *one-liner* siguen
+siendo la vía recomendada para flotas gestionadas.
+
+</details>
 
 El agente se enrola con mTLS, publica heartbeat e inventario, y aparece en el
 panel. Lanza un **backup ahora** y verifica que el restore point es
@@ -342,7 +368,7 @@ incluido.
 
 Además del panel web, BDR se puede operar íntegramente desde consola, scripts y CI/CD con **`bdrctl`** y la API REST documentada:
 
-- **Descarga o compilación:** descarga `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` o `bdrctl-windows-amd64.exe` desde las [releases](https://github.com/juansoler/bdr/releases) (verificado en `SHA256SUMS`), o compílalo con `make build` (`./bin/bdrctl`).
+- **Descarga, paquete o compilación:** instala en macOS/Linux con `brew install juansoler/bdr/bdrctl`, descarga `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` o `bdrctl-windows-amd64.exe` desde las [releases](https://github.com/juansoler/bdr/releases) (verificado en `SHA256SUMS`), o compílalo con `make build` (`./bin/bdrctl`).
 - **Autenticación y perfiles:** soporta tokens RBAC (`bdt_...` generados en **Ajustes → API y CLI**), variables de entorno (`BDR_URL`, `BDR_TOKEN`) o login interactivo con email, contraseña y TOTP (`POST /api/v1/auth/tokens`), guardado en `~/.config/bdr/config.json` (`0600`) y revocable con `bdrctl logout --revoke`.
 - **OpenAPI 3.1 y SDK Go:** cada servidor expone `/api/v1/openapi.json`, `/api/v1/openapi.yaml` y un visor interactivo autohospedado en `/api/docs` (sin CDNs externos). El cliente Go reutilizable vive en [`packages/bdrclient`](packages/bdrclient).
 

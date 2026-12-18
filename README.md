@@ -71,7 +71,7 @@ workload cost**.
 | **Server** | Single binary with REST API, bilingual embedded web panel (EN/ES), mTLS and JSON logs | ✅ |
 | **Full image & VSS** | Live Windows VSS disk capture preserving GPT/MBR/ESP/MSR/WinRE, NTFS bitmap folder exclusion (zeroed on upload + pruned on restore), sparse 4/16 MiB SHA-256 streams | ✅ |
 | **Official Rescue ISO** | Single-session BIOS+UEFI hybrid ISO with NetBird VPN, NTP clock sync for S3, interactive TUI (`bdr-agent rescue`), physical SHA-256 verification (skippable with `ESC`), and automatic UEFI/NVRAM boot repair | ✅ |
-| **Proxmox & P2V** | Direct VM (`qemu-nbd`) and LXC (`vzdump` + zstd) backup/restore (`in_place` / `new`) to S3/SMB/local, plus one-click **P2V VM creation** from physical/VSS images with OVMF/SeaBIOS & vTPM | ✅ |
+| **Proxmox & P2V** | Direct VM (`qemu-nbd`) and LXC (`vzdump` + zstd) backup/restore (`in_place` / `new`) to S3/SMB/local; **full or selective PVE node backup (`PVEBundle`)** capturing host config (`/etc/pve`, users/ACLs, firewall, remote storages, `config.db`) + selected VMs/LXCs; **safe layered restore** onto a new empty PVE (auto rollback, safe remote storage merge, `/etc/network/interfaces` staged without breaking management IP, storage & `vmbr*` bridge remapping, `preserve_or_auto` VMID policy); **direct PVE → PVE streaming migration** (host config + QEMU + LXC via in-memory `MigrateRelay`); plus one-click **P2V VM creation** from physical/VSS images with OVMF/SeaBIOS & vTPM | ✅ |
 | **VMware ESXi/vCenter** | Full and **CBT incremental** backup (powered on or off, crash/application-consistent) via the vSphere API with nothing installed on the host; restore to a new VM or atomic **in-place** disk swap with rollback; cross-vCenter restore; scheduled plans with RPO alerts (restores and migrations with **vTPM** require **vCenter with a configured Key Provider** — not possible against standalone ESXi) | ✅ |
 | **S3 Object Lock & Resume** | Ceph RGW / Hetzner-compatible multipart uploads, `GOVERNANCE` Object Lock, per-attempt timeouts (no 24h cap), and cross-day resume reusing existing objects by key & SHA-256 | ✅ |
 | **File backup** | Real Kopia: incremental, content-defined dedup, zstd compression, client-side encryption | ✅ |
@@ -81,6 +81,7 @@ workload cost**.
 | **Screen & terminal** | Remote console and interactive terminal in the browser (JPEG tiles à la MeshCentral, native helper on Windows) | ✅ |
 | **`bdrctl` CLI & OpenAPI 3.1 API** | Cross-platform CLI (`linux`/`macOS`/`Windows`) with profiles, token or email/password/TOTP login, live `jobs watch` over SSE, interactive remote terminal (`bdrctl shell`), `bdrctl api` and shell completion; `/api/v1/openapi.{json,yaml}` spec, self-hosted `/api/docs` viewer, token management in **Settings → API & CLI** and Go SDK (`packages/bdrclient`) | ✅ |
 | **Agents** | Single-use token enrollment, inventory (disks, firmware/Secure Boot/TPM, BitLocker/LUKS), verified self-update | ✅ |
+| **Package managers** | Official Chocolatey package (`bdr-agent` for Windows with one-step `/Server`/`/Token` enrollment and SCM service) and Homebrew tap `juansoler/bdr` (`bdr-agent` & `bdrctl` for macOS/Linux with `brew services`), strict SHA-256 verification against releases and `BDR_NO_SELFUPDATE=1` | ✅ |
 | **Scheduling** | Cron plans, schedule windows, GFS retention, groups with hierarchy | ✅ |
 | **Security** | Mandatory agent mTLS, RBAC + sessions + TOTP, RBAC API tokens (`bdt_...`) and self-service personal tokens with cascading revocation, hash-chained audit log, AES-256-GCM encrypted secrets | ✅ |
 | **Alerts** | Deduplication, signed webhook, email with retries | ✅ |
@@ -223,8 +224,10 @@ brew services start juansoler/bdr/bdr-agent
 
 Package-managed installs ship with the agent's self-update disabled
 (`BDR_NO_SELFUPDATE=1`): the version is upgraded with `choco upgrade
-bdr-agent` / `brew upgrade`, never by the binary itself. The one-liner
-installers remain the recommended path for managed fleets.
+bdr-agent` / `brew upgrade bdr-agent bdrctl`, never by the binary itself.
+See the [Chocolatey & Homebrew guide](https://juansoler.github.io/bdr/docs/quick-start/package-managers/)
+for parameters, upgrades and caveats; the one-liner installers remain the
+recommended path for managed fleets.
 
 </details>
 
@@ -366,7 +369,7 @@ another machine.
 
 Alongside the web panel, BDR can be operated end-to-end from the terminal, scripts and CI/CD using **`bdrctl`** and the documented REST API:
 
-- **Download or build:** grab `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` or `bdrctl-windows-amd64.exe` from [releases](https://github.com/juansoler/bdr/releases) (checksummed in `SHA256SUMS`), or build locally with `make build` (`./bin/bdrctl`).
+- **Download, package or build:** install on macOS/Linux with `brew install juansoler/bdr/bdrctl`, grab `bdrctl-linux-amd64`, `bdrctl-darwin-arm64` or `bdrctl-windows-amd64.exe` from [releases](https://github.com/juansoler/bdr/releases) (checksummed in `SHA256SUMS`), or build locally with `make build` (`./bin/bdrctl`).
 - **Auth & profiles:** supports RBAC API tokens (`bdt_...` created in **Settings → API & CLI**), environment variables (`BDR_URL`, `BDR_TOKEN`) or interactive email + password + TOTP login (`POST /api/v1/auth/tokens`), stored in `~/.config/bdr/config.json` (`0600`) and revocable via `bdrctl logout --revoke`.
 - **OpenAPI 3.1 & Go SDK:** every server exposes `/api/v1/openapi.json`, `/api/v1/openapi.yaml` and a self-hosted interactive viewer at `/api/docs` (no external CDNs). The reusable Go client lives in [`packages/bdrclient`](packages/bdrclient).
 
