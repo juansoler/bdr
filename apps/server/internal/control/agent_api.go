@@ -749,6 +749,9 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupLXC {
 				s.recordLXCRestorePoint(st, j, now)
 			}
+			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeBackupPVEHost {
+				s.recordPVEHostRestorePoint(st, j, now)
+			}
 			if req.State == store.JobSucceeded && j.Type == contracts.JobTypeSQLBackup {
 				sqlCertAlert = s.recordSQLRestorePoint(st, j, now)
 			}
@@ -779,12 +782,19 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 			(finished.Type == contracts.JobTypeMigratePVESend ||
 				finished.Type == contracts.JobTypeMigratePVERecv ||
 				finished.Type == contracts.JobTypeMigrateVMwareToPVESend ||
-				finished.Type == contracts.JobTypeMigratePhysicalToPVESend) {
+				finished.Type == contracts.JobTypeMigratePhysicalToPVESend ||
+				finished.Type == contracts.JobTypeMigrateLXCSend ||
+				finished.Type == contracts.JobTypeMigrateLXCRecv ||
+				finished.Type == contracts.JobTypeMigratePVEHostSend ||
+				finished.Type == contracts.JobTypeMigratePVEHostRecv) {
 			reason := "el job pareja terminó en estado " + req.State
 			if req.ErrorMessage != "" {
 				reason += ": " + req.ErrorMessage
 			}
 			s.cancelMigratePeer(r.Context(), jobID, reason)
+		}
+		if finished != nil {
+			s.onJobCompletedForPVEOperation(r.Context(), finished)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -963,6 +973,43 @@ func (s *Server) recordLXCRestorePoint(st *store.State, j *store.Job, now time.T
 	st.RestorePoints[id] = rp
 	s.Logger.Info("punto de restauración de LXC registrado", "job_id", j.ID,
 		"vmid", result.VMID, "manifest", result.ManifestKey)
+}
+
+// recordPVEHostRestorePoint registra el punto de restauración de configuración
+// de un nodo Proxmox VE (Kind "pve_host").
+func (s *Server) recordPVEHostRestorePoint(st *store.State, j *store.Job, now time.Time) {
+	var payload contracts.BackupPVEHostJobPayload
+	if err := json.Unmarshal(j.Payload, &payload); err != nil {
+		s.Logger.Warn("payload de BACKUP_PVE_HOST no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	var result contracts.PVEHostBackupResult
+	if err := json.Unmarshal(j.Result, &result); err != nil {
+		s.Logger.Warn("resultado de BACKUP_PVE_HOST no interpretable", "job_id", j.ID, "error", err.Error())
+		return
+	}
+	if result.ManifestKey == "" {
+		s.Logger.Warn("BACKUP_PVE_HOST sin manifiesto", "job_id", j.ID)
+		return
+	}
+	rootSHA := result.ArchiveSHA256
+	if rootSHA == "" {
+		rootSHA = result.ManifestSHA256
+	}
+	id, _ := newID()
+	st.RestorePoints[id] = &store.RestorePoint{
+		ID: id, AgentID: j.AgentID, JobID: j.ID,
+		Kind:       "pve_host",
+		SnapshotID: result.ManifestKey, TargetID: payload.StorageTargetID,
+		SourcePath: fmt.Sprintf("pve/%s/host", payload.InstanceID),
+		SourceHost: result.Node,
+		CreatedAt:  now, StartTime: now, EndTime: now,
+		SizeBytes:   result.BytesTotal,
+		VerifyState: contracts.VerifyNone,
+		RootSHA256:  rootSHA,
+	}
+	s.Logger.Info("punto de restauración de configuración PVE registrado", "job_id", j.ID,
+		"node", result.Node, "manifest", result.ManifestKey)
 }
 
 // recordSQLRestorePoint registra el punto de restauración de un backup SQL

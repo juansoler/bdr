@@ -289,6 +289,9 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 
 	// Evaluar cumplimiento RPO de planes activos y auto-resolver si se recuperó.
 	s.evaluateRPOAlerts(ctx, now)
+
+	// Salvaguarda: avanzar operaciones PVE activas si algún job expiró por lease.
+	s.reconcilePVEOperations(ctx)
 }
 
 func planEnabled(st *store.State, planID string) bool {

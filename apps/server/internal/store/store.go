@@ -498,6 +498,74 @@ type PVEInstance struct {
 	AgentID string `json:"AgentID,omitempty"`
 }
 
+// PVEBundleGuest representa una VM o LXC capturada dentro de un PVEBundle.
+type PVEBundleGuest struct {
+	VMID           int      `json:"VMID"`
+	Name           string   `json:"Name"`
+	Type           string   `json:"Type"` // qemu | lxc
+	Node           string   `json:"Node,omitempty"`
+	RestorePointID string   `json:"RestorePointID,omitempty"`
+	SizeBytes      int64    `json:"SizeBytes,omitempty"`
+	Status         string   `json:"Status"` // pending | succeeded | failed
+	Error          string   `json:"Error,omitempty"`
+	SourceStorages []string `json:"SourceStorages,omitempty"`
+	SourceBridges  []string `json:"SourceBridges,omitempty"`
+}
+
+// PVEBundle agrupa el backup de configuración del nodo PVE y sus VMs/LXCs.
+type PVEBundle struct {
+	ID                 string                        `json:"ID"`
+	InstanceID         string                        `json:"InstanceID"`
+	InstanceName       string                        `json:"InstanceName,omitempty"`
+	Node               string                        `json:"Node,omitempty"`
+	StorageTargetID    string                        `json:"StorageTargetID"`
+	OperationID        string                        `json:"OperationID,omitempty"`
+	Status             string                        `json:"Status"` // running | complete | partial | failed
+	HostRestorePointID string                        `json:"HostRestorePointID,omitempty"`
+	PVEVersion         string                        `json:"PVEVersion,omitempty"`
+	SourceBridges      []string                      `json:"SourceBridges,omitempty"`
+	SourceStorages     []contracts.PVEStorageSummary `json:"SourceStorages,omitempty"`
+	Guests             []PVEBundleGuest              `json:"Guests"`
+	TotalBytes         int64                         `json:"TotalBytes"`
+	CreatedAt          time.Time                     `json:"CreatedAt"`
+	CreatedBy          string                        `json:"CreatedBy,omitempty"`
+}
+
+// PVEOperationStep describe un paso secuencial de una PVEOperation.
+type PVEOperationStep struct {
+	ID             string     `json:"ID"`
+	Kind           string     `json:"Kind"` // host_config | qemu | lxc
+	VMID           int        `json:"VMID,omitempty"`
+	Name           string     `json:"Name,omitempty"`
+	State          string     `json:"State"` // pending | running | succeeded | failed | canceled | skipped
+	JobID          string     `json:"JobID,omitempty"`
+	RecvJobID      string     `json:"RecvJobID,omitempty"`
+	SessionID      string     `json:"SessionID,omitempty"`
+	RestorePointID string     `json:"RestorePointID,omitempty"`
+	TargetVMID     int        `json:"TargetVMID,omitempty"`
+	Error          string     `json:"Error,omitempty"`
+	StartedAt      *time.Time `json:"StartedAt,omitempty"`
+	FinishedAt     *time.Time `json:"FinishedAt,omitempty"`
+}
+
+// PVEOperation orquesta backup_bundle, restore_bundle o migrate_pve paso a paso.
+type PVEOperation struct {
+	ID               string             `json:"ID"`
+	Kind             string             `json:"Kind"` // backup_bundle | restore_bundle | migrate_pve
+	SourceInstanceID string             `json:"SourceInstanceID,omitempty"`
+	TargetInstanceID string             `json:"TargetInstanceID,omitempty"`
+	StorageTargetID  string             `json:"StorageTargetID,omitempty"`
+	BundleID         string             `json:"BundleID,omitempty"`
+	State            string             `json:"State"` // pending | running | succeeded | partial | failed | canceled
+	ContinueOnError  bool               `json:"ContinueOnError"`
+	Options          json.RawMessage    `json:"Options,omitempty"`
+	Steps            []PVEOperationStep `json:"Steps"`
+	CreatedAt        time.Time          `json:"CreatedAt"`
+	UpdatedAt        time.Time          `json:"UpdatedAt"`
+	FinishedAt       *time.Time         `json:"FinishedAt,omitempty"`
+	CreatedBy        string             `json:"CreatedBy,omitempty"`
+}
+
 // VMwareBackupMeta guarda lo propio de un punto de restauración VMware
 // (Kind "vmware"): identidad de la VM, tipo de backup y cadena incremental.
 type VMwareBackupMeta struct {
@@ -722,6 +790,8 @@ type State struct {
 	RepoCreds         map[string]*RepoCredential          `json:"repository_credentials"`
 	Schedule          map[string]*ScheduleEntry           `json:"schedule"`
 	PVE               map[string]*PVEInstance             `json:"proxmox_instances"`
+	PVEBundles        map[string]*PVEBundle               `json:"pve_bundles,omitempty"`
+	PVEOperations     map[string]*PVEOperation            `json:"pve_operations,omitempty"`
 	VMware            map[string]*VMwareInstance          `json:"vmware_instances,omitempty"`
 	VMwareInventories map[string]*VMwareInventorySnapshot `json:"vmware_inventories,omitempty"`
 	VMwarePlans       map[string]*VMwarePlan              `json:"vmware_plans,omitempty"`
@@ -795,6 +865,12 @@ func (s *State) ensureMaps() {
 	}
 	if s.PVE == nil {
 		s.PVE = map[string]*PVEInstance{}
+	}
+	if s.PVEBundles == nil {
+		s.PVEBundles = map[string]*PVEBundle{}
+	}
+	if s.PVEOperations == nil {
+		s.PVEOperations = map[string]*PVEOperation{}
 	}
 	if s.VMware == nil {
 		s.VMware = map[string]*VMwareInstance{}

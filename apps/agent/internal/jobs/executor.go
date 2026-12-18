@@ -156,6 +156,35 @@ type Executor struct {
 	// vmMigrator: migración directa de VMs Proxmox (opcional; por defecto
 	// si vmRunner implementa VMMigrator se usa automáticamente).
 	vmMigrator VMMigrator
+	// pveHostOp: backup/restore de configuración de nodo PVE y migración LXC.
+	pveHostOp PVEHostOperator
+}
+
+// PVEHostOperator ejecuta backup/restore de configuración de nodo PVE y
+// migración directa de contenedores LXC.
+type PVEHostOperator interface {
+	BackupPVEHost(ctx context.Context, creds *contracts.RepositoryCredentials,
+		payload contracts.BackupPVEHostJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	RestorePVEHost(ctx context.Context, creds *contracts.RepositoryCredentials,
+		payload contracts.RestorePVEHostJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigratePVEHostSend(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigratePVEHostSendJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigratePVEHostRecv(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigratePVEHostRecvJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigrateLXCSend(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigrateLXCSendJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+	MigrateLXCRecv(ctx context.Context, stream MigrateStreamClient,
+		payload contracts.MigrateLXCRecvJobPayload, progress func(percent int, msg string, bytesDone int64)) (json.RawMessage, error)
+}
+
+func (e *Executor) pveHostOperator() PVEHostOperator {
+	if e.pveHostOp != nil {
+		return e.pveHostOp
+	}
+	if op, ok := e.vmRunner.(PVEHostOperator); ok {
+		return op
+	}
+	return nil
 }
 
 // VMMigrator ejecuta migraciones directas de VMs Proxmox sin storage de backup.
@@ -226,6 +255,18 @@ func (e *Executor) Execute(ctx context.Context, job contracts.JobView, opts RunO
 		return e.executeBackupLXC(ctx, job, opts)
 	case contracts.JobTypeRestoreLXC:
 		return e.executeRestoreLXC(ctx, job, opts)
+	case contracts.JobTypeBackupPVEHost:
+		return e.executeBackupPVEHost(ctx, job, opts)
+	case contracts.JobTypeRestorePVEHost:
+		return e.executeRestorePVEHost(ctx, job, opts)
+	case contracts.JobTypeMigratePVEHostSend:
+		return e.executeMigratePVEHostSend(ctx, job, opts)
+	case contracts.JobTypeMigratePVEHostRecv:
+		return e.executeMigratePVEHostRecv(ctx, job, opts)
+	case contracts.JobTypeMigrateLXCSend:
+		return e.executeMigrateLXCSend(ctx, job, opts)
+	case contracts.JobTypeMigrateLXCRecv:
+		return e.executeMigrateLXCRecv(ctx, job, opts)
 	case contracts.JobTypeSQLBackup:
 		return e.executeSQLBackup(ctx, job, opts)
 	case contracts.JobTypeSQLRestore:
@@ -386,6 +427,158 @@ func (e *Executor) executeRestoreLXC(ctx context.Context, job contracts.JobView,
 		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
 		e.log(opts, "info", msg)
 	})
+}
+
+func (e *Executor) executeBackupPVEHost(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox host configuration backup"}
+	}
+	var payload contracts.BackupPVEHostJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return op.BackupPVEHost(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeRestorePVEHost(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox host configuration restore"}
+	}
+	var payload contracts.RestorePVEHostJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return op.RestorePVEHost(ctx, opts.Credentials, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigratePVEHostSend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox host configuration migration"}
+	}
+	var payload contracts.MigratePVEHostSendJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	prog := func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	}
+	if payload.LocalRecv != nil {
+		return runGenericLocalPair(ctx, prog,
+			func(lctx context.Context, st MigrateStreamClient, p func(int, string, int64)) (json.RawMessage, error) {
+				return op.MigratePVEHostSend(lctx, st, payload, p)
+			},
+			func(lctx context.Context, st MigrateStreamClient, p func(int, string, int64)) (json.RawMessage, error) {
+				return op.MigratePVEHostRecv(lctx, st, *payload.LocalRecv, p)
+			},
+		)
+	}
+	return op.MigratePVEHostSend(ctx, opts.MigrateStream, payload, prog)
+}
+
+func (e *Executor) executeMigratePVEHostRecv(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox host configuration migration"}
+	}
+	var payload contracts.MigratePVEHostRecvJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return op.MigratePVEHostRecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func (e *Executor) executeMigrateLXCSend(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox LXC migration"}
+	}
+	var payload contracts.MigrateLXCSendJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	prog := func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	}
+	if payload.LocalRecv != nil {
+		return runGenericLocalPair(ctx, prog,
+			func(lctx context.Context, st MigrateStreamClient, p func(int, string, int64)) (json.RawMessage, error) {
+				return op.MigrateLXCSend(lctx, st, payload, p)
+			},
+			func(lctx context.Context, st MigrateStreamClient, p func(int, string, int64)) (json.RawMessage, error) {
+				return op.MigrateLXCRecv(lctx, st, *payload.LocalRecv, p)
+			},
+		)
+	}
+	return op.MigrateLXCSend(ctx, opts.MigrateStream, payload, prog)
+}
+
+func (e *Executor) executeMigrateLXCRecv(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {
+	op := e.pveHostOperator()
+	if op == nil {
+		return nil, &CodeError{Code: "E_JOB_TYPE", Message: "this agent does not support Proxmox LXC migration"}
+	}
+	var payload contracts.MigrateLXCRecvJobPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, &CodeError{Code: "E_PAYLOAD", Message: "invalid job payload"}
+	}
+	return op.MigrateLXCRecv(ctx, opts.MigrateStream, payload, func(percent int, msg string, bytesDone int64) {
+		e.progress(opts, Progress{Percent: percent, Message: msg, BytesDone: bytesDone, BytesTotal: bytesDone})
+		e.log(opts, "info", msg)
+	})
+}
+
+func runGenericLocalPair(
+	ctx context.Context,
+	prog func(int, string, int64),
+	runSend func(context.Context, MigrateStreamClient, func(int, string, int64)) (json.RawMessage, error),
+	runRecv func(context.Context, MigrateStreamClient, func(int, string, int64)) (json.RawMessage, error),
+) (json.RawMessage, error) {
+	pr, pw := io.Pipe()
+	stream := &localPipeStream{pr: pr, pw: pw}
+	pairCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type res struct {
+		raw json.RawMessage
+		err error
+	}
+	sendCh := make(chan res, 1)
+	go func() {
+		raw, err := runSend(pairCtx, stream, prog)
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			_ = pr.CloseWithError(err)
+			cancel()
+		}
+		sendCh <- res{raw: raw, err: err}
+	}()
+	recvRaw, recvErr := runRecv(pairCtx, stream, prog)
+	if recvErr != nil {
+		_ = pr.CloseWithError(recvErr)
+		_ = pw.CloseWithError(recvErr)
+		cancel()
+	}
+	sres := <-sendCh
+	if recvErr != nil {
+		return nil, recvErr
+	}
+	if sres.err != nil {
+		return nil, sres.err
+	}
+	return recvRaw, nil
 }
 
 func (e *Executor) executeMigratePVEToVMware(ctx context.Context, job contracts.JobView, opts RunOptions) (json.RawMessage, error) {

@@ -1152,6 +1152,104 @@ export interface PVEMigrateResponse {
   recv_job_id?: string;
 }
 
+export interface PVEHostRestoreLayers {
+  users_acls: boolean;
+  firewall: boolean;
+  datacenter: boolean;
+  remote_storages: boolean;
+  sdn: boolean;
+  backup_jobs: boolean;
+  stage_system_files: boolean;
+}
+
+export interface PVENetworkBridge {
+  name: string;
+  cidr?: string;
+  ports?: string;
+  active: boolean;
+  comments?: string;
+}
+
+export interface PVEStorageSummary {
+  storage: string;
+  type: string;
+  content?: string;
+  shared?: boolean;
+}
+
+export interface PVEBundleGuest {
+  vmid: number;
+  name: string;
+  type: "qemu" | "lxc";
+  node?: string;
+  restore_point_id?: string;
+  size_bytes?: number;
+  status: string;
+  error?: string;
+  source_storages?: string[];
+  source_bridges?: string[];
+}
+
+export interface PVEBundle {
+  id: string;
+  instance_id: string;
+  instance_name?: string;
+  node?: string;
+  storage_target_id: string;
+  operation_id?: string;
+  status: "running" | "complete" | "partial" | "failed";
+  host_restore_point_id?: string;
+  pve_version?: string;
+  source_bridges?: string[];
+  source_storages?: PVEStorageSummary[];
+  guests: PVEBundleGuest[];
+  total_bytes: number;
+  created_at: string;
+  created_by?: string;
+}
+
+export interface PVEBundleList {
+  items: PVEBundle[];
+}
+
+export interface PVEOperationStep {
+  id: string;
+  kind: "host_config" | "qemu" | "lxc";
+  vmid?: number;
+  name?: string;
+  state: string;
+  job_id?: string;
+  recv_job_id?: string;
+  session_id?: string;
+  restore_point_id?: string;
+  target_vmid?: number;
+  error?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+export interface PVEOperation {
+  id: string;
+  kind: "backup_bundle" | "restore_bundle" | "migrate_pve";
+  source_instance_id?: string;
+  target_instance_id?: string;
+  storage_target_id?: string;
+  bundle_id?: string;
+  state: string;
+  continue_on_error: boolean;
+  steps: PVEOperationStep[];
+  completed_steps: number;
+  total_steps: number;
+  created_at: string;
+  updated_at: string;
+  finished_at?: string;
+  created_by?: string;
+}
+
+export interface PVEOperationList {
+  items: PVEOperation[];
+}
+
 export interface VMwareMigrateToPVERequest {
   target_instance_id: string;
   target_storage: string;

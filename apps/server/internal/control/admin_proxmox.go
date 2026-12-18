@@ -82,6 +82,14 @@ func (s *Server) handleProxmoxInstances(w http.ResponseWriter, r *http.Request) 
 		s.pveVMRestorePoints(w, r, id, strconv.Itoa(vmid))
 	case len(parts) == 2 && parts[1] == "storage" && r.Method == http.MethodGet:
 		s.handleProxmoxStorage(w, r, id)
+	case len(parts) == 2 && parts[1] == "network" && r.Method == http.MethodGet:
+		s.handleProxmoxNetwork(w, r, id)
+	case len(parts) == 2 && parts[1] == "backup-bundle" && r.Method == http.MethodPost:
+		s.handleProxmoxBackupBundle(w, r, id)
+	case len(parts) == 2 && parts[1] == "bundles" && r.Method == http.MethodGet:
+		s.handleProxmoxInstanceBundles(w, r, id)
+	case len(parts) == 2 && parts[1] == "migrate" && r.Method == http.MethodPost:
+		s.handleProxmoxMigrateHost(w, r, id)
 	case len(parts) == 2 && parts[1] == "manifest" && r.Method == http.MethodGet:
 		s.handleProxmoxManifest(w, r, id)
 	default:
@@ -1085,8 +1093,8 @@ func (s *Server) handleProxmoxManifest(w http.ResponseWriter, r *http.Request, r
 	var target *store.StorageTarget
 	err := s.Store.View(r.Context(), func(st *store.State) error {
 		rp = st.RestorePoints[rpID]
-		if rp == nil || rp.Kind != "vm" && rp.Kind != "image" && rp.Kind != "lxc" {
-			return fmt.Errorf("el punto de restauración no es de imagen/VM/LXC")
+		if rp == nil || (rp.Kind != "vm" && rp.Kind != "image" && rp.Kind != "lxc" && rp.Kind != "pve_host") {
+			return fmt.Errorf("el punto de restauración no es de imagen/VM/LXC/host PVE")
 		}
 		target = st.Storage[rp.TargetID]
 		if target == nil {

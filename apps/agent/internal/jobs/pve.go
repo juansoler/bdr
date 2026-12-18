@@ -733,11 +733,13 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 
 	if payload.Mode == "new" {
 		// Nueva VM con la configuración del manifiesto.
-		if targetVMID <= 0 {
-			targetVMID, err = nextFreeVMID()
-			if err != nil {
-				return nil, &CodeError{Code: "E_VM_CREATE", Message: err.Error()}
+		targetVMID, err = resolveTargetVMID(targetVMID, payload.VMIDPolicy)
+		if err != nil {
+			code := "E_VM_CREATE"
+			if strings.Contains(err.Error(), "already exists") {
+				code = "E_VMID_CONFLICT"
 			}
+			return nil, &CodeError{Code: code, Message: err.Error()}
 		}
 		// Pre-vuelo: espacio libre en el storage destino (los discos que se
 		// crearán suman los tamaños virtuales del manifiesto).
@@ -745,7 +747,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		for _, d := range manifest.Disks {
 			required += d.TotalBytes
 		}
-		if required > 0 {
+		if required > 0 && payload.TargetStorage != "" {
 			if free, ferr := storageFreeBytes(payload.TargetStorage); ferr == nil && free >= 0 && free < required {
 				return nil, &CodeError{Code: "E_VM_CREATE",
 					Message: fmt.Sprintf("insufficient space in storage %s: free %s, required %s (VM %d + disks)",
@@ -756,7 +758,7 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 		if name == "" {
 			name = manifest.VM.Name
 		}
-		args, diskArgs := buildNewVMCreatePlan(targetVMID, name, targetCfg, payload.TargetStorage)
+		args, diskArgs := buildNewVMCreatePlanWithOptions(targetVMID, name, targetCfg, payload.TargetStorage, payload.StorageMap, payload.BridgeMap, payload.NetLinkDown)
 		r.Log.Info("qm create", "args", strings.Join(args, " "))
 		progress(1, "qm create "+strings.Join(args, " "), 0)
 		if _, err := runProbe(120, "qm", args...); err != nil {
@@ -1049,6 +1051,20 @@ func maxInt(a, b int) int {
 // de `qm set` para crear una VM nueva (tanto desde una VM de Proxmox como desde
 // una configuración sintetizada P2V).
 func buildNewVMCreatePlan(targetVMID int, name string, targetCfg map[string]string, targetStorage string) ([]string, []string) {
+	return buildNewVMCreatePlanWithOptions(targetVMID, name, targetCfg, targetStorage, nil, nil, nil)
+}
+
+// buildNewVMCreatePlanWithOptions permite aplicar remapeos de storage por disco,
+// remapeos de bridge por NIC y forzar link_down=1.
+func buildNewVMCreatePlanWithOptions(
+	targetVMID int,
+	name string,
+	targetCfg map[string]string,
+	targetStorage string,
+	storageMap map[string]string,
+	bridgeMap map[string]string,
+	netLinkDown *bool,
+) ([]string, []string) {
 	var diskArgs []string
 	var optArgs []string
 	for k, v := range targetCfg {
@@ -1059,10 +1075,7 @@ func buildNewVMCreatePlan(targetVMID int, name string, targetCfg map[string]stri
 			if strings.Contains(v, "media=cdrom") || strings.HasPrefix(v, "none") {
 				continue // CD-ROM: se adjunta después si hace falta
 			}
-			storage := targetStorage
-			if storage == "" {
-				storage = strings.Split(v, ":")[0]
-			}
+			storage := remapStorageForDisk(v, storageMap, targetStorage)
 			params := diskParams(v)
 			var spec string
 			switch {
@@ -1100,7 +1113,9 @@ func buildNewVMCreatePlan(targetVMID int, name string, targetCfg map[string]stri
 				}
 			}
 			diskArgs = append(diskArgs, "--"+k+"="+spec)
-		case strings.HasPrefix(k, "net") || k == "scsihw" || k == "bios" ||
+		case strings.HasPrefix(k, "net"):
+			optArgs = append(optArgs, "--"+k+"="+remapNetSpec(v, bridgeMap, netLinkDown))
+		case k == "scsihw" || k == "bios" ||
 			k == "machine" || k == "ostype" || k == "cores" || k == "memory" ||
 			k == "sockets" || k == "cpu" || k == "cpuunits" || k == "vga" ||
 			k == "serial" || k == "serial0" || k == "onboot" || k == "agent" || k == "boot":
@@ -1218,6 +1233,97 @@ func nextFreeVMID() (int, error) {
 		return max, nil
 	}
 	return 0, fmt.Errorf("could not compute a free VMID (pvesh/qm)")
+}
+
+// resolveTargetVMID resuelve el VMID destino según la política pedida:
+//   - "auto": siempre asigna el siguiente VMID libre.
+//   - "preserve_or_fail": exige requested > 0 y falla si ya existe en destino.
+//   - "" o "preserve_or_auto": usa requested si está libre; si existe, asigna el siguiente libre.
+func resolveTargetVMID(requested int, policy string) (int, error) {
+	return resolveTargetVMIDWithChecker(requested, policy, isPVEVMIDTaken, nextFreeVMID)
+}
+
+func resolveTargetVMIDWithChecker(requested int, policy string, isTaken func(int) bool, nextFree func() (int, error)) (int, error) {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "auto":
+		return nextFree()
+	case "preserve_or_fail":
+		if requested <= 0 {
+			return 0, fmt.Errorf("preserve_or_fail requires target_vmid > 0")
+		}
+		if isTaken(requested) {
+			return 0, fmt.Errorf("VMID %d already exists on destination Proxmox", requested)
+		}
+		return requested, nil
+	default: // "preserve_or_auto"
+		if requested > 0 && !isTaken(requested) {
+			return requested, nil
+		}
+		return nextFree()
+	}
+}
+
+func isPVEVMIDTaken(vmid int) bool {
+	if _, err := runProbe(15, "qm", "config", strconv.Itoa(vmid)); err == nil {
+		return true
+	}
+	if _, err := runProbe(15, "pct", "config", strconv.Itoa(vmid)); err == nil {
+		return true
+	}
+	return false
+}
+
+// remapStorageForDisk resuelve el storage destino para un disco de VM/LXC
+// aplicando storageMap[origStorage] y fallback a defaultStorage.
+func remapStorageForDisk(origVal string, storageMap map[string]string, defaultStorage string) string {
+	origStorage := strings.TrimSpace(strings.Split(strings.Split(origVal, ",")[0], ":")[0])
+	if storageMap != nil && origStorage != "" {
+		if mapped := strings.TrimSpace(storageMap[origStorage]); mapped != "" {
+			return mapped
+		}
+	}
+	if strings.TrimSpace(defaultStorage) != "" {
+		return strings.TrimSpace(defaultStorage)
+	}
+	return origStorage
+}
+
+// remapNetSpec reescribe bridge=<orig> según bridgeMap y opcionalmente fuerza link_down=1.
+func remapNetSpec(spec string, bridgeMap map[string]string, forceLinkDown *bool) string {
+	parts := strings.Split(spec, ",")
+	out := make([]string, 0, len(parts)+1)
+	hasLinkDown := false
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if k, v, ok := strings.Cut(p, "="); ok {
+			kTrim := strings.TrimSpace(k)
+			vTrim := strings.TrimSpace(v)
+			if kTrim == "bridge" && bridgeMap != nil {
+				if mapped := strings.TrimSpace(bridgeMap[vTrim]); mapped != "" {
+					vTrim = mapped
+				}
+				out = append(out, "bridge="+vTrim)
+				continue
+			}
+			if kTrim == "link_down" && forceLinkDown != nil {
+				hasLinkDown = true
+				if *forceLinkDown {
+					out = append(out, "link_down=1")
+				} else {
+					out = append(out, "link_down=0")
+				}
+				continue
+			}
+		}
+		out = append(out, p)
+	}
+	if forceLinkDown != nil && *forceLinkDown && !hasLinkDown {
+		out = append(out, "link_down=1")
+	}
+	return strings.Join(out, ",")
 }
 
 // manifestKeyForDisk encuentra la clave qm (scsi0…) del disco N en el

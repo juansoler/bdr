@@ -117,7 +117,7 @@ const structureMinVersion = "0.16.29"
 func jobRequiresStructure(jobType string) bool {
 	switch jobType {
 	case contracts.JobTypeBackupVM, contracts.JobTypeBackupLXC, contracts.JobTypeBackupImage,
-		contracts.JobTypeVMwareBackup:
+		contracts.JobTypeVMwareBackup, contracts.JobTypeBackupPVEHost:
 		return true
 	}
 	return false

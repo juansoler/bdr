@@ -2,6 +2,41 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.30.0] - 2026-12-18
+
+### Añadido
+
+- **Backup y restauración completa o selectiva de nodos Proxmox VE (`PVEBundle`):**
+  - Captura y restauración por capas seguras de la configuración del host PVE
+    (`BACKUP_PVE_HOST` / `RESTORE_PVE_HOST`, manifiesto `Kind: "pve_host"`,
+    capacidad `pve:host-config:v1`): `/etc/pve` (datacenter, usuarios/ACLs,
+    firewall, storages, SDN, jobs, configs de nodo/guests), ficheros de
+    red/sistema y copia consistente de `/var/lib/pve-cluster/config.db` vía
+    `sqlite3 .backup`.
+  - Al restaurar sobre un PVE nuevo vacío: crea tarball de rollback previo en
+    `/var/backups/`, aplica solo las capas seleccionadas (adaptando
+    `nodes/<src>/host.fw` al nodo destino y `<vmid>.fw` según remapeo), realiza
+    *merge* seguro de storages remotos (`nfs`, `cifs`, `pbs`, `iscsi`, … +
+    `/etc/pve/priv/storage/*.pw`) sin tocar storages locales del destino, y
+    deposita `/etc/network/interfaces`, `fstab` y `corosync.conf` en
+    `/var/backups/bdr-pve-restore/<op-id>/` sin sobrescribir la red de gestión.
+- **Migración directa PVE → PVE de nodo completo, VMs QEMU y contenedores LXC:**
+  - Streaming directo de contenedores LXC (`MIGRATE_LXC_SEND` / `MIGRATE_LXC_RECV`,
+    capacidad `migrate:lxc-pve:v1`) y de configuración del host
+    (`MIGRATE_PVE_HOST_SEND` / `MIGRATE_PVE_HOST_RECV`) a través del
+    `MigrateRelay` en memoria con verificación SHA-256.
+  - Remapeo de storages por disco (`StorageMap`), remapeo de puentes de red
+    (`BridgeMap`), desconexión opcional de NICs (`link_down=1`) y política de
+    VMID (`preserve_or_auto` por defecto, `preserve_or_fail`, `auto`).
+- **Orquestador multi-máquina (`PVEOperation`) y panel web (`/proxmox`):**
+  - Nuevos endpoints `/api/v1/admin/proxmox/instances/{id}/backup-bundle`,
+    `/bundles`, `/bundles/{id}/restore`, `/migrate`, `/network` y
+    `/operations` (`cancel` / `retry-failed`) con ejecución secuencial y
+    creación de sesiones de relay bajo demanda por paso.
+  - Selección múltiple en la tabla de VMs/LXCs, asistentes de **Backup PVE…**,
+    **Restaurar Bundle en PVE…** y **Migrar PVE…** (máquinas apagadas por
+    defecto) y seguimiento en vivo de operaciones.
+
 ## [0.29.1] - 2026-12-18
 
 ### Corregido

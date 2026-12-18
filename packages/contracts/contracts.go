@@ -52,6 +52,12 @@ const (
 	JobTypeMigratePVERecv           = "MIGRATE_PVE_RECV"
 	JobTypeMigratePhysicalToPVESend = "MIGRATE_PHYSICAL_PVE_SEND"
 	JobTypeMigratePhysicalToVMware  = "MIGRATE_PHYSICAL_VMWARE"
+	JobTypeBackupPVEHost            = "BACKUP_PVE_HOST"
+	JobTypeRestorePVEHost           = "RESTORE_PVE_HOST"
+	JobTypeMigrateLXCSend           = "MIGRATE_LXC_SEND"
+	JobTypeMigrateLXCRecv           = "MIGRATE_LXC_RECV"
+	JobTypeMigratePVEHostSend       = "MIGRATE_PVE_HOST_SEND"
+	JobTypeMigratePVEHostRecv       = "MIGRATE_PVE_HOST_RECV"
 )
 
 // Capacidades de migración directa sin storage de backup.
@@ -60,6 +66,8 @@ const (
 	CapabilityMigrateLocal          = "migrate:local:v1"
 	CapabilityMigratePhysicalPVE    = "migrate:physical-pve:v1"
 	CapabilityMigratePhysicalVMware = "migrate:physical-vmware:v1"
+	CapabilityPVEHostConfig         = "pve:host-config:v1"
+	CapabilityMigrateLXCPVE         = "migrate:lxc-pve:v1"
 )
 
 // Estados de job (docs/06-api.md §5).
@@ -667,12 +675,15 @@ type RestoreVMJobPayload struct {
 	// ManifestKey es el objeto del manifiesto en el bucket del destino.
 	ManifestKey     string `json:"manifest_key"`
 	StorageTargetID string `json:"storage_target_id"`
-	Mode            string `json:"mode"` // in_place | new
-	TargetVMID      int    `json:"target_vmid"`
-	TargetName      string `json:"target_name,omitempty"`
-	TargetStorage   string `json:"target_storage,omitempty"` // p. ej. local-lvm
-	RetentionDays   int    `json:"retention_days,omitempty"`
-	Verify          *bool  `json:"verify,omitempty"` // nil o true = relectura bit a bit antes de arrancar
+	Mode            string            `json:"mode"` // in_place | new
+	TargetVMID      int               `json:"target_vmid"`
+	VMIDPolicy      string            `json:"vmid_policy,omitempty"` // preserve_or_auto | preserve_or_fail | auto
+	TargetName      string            `json:"target_name,omitempty"`
+	TargetStorage   string            `json:"target_storage,omitempty"` // p. ej. local-lvm
+	StorageMap      map[string]string `json:"storage_map,omitempty"`
+	BridgeMap       map[string]string `json:"bridge_map,omitempty"`
+	RetentionDays   int               `json:"retention_days,omitempty"`
+	Verify          *bool             `json:"verify,omitempty"` // nil o true = relectura bit a bit antes de arrancar
 	// Parámetros opcionales P2V (cuando el manifiesto proviene de kind="image"):
 	Cores             int    `json:"cores,omitempty"`
 	MemoryMiB         int    `json:"memory_mib,omitempty"`
@@ -711,12 +722,17 @@ type RestoreLXCJobPayload struct {
 	// ManifestKey es el objeto del manifiesto en el destino.
 	ManifestKey     string `json:"manifest_key"`
 	StorageTargetID string `json:"storage_target_id"`
-	Mode            string `json:"mode"` // in_place | new
-	TargetVMID      int    `json:"target_vmid"`
-	TargetName      string `json:"target_name,omitempty"`
-	TargetStorage   string `json:"target_storage,omitempty"` // p. ej. local-lvm
-	RetentionDays   int    `json:"retention_days,omitempty"`
-	Verify          *bool  `json:"verify,omitempty"` // nil o true = verificar contenido antes de arrancar
+	Mode              string            `json:"mode"` // in_place | new
+	TargetVMID        int               `json:"target_vmid"`
+	VMIDPolicy        string            `json:"vmid_policy,omitempty"` // preserve_or_auto | preserve_or_fail | auto
+	TargetName        string            `json:"target_name,omitempty"`
+	TargetStorage     string            `json:"target_storage,omitempty"` // p. ej. local-lvm
+	StorageMap        map[string]string `json:"storage_map,omitempty"`
+	BridgeMap         map[string]string `json:"bridge_map,omitempty"`
+	NetLinkDown       *bool             `json:"net_link_down,omitempty"`
+	StartAfterRestore *bool             `json:"start_after_restore,omitempty"`
+	RetentionDays     int               `json:"retention_days,omitempty"`
+	Verify            *bool             `json:"verify,omitempty"` // nil o true = verificar contenido antes de arrancar
 }
 
 // --- SQL Server (motor bdr-sql, RF-40/A-11) ---
@@ -1319,13 +1335,17 @@ type MigratePVESendJobPayload struct {
 
 // MigratePVERecvJobPayload es el payload del job MIGRATE_PVE_RECV (destino PVE).
 type MigratePVERecvJobPayload struct {
-	InstanceID    string `json:"instance_id"`
-	TargetStorage string `json:"target_storage"`
-	TargetVMID    int    `json:"target_vmid,omitempty"` // 0 = automático
-	TargetName    string `json:"target_name,omitempty"`
-	StartAfter    bool   `json:"start_after,omitempty"`
-	SessionID     string `json:"session_id"`
-	SourceJobID   string `json:"source_job_id"`
+	InstanceID    string            `json:"instance_id"`
+	TargetStorage string            `json:"target_storage"`
+	StorageMap    map[string]string `json:"storage_map,omitempty"`
+	BridgeMap     map[string]string `json:"bridge_map,omitempty"`
+	TargetVMID    int               `json:"target_vmid,omitempty"` // 0 = automático
+	VMIDPolicy    string            `json:"vmid_policy,omitempty"` // preserve_or_auto | preserve_or_fail | auto
+	TargetName    string            `json:"target_name,omitempty"`
+	NetLinkDown   *bool             `json:"net_link_down,omitempty"`
+	StartAfter    bool              `json:"start_after,omitempty"`
+	SessionID     string            `json:"session_id"`
+	SourceJobID   string            `json:"source_job_id"`
 }
 
 // MigratePVESendJobResult es el resultado de MIGRATE_PVE_SEND.

@@ -240,12 +240,13 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 	vmid int, name string, cleanupOnFail func(string), finalize func() error,
 	openDisk func(d migratestream.DiskHeader) (migratestream.DiskTarget, func() error, error), err error) {
 
-	targetVMID := payload.TargetVMID
-	if targetVMID <= 0 {
-		targetVMID, err = nextFreeVMID()
-		if err != nil {
-			return 0, "", nil, nil, nil, &CodeError{Code: "E_VM_CREATE", Message: err.Error()}
+	targetVMID, err := resolveTargetVMID(payload.TargetVMID, payload.VMIDPolicy)
+	if err != nil {
+		code := "E_VM_CREATE"
+		if strings.Contains(err.Error(), "already exists") {
+			code = "E_VMID_CONFLICT"
 		}
+		return 0, "", nil, nil, nil, &CodeError{Code: code, Message: err.Error()}
 	}
 
 	var required int64
@@ -265,7 +266,7 @@ func (p realPVERecvProvisioner) AllocateAndCreate(ctx context.Context, hdr migra
 		finalName = hdr.VMName
 	}
 
-	args, diskArgs := buildNewVMCreatePlan(targetVMID, finalName, hdr.Config, payload.TargetStorage)
+	args, diskArgs := buildNewVMCreatePlanWithOptions(targetVMID, finalName, hdr.Config, payload.TargetStorage, payload.StorageMap, payload.BridgeMap, payload.NetLinkDown)
 	p.r.Log.Info("qm create (migrate)", "args", strings.Join(args, " "))
 	if _, err := runProbe(120, "qm", args...); err != nil {
 		return 0, "", nil, nil, nil, &CodeError{Code: "E_VM_CREATE", Message: err.Error()}

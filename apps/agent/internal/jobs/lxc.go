@@ -356,20 +356,25 @@ func (r *VMRunner) RestoreLXC(ctx context.Context, creds *contracts.RepositoryCr
 		mode = "in_place"
 	}
 	targetVMID := payload.TargetVMID
-	if mode == "new" && targetVMID <= 0 {
-		targetVMID, err = nextFreeVMID()
+	if mode == "new" {
+		targetVMID, err = resolveTargetVMID(targetVMID, payload.VMIDPolicy)
 		if err != nil {
-			return nil, &CodeError{Code: "E_LXC_RESTORE", Message: err.Error()}
+			code := "E_LXC_RESTORE"
+			if strings.Contains(err.Error(), "already exists") {
+				code = "E_VMID_CONFLICT"
+			}
+			return nil, &CodeError{Code: code, Message: err.Error()}
 		}
 	}
 	if mode == "in_place" && targetVMID <= 0 {
 		targetVMID = manifest.LXC.VMID
 	}
 
-	// Storage destino del rootfs: el del payload o el del manifiesto.
-	storage := payload.TargetStorage
+	// Storage destino del rootfs: StorageMap[orig] -> payload.TargetStorage -> storage original.
+	origRootStorage := lxcRootfsStorage(manifest.LXC.Config)
+	storage := remapStorageForDisk(origRootStorage+":0", payload.StorageMap, payload.TargetStorage)
 	if storage == "" {
-		storage = lxcRootfsStorage(manifest.LXC.Config)
+		storage = origRootStorage
 	}
 
 	// Fichero del dump para `pct restore` (necesita una ruta local). Con
@@ -552,6 +557,9 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 	if _, rerr := runProbe(1800, "pct", args...); rerr != nil {
 		return nil, &CodeError{Code: "E_LXC_RESTORE", Message: "pct restore: " + rerr.Error()}
 	}
+	if mode == "new" && (len(payload.BridgeMap) > 0 || payload.NetLinkDown != nil) {
+		applyLXCNetRemap(targetVMID, manifest.LXC.Config, payload.BridgeMap, payload.NetLinkDown)
+	}
 
 	verify := payload.Verify == nil || *payload.Verify
 	if verify {
@@ -562,7 +570,11 @@ func (r *VMRunner) finishLXCRestore(ctx context.Context, payload contracts.Resto
 		r.Log.Info("LXC rootfs bit-for-bit verification OK", "vmid", targetVMID)
 	}
 
-	if mode == "in_place" || manifest.LXC.Config["onboot"] == "1" || payload.TargetVMID > 0 && mode == "new" {
+	shouldStart := mode == "in_place" || manifest.LXC.Config["onboot"] == "1" || (payload.TargetVMID > 0 && mode == "new")
+	if payload.StartAfterRestore != nil {
+		shouldStart = *payload.StartAfterRestore
+	}
+	if shouldStart {
 		progress(95, "pct start "+strconv.Itoa(targetVMID), bytesDone)
 		if _, serr := runProbe(300, "pct", "start", strconv.Itoa(targetVMID)); serr != nil {
 			r.Log.Warn("pct start failed; the CT remains stopped", "vmid", targetVMID, "error", serr.Error())
@@ -754,6 +766,23 @@ func lxcRootfsStorage(cfg map[string]string) string {
 		return v[:i]
 	}
 	return ""
+}
+
+// applyLXCNetRemap reescribe los bridges y/o link_down de las interfaces netN
+// de un contenedor LXC recién restaurado vía `pct set`.
+func applyLXCNetRemap(vmid int, cfg map[string]string, bridgeMap map[string]string, linkDown *bool) {
+	if len(bridgeMap) == 0 && linkDown == nil {
+		return
+	}
+	for k, v := range cfg {
+		if !strings.HasPrefix(k, "net") {
+			continue
+		}
+		remapped := remapNetSpec(v, bridgeMap, linkDown)
+		if remapped != "" && remapped != v {
+			_, _ = runProbe(30, "pct", "set", strconv.Itoa(vmid), "-"+k, remapped)
+		}
+	}
 }
 
 // firstLines recorta un error a las primeras n líneas (para mensajes de API).

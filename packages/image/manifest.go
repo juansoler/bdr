@@ -162,6 +162,17 @@ type LXC struct {
 	ArchiveSHA256 string            `json:"archive_sha256,omitempty"`
 }
 
+// PVEHostMeta captura la metadata del nodo Proxmox VE respaldado
+// (Kind "pve_host"): versión, clúster, bridges y SHA-256 del archivo tar.zst.
+type PVEHostMeta struct {
+	Node          string   `json:"node"`
+	PVEVersion    string   `json:"pve_version,omitempty"`
+	ClusterName   string   `json:"cluster_name,omitempty"`
+	ArchiveSHA256 string   `json:"archive_sha256,omitempty"`
+	Bridges       []string `json:"bridges,omitempty"`
+	FilesCount    int      `json:"files_count,omitempty"`
+}
+
 // Manifest es el documento completo de imagen.
 type Manifest struct {
 	SchemaVersion int       `json:"schema_version"`
@@ -190,6 +201,8 @@ type Manifest struct {
 	// LXC se rellena cuando la captura es de un contenedor (Kind "lxc"):
 	// un único stream con el archivo vzdump (tar.zst) por segmentos.
 	LXC *LXC `json:"lxc,omitempty"`
+	// PVEHost se rellena cuando la captura es de configuración de nodo PVE (Kind "pve_host").
+	PVEHost *PVEHostMeta `json:"pve_host,omitempty"`
 
 	// --- v2 (schema_version 2, proveedor VMware): campos opcionales que
 	// los lectores v1 antiguos rechazan por schema_version y que los JSON
@@ -236,9 +249,9 @@ func (m *Manifest) validateV1(requireAgentID bool) error {
 		return err
 	}
 	switch m.Kind {
-	case "image", "vm", "lxc":
+	case "image", "vm", "lxc", "pve_host":
 	default:
-		return fmt.Errorf("kind debe ser \"image\", \"vm\" o \"lxc\", got %q", m.Kind)
+		return fmt.Errorf("kind debe ser \"image\", \"vm\", \"lxc\" o \"pve_host\", got %q", m.Kind)
 	}
 	return nil
 }
@@ -370,7 +383,7 @@ func (m *Manifest) VerifyStructure() error {
 			}
 			cursor += s.Bytes
 		}
-		if d.TotalBytes > 0 && m.Kind != "lxc" && cursor != d.TotalBytes {
+		if d.TotalBytes > 0 && m.Kind != "lxc" && m.Kind != "pve_host" && cursor != d.TotalBytes {
 			return fmt.Errorf("disco %d: cobertura de streams %d ≠ total_bytes %d", d.Index, cursor, d.TotalBytes)
 		}
 	}

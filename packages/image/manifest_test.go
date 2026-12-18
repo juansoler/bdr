@@ -181,3 +181,40 @@ func TestValidateConsistencyValues(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestPVEHostSealAndVerify(t *testing.T) {
+	m := &Manifest{
+		SchemaVersion: 1,
+		ManifestID:    "pve-host-1",
+		RunID:         "inst-1",
+		AgentID:       "ag-pve-1",
+		Kind:          "pve_host",
+		Consistency:   "filesystem_consistent",
+		CapturedAt:    "2026-12-18T17:00:00Z",
+		PVEHost: &PVEHostMeta{
+			Node:          "pve1",
+			PVEVersion:    "8.3.0",
+			ArchiveSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			Bridges:       []string{"vmbr0", "vmbr1"},
+			FilesCount:    12,
+		},
+		Disks: []Disk{{Index: 0, TotalBytes: 4096}},
+		Streams: []Stream{
+			{Disk: 0, Segment: 0, Name: "pve-host-seg0000", Offset: 0, Bytes: 1234, SHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Blob: "b0"},
+		},
+	}
+	raw, err := m.Seal()
+	if err != nil {
+		t.Fatalf("Seal pve_host: %v", err)
+	}
+	parsed, err := UnManifest(raw)
+	if err != nil {
+		t.Fatalf("UnManifest pve_host: %v", err)
+	}
+	if err := parsed.VerifyStructure(); err != nil {
+		t.Fatalf("VerifyStructure pve_host: %v", err)
+	}
+	if parsed.PVEHost == nil || parsed.PVEHost.Node != "pve1" {
+		t.Fatalf("PVEHost metadata lost: %+v", parsed.PVEHost)
+	}
+}

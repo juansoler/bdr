@@ -775,7 +775,13 @@ func (a *Agent) capabilities() []string {
 		contracts.CapabilityMigratePhysicalVMware,
 	}
 	if runtime.GOOS == "linux" {
-		caps = append(caps, contracts.CapabilityMigratePVEVMware, contracts.CapabilityMigratePVEPVE, contracts.CapabilityMigrateLocal)
+		caps = append(caps,
+			contracts.CapabilityMigratePVEVMware,
+			contracts.CapabilityMigratePVEPVE,
+			contracts.CapabilityMigrateLocal,
+			contracts.CapabilityPVEHostConfig,
+			contracts.CapabilityMigrateLXCPVE,
+		)
 	}
 	return caps
 }
@@ -786,7 +792,11 @@ func isDirectMigrationJob(jobType string) bool {
 		jobType == contracts.JobTypeMigratePVERecv ||
 		jobType == contracts.JobTypeMigrateVMwareToPVESend ||
 		jobType == contracts.JobTypeMigratePhysicalToPVESend ||
-		jobType == contracts.JobTypeMigratePhysicalToVMware
+		jobType == contracts.JobTypeMigratePhysicalToVMware ||
+		jobType == contracts.JobTypeMigrateLXCSend ||
+		jobType == contracts.JobTypeMigrateLXCRecv ||
+		jobType == contracts.JobTypeMigratePVEHostSend ||
+		jobType == contracts.JobTypeMigratePVEHostRecv
 }
 
 // storageTargetFromJob extrae el destino de almacenamiento del payload
