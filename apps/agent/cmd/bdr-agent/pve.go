@@ -27,7 +27,9 @@ func cmdPVE(args []string) {
 		cmdPVEScan(ctx, args[1:])
 	case "backup":
 		cmdPVEBackup(ctx, args[1:])
-	case "move", "restore":
+	case "move":
+		cmdPVEMove(ctx, args[1:])
+	case "restore":
 		fmt.Fprintf(os.Stderr, "pve %s: not yet implemented in this phase\n", args[0])
 		os.Exit(2)
 	case "-h", "--help", "help":
@@ -167,4 +169,48 @@ func parseCSVInts(s string) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+func cmdPVEMove(ctx context.Context, args []string) {
+	fs := flag.NewFlagSet("pve move", flag.ExitOnError)
+	source := fs.String("source", "", "source dataset, storage, or path")
+	target := fs.String("target", "", "target dataset, storage, or path")
+	remote := fs.String("remote", "", "optional SSH target user@host")
+	vmid := fs.Int("vmid", 0, "guest VMID when moving a guest disk")
+	diskKey := fs.String("disk", "", "guest disk key (e.g. scsi0, rootfs)")
+	dryRun := fs.Bool("dry-run", false, "plan move and validate space without making changes")
+	deleteSource := fs.Bool("delete-source", false, "delete source only after verified move")
+	skipSpaceCheck := fs.Bool("skip-space-check", false, "skip 1.15x target free-space check")
+	pveDir := fs.String("pve-dir", "/etc/pve", "path to Proxmox /etc/pve")
+	asJSON := fs.Bool("json", false, "output result as JSON")
+	_ = fs.Parse(args)
+
+	env := proxmox.DefaultEnv()
+	env.PVEDir = *pveDir
+
+	res, err := proxmox.ExecuteMove(ctx, env, proxmox.MoveOptions{
+		Source:         *source,
+		Target:         *target,
+		Remote:         *remote,
+		VMID:           *vmid,
+		DiskKey:        *diskKey,
+		DryRun:         *dryRun,
+		DeleteSource:   *deleteSource,
+		SkipSpaceCheck: *skipSpaceCheck,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pve move: %v\n", err)
+		os.Exit(1)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return
+	}
+	fmt.Printf("Move method=%s executed=%v verified=%v source_deleted=%v\n",
+		res.Plan.Method, res.Executed, res.Verified, res.SourceDeleted)
+	for _, s := range res.Plan.Steps {
+		fmt.Printf("  - %s\n", s)
+	}
 }
