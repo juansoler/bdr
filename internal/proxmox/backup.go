@@ -140,10 +140,11 @@ func RunBackup(ctx context.Context, env Env, opts BackupOptions) (*Manifest, str
 				return nil, "", fmt.Errorf("guest %d not found in node inventory", vmid)
 			}
 			if opts.ZFSNativeGuests && guestAllVolumesOnZFS(g, storageByName) {
-				entry, gerr := backupGuestZFSNative(ctx, env, g, storageByName, dsTypeByName, workDir, jobID, opts)
+				entry, dsEntries, gerr := backupGuestZFSNative(ctx, env, g, storageByName, dsTypeByName, workDir, jobID, opts)
 				if gerr != nil {
 					return nil, "", gerr
 				}
+				manifest.Datasets = append(manifest.Datasets, dsEntries...)
 				manifest.Volumes = append(manifest.Volumes, *entry)
 			} else {
 				entry, verr := BackupGuestVzdump(ctx, env, g, workDir, jobID, opts.FallbackStop)
@@ -212,8 +213,9 @@ func backupGuestZFSNative(
 	dsTypes map[string]string,
 	workDir, jobID string,
 	opts BackupOptions,
-) (*VolumeBackupEntry, error) {
+) (*VolumeBackupEntry, []DatasetBackupEntry, error) {
 	var datasets []string
+	var dsEntries []DatasetBackupEntry
 	var totalBytes int64
 	for _, v := range g.Volumes {
 		st := storages[v.Storage]
@@ -229,9 +231,10 @@ func backupGuestZFSNative(
 			JobID:         jobID,
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		datasets = append(datasets, ds)
+		dsEntries = append(dsEntries, *entry)
 		totalBytes += entry.SizeBytes
 	}
 
@@ -258,7 +261,7 @@ func backupGuestZFSNative(
 		ConfigFile: relConf,
 		SizeBytes:  totalBytes,
 		Datasets:   datasets,
-	}, nil
+	}, dsEntries, nil
 }
 
 func isRemoteDestURI(dest string) bool {

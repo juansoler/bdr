@@ -30,8 +30,7 @@ func cmdPVE(args []string) {
 	case "move":
 		cmdPVEMove(ctx, args[1:])
 	case "restore":
-		fmt.Fprintf(os.Stderr, "pve %s: not yet implemented in this phase\n", args[0])
-		os.Exit(2)
+		cmdPVERestore(ctx, args[1:])
 	case "-h", "--help", "help":
 		pveUsage()
 	default:
@@ -213,4 +212,60 @@ func cmdPVEMove(ctx context.Context, args []string) {
 	for _, s := range res.Plan.Steps {
 		fmt.Printf("  - %s\n", s)
 	}
+}
+
+func cmdPVERestore(ctx context.Context, args []string) {
+	fs := flag.NewFlagSet("pve restore", flag.ExitOnError)
+	manifestPath := fs.String("manifest", "", "path to backup manifest.json")
+	dryRun := fs.Bool("dry-run", false, "validate manifest and plan restore without mutating the node")
+	skipNetwork := fs.Bool("skip-network", false, "skip restoring /etc/network/interfaces and corosync.conf")
+	stages := fs.String("stages", "host,datasets,guests,verify", "comma-separated restore stages")
+	poolMapStr := fs.String("pool-map", "", "comma-separated ZFS pool remaps (src=dst,...)")
+	storageMapStr := fs.String("storage-map", "", "comma-separated PVE storage remaps (src=dst,...)")
+	targetStorage := fs.String("target-storage", "", "fallback target storage for guest restores")
+	ageKey := fs.String("age-key", "", "age secret key or passphrase if host archive is encrypted")
+	force := fs.Bool("force", false, "overwrite existing datasets or VMIDs")
+	pveDir := fs.String("pve-dir", "/etc/pve", "path to Proxmox /etc/pve")
+	asJSON := fs.Bool("json", false, "output restore report as JSON")
+	_ = fs.Parse(args)
+
+	env := proxmox.DefaultEnv()
+	env.PVEDir = *pveDir
+
+	rep, err := proxmox.RunRestore(ctx, env, proxmox.RestoreOptions{
+		ManifestPath:  *manifestPath,
+		DryRun:        *dryRun,
+		SkipNetwork:   *skipNetwork,
+		Stages:        splitCSV(*stages),
+		PoolMap:       parseKVMap(*poolMapStr),
+		StorageMap:    parseKVMap(*storageMapStr),
+		TargetStorage: *targetStorage,
+		AgeSecretKey:  *ageKey,
+		Force:         *force,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pve restore: %v\n", err)
+		os.Exit(1)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return
+	}
+	fmt.Printf("Restore job=%s status=%s dry_run=%v\n", rep.JobID, rep.Status, rep.DryRun)
+	for _, st := range rep.Stages {
+		fmt.Printf("  stage %-8s status=%-8s applied=%d skipped=%d\n", st.Stage, st.Status, len(st.Applied), len(st.Skipped))
+	}
+}
+
+func parseKVMap(s string) map[string]string {
+	out := map[string]string{}
+	for _, pair := range splitCSV(s) {
+		k, v, ok := strings.Cut(pair, "=")
+		if ok && strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return out
 }
