@@ -1,0 +1,6 @@
+Name             Type     Status           Total            Used       Available        %
+DATA1         zfspool     active      1953505280       524288000      1429217280   26.84%
+USB_2TB           dir   inactive               0               0               0    0.00%
+backup2           dir     active      1048576000       209715200       838860800   20.00%
+local             dir     active        98304000        12582912        85721088   12.80%
+local-lvm     lvmthin     active       524288000       104857600       419430400   20.00%

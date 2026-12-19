@@ -51,6 +51,8 @@ func main() {
 		cmdImageFetch(os.Args[2:])
 	case "rescue":
 		cmdRescue(os.Args[2:])
+	case "pve":
+		cmdPVE(os.Args[2:])
 	case "version", "--version", "-version":
 		fmt.Println(version.Version)
 	case "help", "-h", "--help":
@@ -79,6 +81,7 @@ Usage:
   bdr-agent image-fetch --endpoint E --bucket B --access-key A --secret-key S
                        [--prefix P] [--no-tls] --manifest KEY --dir DIR
   bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--disk N] [--yes] [--no-verify]
+  bdr-agent pve <scan|backup|move|restore> [flags]
   bdr-agent version
 `, version.Version)
 }
