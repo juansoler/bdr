@@ -2,6 +2,17 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.33.0] - 2026-12-19
+
+### Añadido
+
+- **Motor nativo Proxmox VE (`internal/proxmox/`) y CLI `bdr-agent pve` (`apps/agent/cmd/bdr-agent/pve.go`):**
+  - `bdr-agent pve scan`: inventario tipado (`--json`) de `/etc/pve/storage.cfg`, `pvesm status` (omitiendo storages inactivos sin error fatal), datasets ZFS independientes vs volúmenes PVE (`subvol-*`, `vm-*`), volúmenes LVM-Thin, guests QEMU/LXC (ignorando secciones `[snapshot]` y CD-ROM, detectando bind-mounts `mpN:`) y detección de volúmenes huérfanos.
+  - `bdr-agent pve backup`: motor ProxSave híbrido (embebido `third_party/proxsave/engine` por defecto + override externo `--proxsave-bin`/`--proxsave-config`, cifrado `age` opcional), snapshots ZFS `@bdr-*` con `zfs send` completo e incremental (`-i`), limpieza garantizada en `defer` y rotación; backends LVM-Thin (`vzdump --stdout` + `lvcreate -s` para LVs sueltos) y `dir` (índice SHA-256 incremental); manifiesto unificado `manifest.json` sellado con SHA-256 y soporte de destinos locales, `smb://` y `s3://`.
+  - `bdr-agent pve move`: planificación `--dry-run` con validación de espacio libre (`Avail > Used * 1.15`) y aviso de bind-mounts LXC, transferencia ZFS en dos fases (`@bdr-move-1` + delta `-i` `@bdr-move-2`) local o por SSH (`--remote`), `qm disk move`/`pct move-volume`, cambio de `mountpoint` con rollback automático ante error y borrado de origen solo bajo `--delete-source` tras verificación.
+  - `bdr-agent pve restore`: restauración DR en 4 etapas (configuración de host con tarball de rollback y `--skip-network`, datasets ZFS con `--pool-map`, VMs/LXCs con `--storage-map` y validación post-restauración `Scan()` vs `manifest.json`), con verificación previa de SHA-256 y `--dry-run`.
+  - Guardrails de concurrencia (`/var/lock/bdr-pve.lock` con `flock` en Unix) y cancelación segura ante `SIGINT`/`SIGTERM`.
+
 ## [0.32.0] - 2026-12-19
 
 ### Añadido
