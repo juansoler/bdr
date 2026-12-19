@@ -43,6 +43,10 @@ El agente se instala como servicio del sistema en el equipo: systemd en Linux,
 launchd en macOS y un servicio de Windows con recuperación automática tras
 fallos.
 
+:::tip[¿Prefieres Chocolatey o Homebrew?]
+También puedes instalar `bdr-agent` mediante **Chocolatey** (Windows) o **Homebrew** (macOS/Linux, tap `juansoler/bdr`). Las instalaciones por gestor desactivan la auto-actualización (`BDR_NO_SELFUPDATE=1`) para actualizar con `choco upgrade` / `brew upgrade` — consulta [Gestores de paquetes](/bdr/docs/es/quick-start/package-managers/).
+:::
+
 ## 2 · Enrolamiento e inventario
 
 El agente se enrola por mTLS con el token de un solo uso, publica su primer

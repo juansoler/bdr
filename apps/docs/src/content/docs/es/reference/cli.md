@@ -14,7 +14,13 @@ tienen comando dedicado.
 
 ## Instalación
 
-Descarga el binario de tu plataforma desde la
+Instala en macOS o Linux vía Homebrew (consulta [Gestores de paquetes](/bdr/docs/es/quick-start/package-managers/)):
+
+```bash
+brew install juansoler/bdr/bdrctl
+```
+
+O descarga el binario de tu plataforma desde la
 [página de releases](https://github.com/juansoler/bdr/releases)
 (`bdrctl-<os>-<arch>`) o compílalo en local:
 

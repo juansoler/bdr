@@ -92,6 +92,7 @@ A los agentes se les actualiza desde el plano de control, no a mano. El control 
 - **Nunca a mitad de un trabajo.** Si hay una copia o una restauración en curso, la actualización ofrecida espera al siguiente heartbeat inactivo; una actualización forzada se pospone en lugar de interrumpir el trabajo.
 - **Actualización forzada desde el panel.** La ficha de cada agente muestra la versión en marcha y la del control; si difieren, el panel ofrece **Force update** y el resultado aparece en la fila **Forced update**. El agente sigue aplicando la oferta solo cuando está inactivo, con la misma verificación de firma y suma de comprobación.
 - **Reinstalar también sirve.** Ejecutar el instalador o paquete de la plataforma con la release más nueva también actualiza el agente; su configuración y su identidad mTLS se conservan en el directorio de datos.
+- **Agentes por gestor de paquetes (`BDR_NO_SELFUPDATE=1`).** Los agentes instalados vía [Chocolatey o Homebrew](/bdr/docs/es/quick-start/package-managers/) desactivan la auto-actualización para que el gestor siga siendo la fuente de verdad (`choco upgrade bdr-agent` / `brew upgrade bdr-agent`).
 
 Como el agente verifica el SHA-256 declarado en el manifiesto que el control firmó, una descarga manipulada o truncada se rechaza y el binario antiguo se queda en su sitio. Si una versión nueva del agente se comportara mal, el binario `.old` que está a su lado es el camino de vuelta atrás manual.
 
@@ -111,6 +112,7 @@ BDR usa versiones semánticas (`X.Y.Z`) y el canal solo avanza:
 | Control nativo Windows | Ejecutar el instalador de la release como administrador (el `.exe` en marcha no puede reemplazarse a sí mismo) | Servicio en marcha, `/healthz` responde ok |
 | Control en stack Docker Compose | Recompilar y recrear desde el checkout del repositorio, después de un volcado de la base | Líneas de migración en el log del control, `/healthz` responde ok |
 | Agentes | Autoactualización al estar inactivos con la comprobación SHA-256, o **Force update** en la ficha del agente | La versión del agente coincide con la del control |
+| Agentes (Chocolatey / Homebrew) | `choco upgrade bdr-agent` o `brew upgrade bdr-agent` (`BDR_NO_SELFUPDATE=1` omite la auto-actualización) | La versión del agente coincide con la del control |
 
 ## Si hay que volver atrás
 

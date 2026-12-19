@@ -42,6 +42,10 @@ only if you really want a second entry for that machine.
 The agent installs as a system service on the machine: systemd on Linux,
 launchd on macOS, and a Windows service with automatic recovery after failures.
 
+:::tip[Prefer Chocolatey or Homebrew?]
+You can also install `bdr-agent` via **Chocolatey** (Windows) or **Homebrew** (macOS/Linux, tap `juansoler/bdr`). Package-managed installs disable self-update (`BDR_NO_SELFUPDATE=1`) so upgrades happen via `choco upgrade` / `brew upgrade` — see [Package managers](/bdr/docs/quick-start/package-managers/).
+:::
+
 ## 2 · Enrollment and inventory
 
 The agent enrolls over mTLS with the single-use token, publishes its first

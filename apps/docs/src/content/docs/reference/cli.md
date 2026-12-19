@@ -14,7 +14,13 @@ wrap with dedicated commands.
 
 ## Installation
 
-Download the binary for your platform from the
+Install on macOS or Linux via Homebrew (see [Package managers](/bdr/docs/quick-start/package-managers/)):
+
+```bash
+brew install juansoler/bdr/bdrctl
+```
+
+Or download the binary for your platform from the
 [releases page](https://github.com/juansoler/bdr/releases)
 (`bdrctl-<os>-<arch>`) or build it locally:
 

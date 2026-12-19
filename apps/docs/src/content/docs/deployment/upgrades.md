@@ -92,6 +92,7 @@ Agents are updated from the control plane, not by hand. The control compares the
 - **Never mid-job.** If a backup or restore is running, the offered update waits for the next idle heartbeat; a forced update is postponed rather than interrupting the job.
 - **Forced update from the panel.** Each agent card shows the running and control versions; when they differ the panel offers **Force update**, and the result appears as the **Forced update** row. The agent still applies the offer only when idle, with the same signature/checksum verification.
 - **Reinstalling works too.** Running the platform installer/package with the newer release also updates the agent; its configuration and mTLS identity are kept in the data directory.
+- **Package-managed agents (`BDR_NO_SELFUPDATE=1`).** Agents installed via [Chocolatey or Homebrew](/bdr/docs/quick-start/package-managers/) disable self-update so the package manager remains the source of truth (`choco upgrade bdr-agent` / `brew upgrade bdr-agent`).
 
 Because the agent verifies the SHA-256 declared in the manifest that the control signed, a tampered or truncated download is rejected and the old binary stays in place. If a new agent build ever misbehaves, the `.old` binary next to it is the manual rollback path.
 
@@ -103,6 +104,7 @@ Because the agent verifies the SHA-256 declared in the manifest that the control
 | Control, native Windows | Run the release installer as administrator (the running `.exe` cannot replace itself) | Service running, `/healthz` is ok |
 | Control, Docker Compose stack | Rebuild and recreate from the repository checkout, after a database dump | Migration lines in the control log, `/healthz` is ok |
 | Agents | Self-update when idle with the SHA-256 check, or **Force update** on the agent card | Agent version matches the control version |
+| Agents (Chocolatey / Homebrew) | `choco upgrade bdr-agent` or `brew upgrade bdr-agent` (`BDR_NO_SELFUPDATE=1` skips self-update) | Agent version matches the control version |
 
 ## If you need to roll back
 

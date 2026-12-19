@@ -48,6 +48,7 @@ export default defineConfig({
 						{ slug: 'quick-start/docker' },
 						{ slug: 'quick-start/binary-install' },
 						{ slug: 'quick-start/first-backup' },
+						{ slug: 'quick-start/package-managers' },
 					],
 				},
 				{
