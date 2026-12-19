@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/juansoler/bdr/internal/proxmox"
@@ -23,7 +25,9 @@ func cmdPVE(args []string) {
 	switch args[0] {
 	case "scan":
 		cmdPVEScan(ctx, args[1:])
-	case "backup", "move", "restore":
+	case "backup":
+		cmdPVEBackup(ctx, args[1:])
+	case "move", "restore":
 		fmt.Fprintf(os.Stderr, "pve %s: not yet implemented in this phase\n", args[0])
 		os.Exit(2)
 	case "-h", "--help", "help":
@@ -75,4 +79,92 @@ func cmdPVEScan(ctx context.Context, args []string) {
 	for _, o := range inv.Orphans {
 		fmt.Printf("  orphan  %s (%d bytes)\n", o.VolID, o.SizeBytes)
 	}
+}
+
+func cmdPVEBackup(ctx context.Context, args []string) {
+	fs := flag.NewFlagSet("pve backup", flag.ExitOnError)
+	dest := fs.String("dest", "", "backup destination directory or s3:// / smb:// URI")
+	jobID := fs.String("job-id", "", "optional job id (defaults to UTC timestamp)")
+	pveDir := fs.String("pve-dir", "/etc/pve", "path to Proxmox /etc/pve")
+	hostOnly := fs.Bool("host-only", false, "backup only host config via ProxSave")
+	includeHost := fs.Bool("include-host", false, "include host config via ProxSave")
+	datasets := fs.String("datasets", "", "comma-separated ZFS datasets to backup")
+	guests := fs.String("guests", "", "comma-separated VMIDs to backup")
+	dirStorages := fs.String("dir-storages", "", "comma-separated directory storage names")
+	incremental := fs.Bool("incremental", false, "enable incremental ZFS send when @bdr-* base exists")
+	full := fs.Bool("full", false, "force full ZFS send even if @bdr-* base exists")
+	keepSnaps := fs.Int("keep-snapshots", 2, "number of @bdr-* snapshots to retain per dataset")
+	zfsNative := fs.Bool("zfs-native", false, "use native zfs send for guests whose disks reside on zfspool")
+	fallbackStop := fs.Bool("fallback-stop", false, "retry vzdump with --mode stop if snapshot mode fails early")
+	proxsaveBin := fs.String("proxsave-bin", "", "optional external proxsave binary path")
+	proxsaveCfg := fs.String("proxsave-config", "", "optional external proxsave config file")
+	includeSecrets := fs.Bool("include-secrets", false, "include SSH/API secrets in embedded ProxSave")
+	ageKey := fs.String("age-key", "", "optional age public key or passphrase for host config encryption")
+	asJSON := fs.Bool("json", false, "output manifest as JSON")
+	_ = fs.Parse(args)
+
+	guestIDs, err := parseCSVInts(*guests)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pve backup: invalid --guests: %v\n", err)
+		os.Exit(2)
+	}
+
+	env := proxmox.DefaultEnv()
+	env.PVEDir = *pveDir
+
+	manifest, manifestPath, err := proxmox.RunBackup(ctx, env, proxmox.BackupOptions{
+		Dest:            *dest,
+		JobID:           *jobID,
+		HostOnly:        *hostOnly,
+		IncludeHost:     *includeHost,
+		Datasets:        splitCSV(*datasets),
+		Guests:          guestIDs,
+		DirStorages:     splitCSV(*dirStorages),
+		Incremental:     *incremental,
+		ForceFull:       *full,
+		KeepSnapshots:   *keepSnaps,
+		ZFSNativeGuests: *zfsNative,
+		FallbackStop:    *fallbackStop,
+		ProxSave: proxmox.ProxSaveOptions{
+			BinaryPath:     *proxsaveBin,
+			ConfigPath:     *proxsaveCfg,
+			IncludeSecrets: *includeSecrets,
+			AgePublicKey:   *ageKey,
+		},
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pve backup: %v\n", err)
+		os.Exit(1)
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(manifest)
+		return
+	}
+	fmt.Printf("Backup complete: job=%s manifest=%s\n", manifest.JobID, manifestPath)
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func parseCSVInts(s string) ([]int, error) {
+	var out []int
+	for _, p := range splitCSV(s) {
+		n, err := strconv.Atoi(p)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("%q is not a valid VMID", p)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
