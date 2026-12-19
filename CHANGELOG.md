@@ -2,6 +2,13 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.32.0] - 2026-12-19
+
+### Añadido
+
+- **Panel Web — banner de comunidad (`apps/web/components/Shell.tsx`):**
+  franja superior bilingüe (EN/ES) que invita a dar una ⭐ estrella al repositorio en GitHub, abrir issues (bug/feature) y enviar PRs, con enlace a `CONTRIBUTING.md`. Pensada para instalaciones nuevas y para las que ya están: el cierre se guarda en `localStorage` **claveado por la versión del servidor** (`/healthz`), de modo que cada actualización vuelve a mostrar el banner hasta que el administrador lo cierra de nuevo en esa versión. Con la API sin responder no se muestra (no hay versión estable para clavear el despido) y con `localStorage` bloqueado es siempre visible. No es fijo (`fixed`): fluye al inicio de la página para no tapar el header móvil ni el sidebar.
+
 ## [0.31.2] - 2026-12-18
 
 ### Corregido

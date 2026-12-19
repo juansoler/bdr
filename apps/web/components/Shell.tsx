@@ -207,6 +207,89 @@ function UpdateBanner({ update, compact = false }: { update: UpdateStatus; compa
   );
 }
 
+// CommunityBanner invita a apoyar el proyecto: estrella en GitHub, issues y
+// PRs (CONTRIBUTING.md). Se muestra en instalaciones nuevas y reaparece tras
+// cada actualización: el cierre se guarda en localStorage claveado por la
+// versión del servidor (/healthz), así que al actualizar el servidor el
+// banner vuelve a mostrarse aunque ya se hubiera cerrado en la versión
+// anterior. Sin versión conocida (API sin responder) no se muestra: no hay
+// clave estable para el despido.
+function CommunityBanner({ version }: { version?: string }) {
+  const { lang } = useLanguage();
+  const storageKey = `bdr.community.seen.${version ?? "unknown"}`;
+  // Arranca cerrado y se abre tras comprobar localStorage: evita el
+  // parpadeo para quien ya lo cerró en esta versión.
+  const [closed, setClosed] = useState(true);
+  useEffect(() => {
+    if (!version) return;
+    try {
+      setClosed(window.localStorage.getItem(storageKey) === "1");
+    } catch {
+      // localStorage bloqueado (navegador privado estricto): siempre visible
+      setClosed(false);
+    }
+  }, [version, storageKey]);
+  if (!version || closed) return null;
+  function close() {
+    setClosed(true);
+    try {
+      window.localStorage.setItem(storageKey, "1");
+    } catch {
+      // sin persistencia: reaparecerá en la próxima carga
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-ink-700 bg-ink-900/60 px-4 py-2 text-xs text-slate-300 sm:px-6">
+      <span className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest2 text-amber-400">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-3.5 w-3.5">
+          <path d="M12 2.5l2.83 6.1 6.67.77-4.93 4.56 1.33 6.57L12 17.15 6.1 20.5l1.33-6.57L2.5 9.37l6.67-.77L12 2.5z" />
+        </svg>
+        {lang === "es" ? "¿Te resulta útil BDR?" : "Finding BDR useful?"}
+      </span>
+      <span className="text-slate-400">
+        {lang === "es"
+          ? "Dale una estrella en GitHub, abre un issue para errores o ideas, o envía un PR: las contribuciones son bienvenidas."
+          : "Star it on GitHub, open an issue for bugs or ideas, or send a PR — contributions are welcome."}
+      </span>
+      <span className="ml-auto flex items-center gap-3">
+        <a
+          href="https://github.com/juansoler/bdr"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-dotted underline-offset-2 hover:text-amber-400"
+        >
+          {lang === "es" ? "Estrella" : "Star"}
+        </a>
+        <a
+          href="https://github.com/juansoler/bdr/issues/new/choose"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-dotted underline-offset-2 hover:text-amber-400"
+        >
+          {lang === "es" ? "Issue" : "Issue"}
+        </a>
+        <a
+          href="https://github.com/juansoler/bdr/blob/main/CONTRIBUTING.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-dotted underline-offset-2 hover:text-amber-400"
+        >
+          {lang === "es" ? "Contribuir (PR)" : "Contribute (PR)"}
+        </a>
+        <button
+          type="button"
+          onClick={close}
+          aria-label={lang === "es" ? "No mostrar de nuevo" : "Don't show again"}
+          title={lang === "es" ? "No mostrar de nuevo (vuelve tras actualizar)" : "Don't show again (returns after an update)"}
+          className="border border-ink-600 px-1.5 py-0.5 font-mono text-[10px] leading-none text-slate-500 hover:text-slate-300"
+        >
+          ✕
+        </button>
+      </span>
+    </div>
+  );
+}
+
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { signOut } = useAuth();
@@ -231,6 +314,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       {/* El banner fluye al inicio de la página (no fixed): un fijo top-0
           tapaba el header móvil y la parte superior del sidebar. */}
       {update?.update_available ? <UpdateBanner update={update} /> : null}
+      {health?.version ? <CommunityBanner version={health.version} /> : null}
       <div className="flex min-h-screen">
       {/* La barra queda fija pero si su contenido no cabe en la pantalla se
           desplaza dentro de sí misma (scroll fino): sin esto, en ventanas
