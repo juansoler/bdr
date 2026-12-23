@@ -39,7 +39,13 @@ Al terminar:
 |---|---|
 | `ct/bdr-control.sh` | `ct/bdr-control.sh` |
 | `install/bdr-control-install.sh` | `install/bdr-control-install.sh` |
-| `frontend/public/json/bdr-control.json` | `frontend/public/json/bdr-control.json` |
+| `json/bdr-control.json` | `json/bdr-control.json` (categoría `7`: *Backup & Recovery*) |
+
+> **Nota sobre requisitos de admisión:** `community-scripts/ProxmoxVED` exige
+> para nuevos scripts al menos **6 meses de antigüedad** y **1.000+ estrellas**
+> en GitHub (además de pruebas en un host Proxmox VE real y declaración de uso
+> de IA). Hasta cumplir esos requisitos, la vía oficial recomendada es
+> `create-lxc.sh`.
 
 ### Pasos para enviarlo
 
