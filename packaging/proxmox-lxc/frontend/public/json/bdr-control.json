@@ -1,0 +1,52 @@
+{
+  "name": "BDR Self-Hosted",
+  "slug": "bdr-control",
+  "categories": [
+    1
+  ],
+  "date_created": "2026-12-23",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://juansoler.github.io/bdr/docs/",
+  "website": "https://juansoler.github.io/bdr/",
+  "repository": "https://github.com/juansoler/bdr",
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "platforms": [
+    "pve"
+  ],
+  "logo": "https://cdn.jsdelivr.net/gh/juansoler/bdr@main/site/assets/favicon.svg",
+  "description": "BDR Self-Hosted is an open source backup and disaster recovery platform: a single-binary control plane with an embedded web panel, mTLS agent enrollment, Kopia encrypted file backups, Proxmox VE / VMware ESXi CBT / SQL Server / PostgreSQL support and verified restores.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/bdr-control.sh",
+      "config_path": "/etc/bdr/bdr.env",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 16,
+        "os": "debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Retrieve the initial admin token with: grep '^BDR_ADMIN_TOKEN=' /etc/bdr/bdr.env",
+      "type": "info"
+    },
+    {
+      "text": "Ports: 8080 (web panel & REST API), 8443 (agent mTLS listener), 51515 (optional Kopia Repository Server).",
+      "type": "info"
+    }
+  ]
+}
