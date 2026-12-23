@@ -14,8 +14,31 @@
     <authors>juansoler</authors>
     <owners>juansoler</owners>
     <title>BDR Agent</title>
-    <summary>Agente de copias de seguridad y restauración de BDR Self-Hosted</summary>
+    <summary>Backup and restore agent for BDR Self-Hosted</summary>
     <description>
+BDR Agent connects a Windows (or macOS/Linux) machine to a BDR Self-Hosted
+server for centralized backup and disaster recovery.
+
+The agent runs jobs assigned by the control plane: file backups (VSS), disk
+images and VMs (Proxmox/ESXi with CBT), databases (SQL Server, PostgreSQL),
+and hardware inventory. Backups are deduplicated and sent to the server
+repository (Kopia) and verified automatically after each run.
+
+With the `/Server` and `/Token` parameters (a single-use token generated in
+the panel under "Add computer"), the package enrolls the machine and starts
+the `bdr-agent` Windows service with automatic SCM recovery. Without
+parameters, it installs the binary and prints enrollment instructions.
+
+The service is created with `BDR_NO_SELFUPDATE=1`: on package-managed
+installs, versions are upgraded via `choco upgrade bdr-agent`, never by the
+binary itself.
+
+Typical installation (PowerShell as administrator):
+
+    choco install bdr-agent --params "'/Server:https://bdr.example.com /Token:TOKEN'"
+
+---
+
 BDR Agent conecta un equipo Windows (o macOS/Linux) con un servidor BDR
 Self-Hosted para copias de seguridad y restauración centralizadas.
 
@@ -30,23 +53,20 @@ panel, «Añadir equipo») el paquete enrola el equipo y deja el servicio Window
 `bdr-agent` en marcha con recuperación automática. Sin parámetros, deja el
 binario instalado y las instrucciones de enrolamiento en el resumen.
 
-El servicio se crea con BDR_NO_SELFUPDATE=1: en instalaciones gestionadas por
-un gestor de paquetes la versión la actualiza `choco upgrade`, nunca el propio
-binario.
-
-Instalación típica (PowerShell como administrador):
-
-    choco install bdr-agent --params "'/Server:http://SERVIDOR:8080 /Token:TOKEN'"
+El servicio se crea con `BDR_NO_SELFUPDATE=1`: en instalaciones gestionadas por
+un gestor de paquetes la versión la actualiza `choco upgrade bdr-agent`, nunca
+el propio binario.
     </description>
-    <projectUrl>https://github.com/juansoler/bdr</projectUrl>
+    <projectUrl>https://juansoler.github.io/bdr/</projectUrl>
     <projectSourceUrl>https://github.com/juansoler/bdr</projectSourceUrl>
     <docsUrl>https://juansoler.github.io/bdr/docs/</docsUrl>
     <bugTrackerUrl>https://github.com/juansoler/bdr/issues</bugTrackerUrl>
     <releaseNotes>https://github.com/juansoler/bdr/releases/tag/v__BDR_VERSION__</releaseNotes>
     <licenseUrl>https://github.com/juansoler/bdr/blob/main/LICENSE</licenseUrl>
-    <iconUrl>https://raw.githubusercontent.com/juansoler/bdr/main/site/assets/og-image.png</iconUrl>
+    <copyright>2026 juansoler</copyright>
+    <iconUrl>https://cdn.jsdelivr.net/gh/juansoler/bdr@v__BDR_VERSION__/site/assets/og-image.png</iconUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <tags>bdr backup restore disaster-recovery vss proxmox vmware sqlserver postgresql kopia agente</tags>
+    <tags>bdr backup restore disaster-recovery vss proxmox vmware sqlserver postgresql kopia agent</tags>
     <packageSourceUrl>https://github.com/juansoler/bdr/tree/main/packaging/chocolatey/bdr-agent</packageSourceUrl>
   </metadata>
   <files>
