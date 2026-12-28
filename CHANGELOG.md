@@ -2,6 +2,38 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.34.0] - 2026-12-28
+
+### Añadido
+
+- **ISO de rescate — clonado disco a disco (Disco A → Disco B):**
+  - Nueva opción `[6] Clone local disk to disk (Disk A -> Disk B)` en `bdr-agent rescue` (la consola de diagnóstico pasa a ser la opción `[7]`) y nuevo subcomando `bdr-agent clone --source /dev/sda --target /dev/sdb`.
+  - Modos de dimensionado en `apps/agent/internal/rescue/clone_plan.go`: `keep` (1:1 bit a bit o copia raw si las particiones caben), `proportional` (ampliación/reducción con *floor clamping* respetando tamaños mínimos y particiones de sistema fijas), `expand-last` (expande la última partición redimensionable desplazando particiones fijas finales como Windows Recovery) y `custom` (ajuste manual interactivo por partición).
+  - Ejecución e inspección en `apps/agent/internal/rescue/clone_exec.go`: lectura con `lsblk` y uso mínimo (`ntfsresize --info`, `dumpe2fs -h`, `df -B1`), recreación de tablas GPT (`sgdisk`) y MBR (`sfdisk` + copia de boot code), redimensionado en crecimiento, encogido Linux por copia de ficheros (`shrink-file-copy`) y NTFS con confirmación explícita (`AllowSourceShrink`), verificación SHA-256 omitible con `ESC` y helper UEFI `jobs.FixUEFIBootForDisk`.
+  - Añadidas al overlay de `scripts/build-rescue-iso.sh`: `sfdisk`, `e2fsprogs`, `e2fsprogs-extra`, `ntfs-3g-progs`, `xfsprogs`, `dosfstools` y `rsync`, junto con checks en `99-bdr-ready.start`.
+- **Panel Web (`apps/web/`):**
+  - Nuevo hook `usePolling` (`apps/web/lib/usePolling.ts`) con pausa en pestaña oculta, refresco inmediato al volver y guard in-flight (adoptado en `Shell.tsx`, dashboard, agentes, detalle de agente, jobs, alertas y puntos de restauración).
+  - Redirección global al login en HTTP `401` mediante el evento `bdr:unauthorized` (`api.ts`, `providers.tsx`).
+  - Carga diferida (`next/dynamic`, `ssr: false`) de `TerminalConsole` y `ScreenViewer` en `AgentDetailView.tsx`.
+  - Accesibilidad: cierre con `Escape` en `ExplorerDrawer` y `role="dialog" aria-modal="true"` en los modales de terminal y pantalla.
+
+### Corregido
+
+- **Seguridad y fiabilidad (Go backend, agente y almacenamiento):**
+  - `Segmenter.Run`: escribe el segmento antes de registrarlo en el journal, valida lecturas cortas y reutiliza el buffer.
+  - Protección contra *Tar-Slip* y límite de 256 MiB descomprimidos en restauración Proxmox (`pve_host_age.go`, `pve_host.go`) y validación de contención con `filepath.Rel` en `integrity.VerifyDirectory`.
+  - Restauración en cadena SQL Server (`internal/restore/restore.go`): distinción entre `full`, diferencial y `.trn` (`RESTORE LOG`).
+  - `scheduler.go`: los jobs con lease caducado e intentos disponibles vuelven a `JobPending` limpiando `LeaseUntil`.
+  - Rate-limit IPv6 en login (`server.go`): `clientIP` usa `net.SplitHostPort`.
+  - Protección nil-pointer en `KopiaControl.Status` y llamada a `cancel()` antes de `cmd.Wait()` en `objectReader.Close`/`cmdReadCloser.Close`.
+  - Validación de contención en `localTransferer` y `smbTransferer`, verificación de error en `out.Close()` y combinación de prefijo en `s3Transferer.List`.
+  - SMTP sin STARTTLS unificado con `net.DialTimeout` y `SetDeadline`; descargas ZIP de snapshots sin `WriteTimeout` fijo y con `io.LimitReader`; DSN PostgreSQL construido con `url.URL` y `net.JoinHostPort`.
+- **Concurrencia y rendimiento (Go):**
+  - Reducción de contención en el Store (`View` antes de `Update` y `UpdateLazy` en logs), copias fuera de `Store.View`, cierre correcto de WebSockets y streams NFC, `writeMu` separado en sesiones remotas, cabecera `uint32` (soporta portapapeles > 64 KiB) y reutilización de buffers en `tileengine.go`/`vmdk_stream.go`/`writer.go`, `RtlMoveMemory` en `clipboard_windows.go`, y backoff exponencial en reconexión SSE.
+- **Panel Web (`apps/web/`):**
+  - Corrección de autenticación por cookie (`!token`) en `storage`, `proxmox`, `vmware`, `sql`, `pg` y `agents`.
+  - Cancelación de polling y carreras en `JobDetailModal`, `TerminalConsole`, `ScreenViewer` y `Shell.tsx` (`UpdateBanner` cuando `restarting: false` en Windows).
+
 ## [0.33.0] - 2026-12-19
 
 ### Añadido
