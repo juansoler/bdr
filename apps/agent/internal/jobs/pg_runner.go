@@ -12,6 +12,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -422,27 +424,31 @@ ORDER BY datname`)
 	return out, nil
 }
 
-// pgDSN compone la cadena de conexión de pgx (contraseña del entorno).
+// pgDSN compone la cadena de conexión de pgx (contraseña del entorno),
+// escapando correctamente usuario y contraseña para caracteres especiales.
 func pgDSN(host, port, user string) string {
-	var b strings.Builder
-	b.WriteString("postgres://")
-	if user != "" {
-		b.WriteString(user)
-		b.WriteString("@")
-	}
 	h := host
 	if h == "" {
 		h = "127.0.0.1"
 	}
-	b.WriteString(h)
+	hostPort := h
 	if port != "" {
-		b.WriteString(":")
-		b.WriteString(port)
+		hostPort = net.JoinHostPort(h, port)
 	}
-	b.WriteString("/postgres")
-	if pw := pgPassword(); pw != "" {
-		b.WriteString("?password=")
-		b.WriteString(pw)
+	u := &url.URL{
+		Scheme: "postgres",
+		Host:   hostPort,
+		Path:   "/postgres",
 	}
-	return b.String()
+	pw := pgPassword()
+	if user != "" && pw != "" {
+		u.User = url.UserPassword(user, pw)
+	} else if user != "" {
+		u.User = url.User(user)
+	} else if pw != "" {
+		q := u.Query()
+		q.Set("password", pw)
+		u.RawQuery = q.Encode()
+	}
+	return u.String()
 }

@@ -147,7 +147,11 @@ func (s *smbTransferer) Fetch(ctx context.Context, uri, destPath string) error {
 		return fmt.Errorf("URI %s no pertenece al recurso \\\\%s\\%s", uri, s.host, s.shareName)
 	}
 	rel := strings.ReplaceAll(strings.TrimPrefix(uri, p), `\`, "/")
-	if strings.ContainsRune(rel, 0) || strings.Contains(rel, "../") {
+	if strings.ContainsRune(rel, 0) {
+		return fmt.Errorf("ruta %q inválida", rel)
+	}
+	rel = path.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
 		return fmt.Errorf("ruta %q inválida", rel)
 	}
 
@@ -255,6 +259,13 @@ func (s *smbTransferer) Cleanup(ctx context.Context, uri string) error {
 		return fmt.Errorf("URI %s no pertenece al recurso \\\\%s\\%s", uri, s.host, s.shareName)
 	}
 	rel := strings.ReplaceAll(strings.TrimPrefix(uri, p), `\`, "/")
+	if strings.ContainsRune(rel, 0) {
+		return fmt.Errorf("ruta %q inválida", rel)
+	}
+	rel = path.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+		return fmt.Errorf("ruta %q inválida", rel)
+	}
 	if s.root != "" && !strings.HasPrefix(rel, s.root+"/") {
 		return fmt.Errorf("ruta %s fuera del subdirectorio del destino", rel)
 	}

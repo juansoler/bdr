@@ -16,6 +16,7 @@ type helperBackend struct {
 	events  chan []byte
 	done    chan struct{}
 	stop    chan struct{}
+	stopOnce sync.Once
 	termErr // motivo de terminación para el visor
 
 	helperReasonMu sync.Mutex
@@ -131,6 +132,6 @@ func (h *helperProcess) writeFrame(msg []byte) error {
 
 // Close mata el helper de sesión.
 func (b *helperBackend) Close() {
-	close(b.stop)
+	b.stopOnce.Do(func() { close(b.stop) })
 	b.helper.kill()
 }

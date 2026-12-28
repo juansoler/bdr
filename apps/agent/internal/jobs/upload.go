@@ -1060,11 +1060,20 @@ func newSMBUploadDestWithResume(ctx context.Context, creds *contracts.Repository
 		}
 	}
 	prefix := resolveUploadPrefix(creds, ns, machine, date, resumePrefix)
-	sizes, err := listSMBKeySizes(share, root)
+	trimmed := strings.Trim(prefix, "/")
+	listRoot := smbJoin(root, trimmed)
+	sizes, err := listSMBKeySizes(share, listRoot)
 	if err != nil {
 		_ = share.Umount()
 		_ = sess.Logoff()
 		return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: "list SMB target: " + err.Error()}
+	}
+	if trimmed != "" && len(sizes) > 0 {
+		fullSizes := make(map[string]int64, len(sizes))
+		for k, v := range sizes {
+			fullSizes[trimmed+"/"+k] = v
+		}
+		sizes = fullSizes
 	}
 	return &smbUploadDest{
 		sess: sess, share: share, root: root,

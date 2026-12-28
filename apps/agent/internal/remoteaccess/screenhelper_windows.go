@@ -68,6 +68,9 @@ func logLine(f *os.File, format string, args ...any) {
 // contaminar el stream de tiles, así que este es el único canal del motivo.
 func RunScreenHelper(stdin io.Reader, stdout io.Writer) (err error) {
 	logFile := screenHelperLog()
+	if logFile != nil {
+		defer logFile.Close()
+	}
 	logLine(logFile, "screenhelper iniciado (pid %d, version %s)", os.Getpid(), versionString())
 
 	// El recover cubre TODO el cuerpo (incluido el binding de escritorio):

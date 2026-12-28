@@ -28,7 +28,8 @@ const writeTimeoutSeconds = 10
 // Runtime mantiene la conexión persistente con el servidor y coordina el
 // ciclo de vida de las sesiones de terminal locales.
 type Runtime struct {
-	mu      sync.Mutex // serializa escrituras al WebSocket
+	mu      sync.Mutex // protege conn
+	writeMu sync.Mutex // serializa escrituras al WebSocket sin bloquear lecturas
 	conn    *websocket.Conn
 	manager *SessionManager
 	ctx     context.Context
@@ -232,25 +233,31 @@ func (r *Runtime) sendJSON(msg TerminalResponse) error {
 		return err
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.conn == nil {
+	conn := r.conn
+	r.mu.Unlock()
+	if conn == nil {
 		return errors.New("not connected")
 	}
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
-	return r.conn.Write(ctx, websocket.MessageText, data)
+	return conn.Write(ctx, websocket.MessageText, data)
 }
 
 // sendBinary envía un frame binario al servidor, serializado.
 func (r *Runtime) sendBinary(frame []byte) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.conn == nil {
+	conn := r.conn
+	r.mu.Unlock()
+	if conn == nil {
 		return errors.New("not connected")
 	}
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
-	return r.conn.Write(ctx, websocket.MessageBinary, frame)
+	return conn.Write(ctx, websocket.MessageBinary, frame)
 }
 
 // encodeAgentData construye un frame binario del canal agente-servidor:

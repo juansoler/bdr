@@ -122,7 +122,7 @@ func Execute(ctx context.Context, db *connector.DB, opts Options) (*Result, erro
 			stopAt = nil // STOPAT solo en la restauración final
 		}
 
-		q := buildRestoreTSQL(opts.Database, file, mode, moves, stopAt, opts.Stats)
+		q := buildRestoreStepTSQL(opts.Database, file, i == 0, isLogBackup(file), mode, moves, stopAt, opts.Stats)
 		if err := db.ExecContext(ctx, q); err != nil {
 			res.SourceFile, res.Mode = file, mode
 			return fail(fmt.Errorf("RESTORE %s: %w", file, err))
@@ -246,15 +246,36 @@ func asString(v any) string {
 	}
 }
 
-// buildRestoreTSQL genera la sentencia RESTORE nativa. El nombre de base
-// es un identificador ([corchetes], no literal: error 102, hallazgo del
-// lab P-28). moves lleva pares (nombre lógico, ruta física) ya resueltos;
-// stopAt solo se pasa en la restauración final con RECOVERY.
+// isLogBackup indica si el fichero es un backup de transaction log (.trn).
+func isLogBackup(file string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(file)), ".trn")
+}
+
+// buildRestoreTSQL genera la sentencia RESTORE DATABASE nativa completa
+// (full con REPLACE/MOVE). Se mantiene como wrapper para compatibilidad.
 func buildRestoreTSQL(database, file string, mode Mode, moves []movePair, stopAt *time.Time, stats int) string {
-	q := fmt.Sprintf("RESTORE DATABASE %s FROM DISK = %s WITH REPLACE, %s, STATS = %d",
-		bracketId(database), quoteTSQL(file), mode, stats)
-	for _, m := range moves {
-		q += fmt.Sprintf(", MOVE %s TO %s", quoteTSQL(m.Logical), quoteTSQL(m.Physical))
+	return buildRestoreStepTSQL(database, file, true, false, mode, moves, stopAt, stats)
+}
+
+// buildRestoreStepTSQL genera la sentencia RESTORE adecuada al paso de la
+// cadena:
+//   - Primer archivo (full): RESTORE DATABASE ... WITH REPLACE, <mode>[, MOVE ...].
+//   - Diferencial posterior: RESTORE DATABASE ... WITH <mode> (sin REPLACE ni MOVE).
+//   - Transaction log (.trn): RESTORE LOG ... WITH <mode>[, STOPAT = ...].
+func buildRestoreStepTSQL(database, file string, isFirst, isLog bool, mode Mode, moves []movePair, stopAt *time.Time, stats int) string {
+	var q string
+	if isLog && !isFirst {
+		q = fmt.Sprintf("RESTORE LOG %s FROM DISK = %s WITH %s, STATS = %d",
+			bracketId(database), quoteTSQL(file), mode, stats)
+	} else if isFirst {
+		q = fmt.Sprintf("RESTORE DATABASE %s FROM DISK = %s WITH REPLACE, %s, STATS = %d",
+			bracketId(database), quoteTSQL(file), mode, stats)
+		for _, m := range moves {
+			q += fmt.Sprintf(", MOVE %s TO %s", quoteTSQL(m.Logical), quoteTSQL(m.Physical))
+		}
+	} else {
+		q = fmt.Sprintf("RESTORE DATABASE %s FROM DISK = %s WITH %s, STATS = %d",
+			bracketId(database), quoteTSQL(file), mode, stats)
 	}
 	if stopAt != nil && mode == ModeRecovery {
 		// Normalizado a UTC para que sea determinista entre máquinas;

@@ -154,41 +154,53 @@ export default function ProxmoxPage() {
   const [migratePVEStartAfter, setMigratePVEStartAfter] = useState(false);
 
   useEffect(() => {
-    if (!migrateFor || migrateTargetKind !== "vmware" || !migrateTargetInstance || !token) {
+    if (!migrateFor || migrateTargetKind !== "vmware" || !migrateTargetInstance) {
       setVmwareInv(null);
       return;
     }
+    let cancelled = false;
     api<VMwareInventorySnapshot>(`/api/v1/admin/vmware/instances/${migrateTargetInstance}/inventory`, token)
       .then((inv) => {
+        if (cancelled) return;
         const data = typeof inv.Data === "string"
           ? (JSON.parse(inv.Data) as Exclude<VMwareInventorySnapshot["Data"], string>)
           : inv.Data;
         setVmwareInv(data ?? null);
-        if (data?.datastores?.length && !data.datastores.some((d) => d.moref_id === migrateVMwareDatastore)) {
-          setMigrateVMwareDatastore(data.datastores[0].moref_id);
+        if (data?.datastores?.length) {
+          setMigrateVMwareDatastore((prev) =>
+            data.datastores!.some((d) => d.moref_id === prev) ? prev : data.datastores![0].moref_id,
+          );
         }
-        if (data?.networks?.length && !data.networks.some((n) => n.name === migrateVMwareNetwork)) {
-          setMigrateVMwareNetwork(data.networks[0].name ?? "VM Network");
+        if (data?.networks?.length) {
+          setMigrateVMwareNetwork((prev) =>
+            data.networks!.some((n) => n.name === prev) ? prev : (data.networks![0].name ?? "VM Network"),
+          );
         }
       })
-      .catch(() => setVmwareInv(null));
-  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token, migrateVMwareDatastore, migrateVMwareNetwork]);
+      .catch(() => { if (!cancelled) setVmwareInv(null); });
+    return () => { cancelled = true; };
+  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token]);
 
   useEffect(() => {
-    if (!migrateFor || migrateTargetKind !== "proxmox" || !migrateTargetInstance || !token) {
+    if (!migrateFor || migrateTargetKind !== "proxmox" || !migrateTargetInstance) {
       setMigratePVEStorages([]);
       return;
     }
+    let cancelled = false;
     api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${migrateTargetInstance}/storage`, token)
       .then((list) => {
+        if (cancelled) return;
         const filtered = (list.items ?? []).filter((s) => s.content.includes("images"));
         setMigratePVEStorages(filtered);
-        if (filtered.length && !filtered.some((s) => s.storage === migratePVEStorage)) {
-          setMigratePVEStorage(filtered[0].storage);
+        if (filtered.length) {
+          setMigratePVEStorage((prev) =>
+            filtered.some((s) => s.storage === prev) ? prev : filtered[0].storage,
+          );
         }
       })
-      .catch(() => setMigratePVEStorages([]));
-  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token, migratePVEStorage]);
+      .catch(() => { if (!cancelled) setMigratePVEStorages([]); });
+    return () => { cancelled = true; };
+  }, [migrateFor, migrateTargetKind, migrateTargetInstance, token]);
 
   // Asistente P2V: crear VM nueva desde un punto de recuperación de imagen completa / VSS.
   const [p2vInstanceId, setP2vInstanceId] = useState<string | null>(null);
@@ -219,7 +231,6 @@ export default function ProxmoxPage() {
   const [agentId, setAgentId] = useState("");
 
   const load = useCallback(async () => {
-    if (!token) return;
     setLoading(true);
     setError(null);
     try {
@@ -248,8 +259,8 @@ export default function ProxmoxPage() {
   }, [token, tr]);
 
   useEffect(() => {
-    if (token) load();
-  }, [token, load]);
+    load();
+  }, [load]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

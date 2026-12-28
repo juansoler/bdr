@@ -42,7 +42,6 @@ export default function StoragePage() {
   const isSMB = isFS && isSMBPath(path);
 
   const load = useCallback(async () => {
-    if (!token) return;
     setLoading(true);
     setError(null);
     try {

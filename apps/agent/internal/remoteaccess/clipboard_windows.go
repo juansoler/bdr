@@ -32,6 +32,7 @@ var (
 	procGlobalLock           = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalLock")
 	procGlobalUnlock         = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
 	procGlobalFree           = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalFree")
+	procRtlMoveMemory        = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
 )
 
 const (
@@ -106,11 +107,12 @@ func (c *clipboardTracker) read() (string, bool) {
 		return "", false
 	}
 	defer procGlobalUnlock.Call(h)
-	// Puntero devuelto por GlobalLock (válido hasta GlobalUnlock del
-	// defer): conversión sancionada por la regla 6 de unsafe, el mismo
-	// patrón que usa golang.org/x/sys/windows en todo su zsyscall. go vet
-	// (-unsafeptr) no puede verificar la procedencia y avisa en falso.
-	u16 := unsafe.Slice((*uint16)(unsafe.Pointer(p)), size/2)
+	// Copia mediante RtlMoveMemory hacia un slice Go: evita convertir un
+	// uintptr de GlobalLock a unsafe.Pointer (limpio para go vet -unsafeptr).
+	u16 := make([]uint16, size/2)
+	if len(u16) > 0 {
+		procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&u16[0])), p, uintptr(len(u16)*2))
+	}
 	for i, c := range u16 {
 		if c == 0 {
 			u16 = u16[:i]
@@ -137,10 +139,10 @@ func (c *clipboardTracker) setImpl(text string) error {
 		procGlobalFree.Call(h)
 		return fmt.Errorf("GlobalLock failed")
 	}
-	// Puntero devuelto por GlobalLock (válido hasta GlobalUnlock):
-	// conversión sancionada por la regla 6 de unsafe — ver read().
-	slice := unsafe.Slice((*uint16)(unsafe.Pointer(p)), len(u16))
-	copy(slice, u16)
+	// Copia mediante RtlMoveMemory desde el slice Go al bloque HGLOBAL.
+	if len(u16) > 0 {
+		procRtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&u16[0])), uintptr(size))
+	}
 	procGlobalUnlock.Call(h)
 
 	if !openRetry() {

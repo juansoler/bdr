@@ -23,7 +23,8 @@ import (
 // ScreenRuntime mantiene la conexión persistente con el servidor y coordina
 // el ciclo de vida de las sesiones de pantalla locales.
 type ScreenRuntime struct {
-	mu      sync.Mutex // serializa escrituras al WebSocket
+	mu      sync.Mutex // protege conn
+	writeMu sync.Mutex // serializa escrituras al WebSocket sin bloquear lecturas
 	conn    *websocket.Conn
 	manager *ScreenSessionManager
 	log     *logging.Logger // nil permitido (sin logs de sesión)
@@ -212,25 +213,31 @@ func (r *ScreenRuntime) sendScreenJSON(msg contracts.ScreenMessage) error {
 		return err
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.conn == nil {
+	conn := r.conn
+	r.mu.Unlock()
+	if conn == nil {
 		return errors.New("not connected")
 	}
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
-	return r.conn.Write(ctx, websocket.MessageText, data)
+	return conn.Write(ctx, websocket.MessageText, data)
 }
 
 // sendScreenBinary envía un frame binario al servidor, serializado.
 func (r *ScreenRuntime) sendScreenBinary(frame []byte) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.conn == nil {
+	conn := r.conn
+	r.mu.Unlock()
+	if conn == nil {
 		return errors.New("not connected")
 	}
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, writeTimeoutSeconds*1e9)
 	defer cancel()
-	return r.conn.Write(ctx, websocket.MessageBinary, frame)
+	return conn.Write(ctx, websocket.MessageBinary, frame)
 }
 
 // --- Gestor de sesiones locales ----------------------------------------------
@@ -259,6 +266,12 @@ type ScreenSession struct {
 // sesión. allowClipboard queda reservado (v1 sin sincronización de clipboard).
 func (m *ScreenSessionManager) NewSession(id string, allowClipboard bool) (*ScreenSession, error) {
 	m.mu.Lock()
+	if old, ok := m.sessions[id]; ok {
+		delete(m.sessions, id)
+		m.mu.Unlock()
+		old.backend.Close()
+		m.mu.Lock()
+	}
 	defer m.mu.Unlock()
 
 	backend, err := newScreenBackend()

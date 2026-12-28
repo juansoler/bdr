@@ -662,11 +662,10 @@ func (s *Server) clientIP(r *http.Request) string {
 			return strings.TrimSpace(xff)
 		}
 	}
-	host := r.RemoteAddr
-	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host, "]") {
-		host = host[:i]
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
 	}
-	return strings.Trim(host, "[]")
+	return strings.Trim(r.RemoteAddr, "[]")
 }
 
 // csrfOK comprueba la cabecera X-CSRF-Token para sesiones de panel en

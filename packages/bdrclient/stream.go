@@ -66,6 +66,7 @@ func (c *Client) WatchJobEvents(ctx context.Context, jobID string, after int, on
 		resp.Body.Close()
 		if seq > lastSeq {
 			lastSeq = seq
+			backoff = 500 * time.Millisecond
 		}
 		if done {
 			return finalState, nil
@@ -73,11 +74,13 @@ func (c *Client) WatchJobEvents(ctx context.Context, jobID string, after int, on
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		if readErr != nil {
-			select {
-			case <-ctx.Done():
-				return "", ctx.Err()
-			case <-time.After(backoff):
+		_ = readErr
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(backoff):
+			if backoff < 3*time.Second {
+				backoff *= 2
 			}
 		}
 	}

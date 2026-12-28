@@ -30,41 +30,62 @@ export function JobDetailModal({
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const lastSeq = useRef(0);
+  const inFlight = useRef(false);
+
+  // Al cambiar de jobId con el modal montado, limpiar estado previo.
+  useEffect(() => {
+    lastSeq.current = 0;
+    setJob(null);
+    setEvents([]);
+    setError(null);
+  }, [jobId]);
 
   const load = useCallback(
     async (quiet = false) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       if (!quiet) setError(null);
       try {
-        const j = await api<Job>(`/api/v1/admin/jobs/${jobId}`, token);
-        setJob(j);
         const after = lastSeq.current;
-        const out = await api<{ items: JobEvent[] }>(
-          `/api/v1/admin/jobs/${jobId}/events${after > 0 ? `?after=${after}` : ""}`,
-          token,
-        );
+        const [j, out] = await Promise.all([
+          api<Job>(`/api/v1/admin/jobs/${jobId}`, token),
+          api<{ items: JobEvent[] }>(
+            `/api/v1/admin/jobs/${jobId}/events${after > 0 ? `?after=${after}` : ""}`,
+            token,
+          ),
+        ]);
+        setJob(j);
         const incoming = out?.items ?? [];
         if (incoming.length > 0) {
-          lastSeq.current = incoming[incoming.length - 1].seq;
-          setEvents((prev) => [...prev, ...incoming]);
+          lastSeq.current = Math.max(lastSeq.current, incoming[incoming.length - 1].seq);
+          setEvents((prev) => {
+            const seen = new Set(prev.map((e) => e.seq));
+            const unique = incoming.filter((e) => !seen.has(e.seq));
+            return unique.length > 0 ? [...prev, ...unique] : prev;
+          });
         }
       } catch (err) {
         if (!quiet) setError(err instanceof Error ? err.message : tNow("Could not load the job.", "No se pudo cargar el trabajo."));
+      } finally {
+        inFlight.current = false;
       }
     },
     [jobId, token],
   );
+
+  const finished = job ? FINAL_STATES.includes(job.state) : false;
 
   useEffect(() => {
     load();
   }, [load]);
 
   useEffect(() => {
-    if (job && FINAL_STATES.includes(job.state)) return;
-    const id = window.setInterval(() => load(true), 2000);
+    if (finished) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) void load(true);
+    }, 2000);
     return () => window.clearInterval(id);
-  }, [job, load]);
-
-  const finished = job ? FINAL_STATES.includes(job.state) : false;
+  }, [finished, load]);
 
   return (
     <Modal kicker={`${t("Job", "Trabajo")} ${shortId(jobId)}`} title={job ? job.type.replace("_", " ") : t("Detail", "Detalle")} onClose={onClose} wide>

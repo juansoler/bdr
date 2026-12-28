@@ -132,11 +132,14 @@ func (m *ScreenManager) RegisterAgent(ctx context.Context, agentID string, ws *w
 	m.screenAgentReadLoop(ctx, ch)
 
 	m.mu.Lock()
-	if m.agents[agentID] == ch {
+	isCurrent := m.agents[agentID] == ch
+	if isCurrent {
 		delete(m.agents, agentID)
 	}
 	m.mu.Unlock()
-	m.handleScreenAgentDisconnect(ch)
+	if isCurrent {
+		m.handleScreenAgentDisconnect(ch)
+	}
 }
 
 // resumePendingScreenSessions reenvía la orden de apertura de las sesiones
@@ -154,7 +157,10 @@ func (m *ScreenManager) resumePendingScreenSessions(ch *agentChannel) {
 	for _, id := range ids {
 		var rec *store.ScreenSession
 		_ = m.store.View(context.Background(), func(st *store.State) error {
-			rec = st.ScreenSessions[id]
+			if x := st.ScreenSessions[id]; x != nil {
+				c := *x
+				rec = &c
+			}
 			return nil
 		})
 		if rec == nil || rec.State != contracts.ScreenSessionPending {

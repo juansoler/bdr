@@ -220,6 +220,15 @@ func (s *Server) pveInstancesDelete(w http.ResponseWriter, r *http.Request, id s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// pveInsecureTransport se reutiliza entre peticiones para evitar fugar
+// sockets y goroutines al crear un http.Transport por llamada.
+var pveInsecureTransport = &http.Transport{
+	TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
+	MaxIdleConns:        16,
+	MaxIdleConnsPerHost: 4,
+	IdleConnTimeout:     90 * time.Second,
+}
+
 // pveClient construye la petición autenticada contra la API de Proxmox.
 func (s *Server) pveClient(ctx context.Context, p *store.PVEInstance, path string) ([]byte, int, error) {
 	secret, err := s.Box.Open(p.TokenSecretEnc)
@@ -235,7 +244,7 @@ func (s *Server) pveClient(ctx context.Context, p *store.PVEInstance, path strin
 	if !p.VerifyTLS {
 		// Los certificados de Proxmox son autofirmados por defecto; el
 		// operador activa VerifyTLS si instala la CA del nodo.
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+		client.Transport = pveInsecureTransport
 	}
 	resp, err := client.Do(req)
 	if err != nil {

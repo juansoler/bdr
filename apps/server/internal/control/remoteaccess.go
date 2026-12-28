@@ -190,7 +190,7 @@ func (s *Server) handleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.RemoteAccess.AttachBrowser(r.Context(), sessionID, conn); err != nil {
 		s.Logger.Debug("terminal stream rechazada", "session_id", sessionID, "error", err.Error())
-		s.problem(w, r, http.StatusConflict, "E_STREAM_FAILED", err.Error())
+		_ = conn.Close(websocket.StatusPolicyViolation, err.Error())
 		return
 	}
 }

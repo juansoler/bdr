@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { api, publicHealth, type Health, type Summary, type UpdateStatus, type UpdateInstallResponse } from "@/lib/api";
 import { useLanguage } from "@/lib/language-context";
 import type { Language } from "@/lib/language";
+import { usePolling } from "@/lib/usePolling";
 import { Badge, Button, Dot, cx, Select } from "./ui";
 
 type Localized = { en: string; es: string };
@@ -57,20 +58,13 @@ function Brand({ compact = false, lang = "en" }: { compact?: boolean; lang?: Lan
 
 function useHealth() {
   const [health, setHealth] = useState<Health | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () => {
-      publicHealth().then((h) => {
-        if (alive) setHealth(h);
-      });
-    };
-    load();
-    const id = window.setInterval(load, 15000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
+  const loadHealth = useCallback(() => {
+    publicHealth().then((h) => setHealth(h));
   }, []);
+  useEffect(() => {
+    loadHealth();
+  }, [loadHealth]);
+  usePolling(loadHealth, 15000);
   return health;
 }
 
@@ -89,9 +83,8 @@ function useOpenAlerts() {
   }, [token]);
   useEffect(() => {
     load();
-    const id = window.setInterval(load, 30000);
-    return () => window.clearInterval(id);
   }, [load]);
+  usePolling(load, 30000);
   return count;
 }
 
@@ -155,10 +148,21 @@ function UpdateBanner({ update, compact = false }: { update: UpdateStatus; compa
   const { lang } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const reloadTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reloadTimer.current !== null) {
+        window.clearTimeout(reloadTimer.current);
+      }
+    };
+  }, []);
 
   async function installNow() {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const out = await api<UpdateInstallResponse>(
         "/api/v1/admin/system/update/install",
@@ -166,7 +170,15 @@ function UpdateBanner({ update, compact = false }: { update: UpdateStatus; compa
         { method: "POST", body: "{}" },
       );
       if (out.restarting) {
-        window.setTimeout(() => window.location.reload(), 12000);
+        reloadTimer.current = window.setTimeout(() => window.location.reload(), 12000);
+      } else {
+        setBusy(false);
+        setNotice(
+          out.message ||
+            (lang === "es"
+              ? "Actualización lista; sigue las instrucciones del instalador."
+              : "Update ready; follow the installer instructions."),
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : (lang === "es" ? "No se pudo iniciar la actualización." : "Could not start the update."));
@@ -198,6 +210,7 @@ function UpdateBanner({ update, compact = false }: { update: UpdateStatus; compa
         </a>
       ) : null}
       <span className="ml-auto flex items-center gap-3">
+        {notice ? <span className="text-ok">{notice}</span> : null}
         {error ? <span className="text-danger">{error}</span> : null}
         <Button size="sm" variant="primary" loading={busy} onClick={installNow}>
           {lang === "es" ? (compact ? "Actualizar" : "Actualizar ahora") : compact ? "Update" : "Update now"}

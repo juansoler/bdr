@@ -56,6 +56,9 @@ type streamOptimizedReader struct {
 	pending       []byte       // resto del grain decodificado
 	next          *grainHeader // cabecera leída pendiente de consumir
 	eos           bool         // fin de stream alcanzado
+	compBuf       []byte       // buffer reutilizable para datos comprimidos
+	grainBuf      []byte       // buffer reutilizable para grain descomprimido
+	zr            io.ReadCloser
 }
 
 type grainHeader struct {
@@ -165,7 +168,14 @@ func (d *streamOptimizedReader) Read(p []byte) (int, error) {
 			// Grain real en el cursor: descomprimir (zlib valida Adler-32).
 			g := d.next
 			d.next = nil
-			comp := make([]byte, g.CmpSize)
+			maxCmp := d.grainBytes*2 + 1024
+			if int64(g.CmpSize) > maxCmp {
+				return 0, Errorf(CodeDisk, "tamaño de grain comprimido inválido (%d > %d)", g.CmpSize, maxCmp)
+			}
+			if cap(d.compBuf) < int(g.CmpSize) {
+				d.compBuf = make([]byte, g.CmpSize)
+			}
+			comp := d.compBuf[:g.CmpSize]
 			if _, err := io.ReadFull(d.src, comp); err != nil {
 				return 0, Wrap(err, CodeDisk, "leer datos comprimidos del grain")
 			}
@@ -176,15 +186,25 @@ func (d *streamOptimizedReader) Read(p []byte) (int, error) {
 					}
 				}
 			}
-			zr, err := zlib.NewReader(bytes.NewReader(comp))
+			var err error
+			if d.zr == nil {
+				d.zr, err = zlib.NewReader(bytes.NewReader(comp))
+			} else if rst, ok := d.zr.(zlib.Resetter); ok {
+				err = rst.Reset(bytes.NewReader(comp), nil)
+			} else {
+				d.zr, err = zlib.NewReader(bytes.NewReader(comp))
+			}
 			if err != nil {
 				return 0, Wrap(err, CodeDisk, "abrir zlib del grain")
 			}
-			grain := make([]byte, d.grainBytes)
-			if _, err := io.ReadFull(zr, grain); err != nil {
+			if int64(cap(d.grainBuf)) < d.grainBytes {
+				d.grainBuf = make([]byte, d.grainBytes)
+			}
+			grain := d.grainBuf[:d.grainBytes]
+			if _, err := io.ReadFull(d.zr, grain); err != nil {
 				return 0, Wrap(err, CodeDisk, "descomprimir grain (datos corruptos)")
 			}
-			if cerr := zr.Close(); cerr != nil {
+			if cerr := d.zr.Close(); cerr != nil {
 				return 0, Wrap(cerr, CodeDisk, "checksum zlib del grain inválido")
 			}
 			if rem := d.capacity - d.cur; rem < d.grainBytes {

@@ -195,7 +195,7 @@ func (a *Agent) terminalLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		conn, err := a.client.ConnectTerminal(ctx, "/api/v1/agent/terminal/connect")
+		conn, err := a.httpClient().ConnectTerminal(ctx, "/api/v1/agent/terminal/connect")
 		if err != nil {
 			a.log.Debug("terminal: canal no disponible, reintentando", "error", err.Error())
 			select {
@@ -233,7 +233,7 @@ func (a *Agent) screenLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		conn, err := a.client.ConnectScreen(ctx, "/api/v1/agent/screen/connect")
+		conn, err := a.httpClient().ConnectScreen(ctx, "/api/v1/agent/screen/connect")
 		if err != nil {
 			a.log.Debug("screen: channel unavailable, retrying", "error", err.Error())
 			select {
@@ -276,7 +276,7 @@ func (a *Agent) beat(ctx context.Context) {
 	state, jobID := a.current()
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	resp, err := a.client.Heartbeat(reqCtx, contracts.HeartbeatRequest{
+	resp, err := a.httpClient().Heartbeat(reqCtx, contracts.HeartbeatRequest{
 		AgentVersion: version.Version,
 		State:        state,
 		CurrentJobID: jobID,
@@ -431,6 +431,15 @@ func (a *Agent) updateEndpoint(ctx context.Context, endpoint string) error {
 	return nil
 }
 
+// httpClient devuelve el cliente HTTP activo bajo mutex (seguro frente a
+// rotaciones de endpoint en caliente).
+func (a *Agent) httpClient() *client.Client {
+	a.mu.Lock()
+	c := a.client
+	a.mu.Unlock()
+	return c
+}
+
 // applyUpgrade se autoactualiza: descarga, verifica y reemplaza el binario;
 // restartSelf gestiona el relevo (re-ejecución Unix; en Windows parada
 // limpia del servicio + arranque por el helper service-restart). Un fallo
@@ -507,7 +516,7 @@ func (a *Agent) renewCertificate(ctx context.Context) {
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	resp, err := a.client.RenewCert(reqCtx, string(csrPEM))
+	resp, err := a.httpClient().RenewCert(reqCtx, string(csrPEM))
 	if err != nil {
 		a.log.Warn("certificate renewal failed", "error", err.Error())
 		return
@@ -516,7 +525,7 @@ func (a *Agent) renewCertificate(ctx context.Context) {
 		a.log.Error("could not save the renewed certificate", "error", err.Error())
 		return
 	}
-	if err := a.client.SetTLS([]byte(resp.CertificatePEM), keyPEM, []byte(resp.CAPEM)); err != nil {
+	if err := a.httpClient().SetTLS([]byte(resp.CertificatePEM), keyPEM, []byte(resp.CAPEM)); err != nil {
 		a.log.Error("could not apply the renewed certificate", "error", err.Error())
 		return
 	}
@@ -553,7 +562,7 @@ func (a *Agent) sendInventory(ctx context.Context) {
 		a.log.Warn("inventario no recogido", "error", err.Error())
 		return
 	}
-	if err := a.client.PutInventory(invCtx, inv); err != nil {
+	if err := a.httpClient().PutInventory(invCtx, inv); err != nil {
 		a.log.Warn("inventario no enviado", "error", err.Error())
 		return
 	}
@@ -569,7 +578,7 @@ func (a *Agent) runOneJob(ctx context.Context) {
 	}
 	leaseCtx, cancel := context.WithTimeout(ctx, time.Duration(wait+10)*time.Second)
 	defer cancel()
-	job, err := a.client.LeaseJob(leaseCtx, wait)
+	job, err := a.httpClient().LeaseJob(leaseCtx, wait)
 	if err != nil {
 		if ctx.Err() == nil {
 			a.log.Warn("could not request a job", "error", err.Error())
@@ -602,9 +611,9 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 		var err error
 		if targetID != "" {
 			a.log.Info("using target repository", "target", targetID)
-			creds, err = a.client.RepositoryCredentialsFor(ctx, targetID)
+			creds, err = a.httpClient().RepositoryCredentialsFor(ctx, targetID)
 		} else {
-			creds, err = a.client.RepositoryCredentials(ctx)
+			creds, err = a.httpClient().RepositoryCredentials(ctx)
 		}
 		if err != nil {
 			a.completeWithError(ctx, job.ID, jobs.ErrorCode(err), "could not obtain repository credentials: "+err.Error())
@@ -622,8 +631,9 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 	// en el payload (se persisten en el estado del servidor). El agente las
 	// solicita vinculadas a ESTE job y al rol correspondiente.
 	var vmwareCreds, vmwareTarget *contracts.VMwareCredentials
+	cli := a.httpClient()
 	if contracts.IsVMwareJob(job.Type) {
-		vc, verr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
+		vc, verr := cli.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
 		if verr != nil {
 			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
 				"could not obtain VMware credentials: "+verr.Error())
@@ -639,7 +649,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 			}
 			if json.Unmarshal(job.Payload, &rp) == nil && rp.TargetInstanceID != "" &&
 				rp.TargetInstanceID != vc.InstanceID {
-				vt, terr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
+				vt, terr := cli.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
 				if terr != nil {
 					a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
 						"could not obtain VMware credentials for the restore target: "+terr.Error())
@@ -649,7 +659,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 			}
 		}
 	} else if job.Type == contracts.JobTypeMigratePVEToVMware || job.Type == contracts.JobTypeMigratePhysicalToVMware {
-		vt, terr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
+		vt, terr := cli.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleTarget)
 		if terr != nil {
 			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
 				"could not obtain VMware credentials for the migration target: "+terr.Error())
@@ -657,7 +667,7 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 		}
 		vmwareTarget = vt
 	} else if job.Type == contracts.JobTypeMigrateVMwareToPVESend {
-		vc, verr := a.client.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
+		vc, verr := cli.VMwareCredentials(ctx, job.ID, contracts.VMwareRoleSource)
 		if verr != nil {
 			a.completeWithError(ctx, job.ID, "E_VMWARE_CREDENTIALS",
 				"could not obtain VMware credentials for the migration source: "+verr.Error())
@@ -666,18 +676,18 @@ func (a *Agent) executeJob(ctx context.Context, job *contracts.JobView) {
 		vmwareCreds = vc
 	}
 
-	batcher := newLogBatcher(a.client, job.ID, a.log)
+	batcher := newLogBatcher(cli, job.ID, a.log)
 	defer batcher.Close()
 
 	opts := jobs.RunOptions{
 		Credentials:   creds,
 		VMware:        vmwareCreds,
 		VMwareTarget:  vmwareTarget,
-		MigrateStream: a.client,
+		MigrateStream: cli,
 		Progress: func(p jobs.Progress) {
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
-			resp, perr := a.client.JobProgress(pctx, job.ID, contracts.JobProgressRequest{
+			resp, perr := cli.JobProgress(pctx, job.ID, contracts.JobProgressRequest{
 				Progress:   p.Percent,
 				Message:    p.Message,
 				BytesDone:  p.BytesDone,
@@ -744,7 +754,7 @@ func (a *Agent) completeWithError(ctx context.Context, jobID, code, message stri
 func (a *Agent) complete(ctx context.Context, jobID string, req contracts.JobCompleteRequest) error {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return a.client.CompleteJob(cctx, jobID, req)
+	return a.httpClient().CompleteJob(cctx, jobID, req)
 }
 
 // --- Estado compartido con el heartbeat ---

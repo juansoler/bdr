@@ -110,20 +110,25 @@ export default function VMwarePage() {
   const [mStartAfter, setMStartAfter] = useState(false);
 
   useEffect(() => {
-    if (!migrateFor || !mTargetPVE || !token) {
+    if (!migrateFor || !mTargetPVE) {
       setPveStorages([]);
       return;
     }
+    let cancelled = false;
     api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${mTargetPVE}/storage`, token)
       .then((list) => {
+        if (cancelled) return;
         const filtered = (list.items ?? []).filter((s) => s.content.includes("images"));
         setPveStorages(filtered);
-        if (filtered.length && !filtered.some((s) => s.storage === mStorage)) {
-          setMStorage(filtered[0].storage);
+        if (filtered.length) {
+          setMStorage((prev) =>
+            filtered.some((s) => s.storage === prev) ? prev : filtered[0].storage,
+          );
         }
       })
-      .catch(() => setPveStorages([]));
-  }, [migrateFor, mTargetPVE, token, mStorage]);
+      .catch(() => { if (!cancelled) setPveStorages([]); });
+    return () => { cancelled = true; };
+  }, [migrateFor, mTargetPVE, token]);
 
   const instance = instances.find((i) => i.id === selected) ?? null;
   const vmRPs = rps
@@ -131,7 +136,6 @@ export default function VMwarePage() {
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
   const load = useCallback(async () => {
-    if (!token) return;
     setLoading(true);
     setError(null);
     try {
@@ -157,38 +161,27 @@ export default function VMwarePage() {
 
   // Inventario cacheado + puntos de restauración de la instancia elegida.
   const loadDetail = useCallback(async () => {
-    if (!token || !selected) {
+    if (!selected) {
       setVMs([]);
       setInvAt(null);
       return;
     }
-    try {
-      const snap = await api<VMwareInventorySnapshot | null>(
-        `/api/v1/admin/vmware/instances/${selected}/inventory`, token);
-      if (snap) {
-        const data = typeof snap.Data === "string" ? JSON.parse(snap.Data) : snap.Data;
-        setVMs(data?.vms ?? []);
-        setInvAt(snap.CollectedAt);
-      } else {
-        setVMs([]);
-        setInvAt(null);
-      }
-    } catch {
+    const [snapRes, rpRes, plRes] = await Promise.allSettled([
+      api<VMwareInventorySnapshot | null>(`/api/v1/admin/vmware/instances/${selected}/inventory`, token),
+      api<RestorePointViewList>("/api/v1/admin/restore-points?kind=vmware", token),
+      api<VMwarePlanList>("/api/v1/admin/vmware/plans", token),
+    ]);
+    if (snapRes.status === "fulfilled" && snapRes.value) {
+      const snap = snapRes.value;
+      const data = typeof snap.Data === "string" ? JSON.parse(snap.Data) : snap.Data;
+      setVMs(data?.vms ?? []);
+      setInvAt(snap.CollectedAt);
+    } else {
       setVMs([]);
       setInvAt(null);
     }
-    try {
-      const rp = await api<RestorePointViewList>("/api/v1/admin/restore-points?kind=vmware", token);
-      setRps(rp.items ?? []);
-    } catch {
-      setRps([]);
-    }
-    try {
-      const pl = await api<VMwarePlanList>("/api/v1/admin/vmware/plans", token);
-      setPlans(pl.items ?? []);
-    } catch {
-      setPlans([]);
-    }
+    setRps(rpRes.status === "fulfilled" ? (rpRes.value.items ?? []) : []);
+    setPlans(plRes.status === "fulfilled" ? (plRes.value.items ?? []) : []);
   }, [token, selected]);
 
   useEffect(() => {
@@ -215,9 +208,10 @@ export default function VMwarePage() {
     if (!wait) {
       return { ok: true, msg: tr("Job queued.", "Trabajo en cola.") };
     }
-    for (;;) {
+    const maxAttempts = 180; // 6 minutos máximo
+    for (let i = 0; i < maxAttempts; i++) {
       await new Promise((r) => setTimeout(r, 2000));
-      const job = await api<{ state: string; error_message?: string }>(jobURL, token!);
+      const job = await api<{ state: string; error_message?: string }>(jobURL, token);
       if (JOB_TERMINAL.includes(job.state)) {
         if (job.state === "succeeded") {
           return { ok: true, msg: tr("Job completed.", "Trabajo completado.") };
@@ -225,14 +219,19 @@ export default function VMwarePage() {
         return { ok: false, msg: job.error_message || tr("Job failed.", "El trabajo ha fallado.") };
       }
     }
+    return { ok: false, msg: tr("Timed out waiting for job.", "Tiempo de espera agotado para el trabajo.") };
   }, [token, tr]);
 
   const pollJobBackground = (jobID: string, what: string) => {
     void (async () => {
-      const res = await runJob(jobID, true);
-      if (res.ok) setNotice(`${what}: ${res.msg}`);
-      else setError(`${what}: ${res.msg}`);
-      loadDetail();
+      try {
+        const res = await runJob(jobID, true);
+        if (res.ok) setNotice(`${what}: ${res.msg}`);
+        else setError(`${what}: ${res.msg}`);
+        loadDetail();
+      } catch (err) {
+        setError(`${what}: ${err instanceof ApiError ? err.message : tr("Polling failed.", "Error consultando el trabajo.")}`);
+      }
     })();
   };
 

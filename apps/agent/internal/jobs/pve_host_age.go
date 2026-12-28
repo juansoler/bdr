@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -218,9 +219,21 @@ func writeLocalPVEHostCopy(destPath, node, manifestID string, encrypted bool, da
 // normalizeProxSaveArchivePath maps ProxSave's native staging paths
 // (etc/pve/..., etc/..., var/lib/proxsave-info/...) onto BDR's layered
 // restore paths (pve/..., system/..., dr/...) while leaving legacy BDR
-// archive paths unchanged.
+// archive paths unchanged. Paths containing NUL bytes or escaping the
+// archive root via ".." are rejected by returning "".
 func normalizeProxSaveArchivePath(rel string) string {
+	if strings.ContainsRune(rel, 0) {
+		return ""
+	}
 	rel = strings.TrimPrefix(filepath.ToSlash(rel), "/")
+	if rel == "" {
+		return ""
+	}
+	cleaned := path.Clean(rel)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
+		return ""
+	}
+	rel = cleaned
 	switch {
 	case strings.HasPrefix(rel, "etc/pve/"):
 		return "pve/" + strings.TrimPrefix(rel, "etc/pve/")

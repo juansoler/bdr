@@ -298,6 +298,9 @@ func (r *VMwareRunner) verifyRestoredDisk(ctx context.Context, c *vmware.Client,
 	if err != nil {
 		return err
 	}
+	if c, ok := rdr.(io.Closer); ok {
+		defer c.Close()
+	}
 	h := sha256.New()
 	if _, err := io.Copy(h, rdr); err != nil {
 		return fmt.Errorf("releer el disco restaurado: %v", err)

@@ -242,3 +242,73 @@ func TestManifestValidation(t *testing.T) {
 		t.Fatal("kind=file debía rechazarse")
 	}
 }
+
+type failOnceSink struct {
+	mu     sync.Mutex
+	target string
+	failed bool
+	inner  *memSink
+}
+
+func (f *failOnceSink) WriteSegment(name string, data io.Reader) (string, error) {
+	f.mu.Lock()
+	shouldFail := name == f.target && !f.failed
+	if shouldFail {
+		f.failed = true
+	}
+	f.mu.Unlock()
+	if shouldFail {
+		return "", fmt.Errorf("simulated upload error on %s", name)
+	}
+	return f.inner.WriteSegment(name, data)
+}
+
+func TestSegmenterDoesNotJournalFailedSegment(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "disk.raw")
+	data := make([]byte, 3<<20) // 3 x 1 MB segments
+	if _, err := rand.Read(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	journal := filepath.Join(dir, "journal.jsonl")
+	inner := newMemSink()
+	sink := &failOnceSink{target: "disk0-seg0001", inner: inner}
+	sg := &imgagent.Segmenter{
+		Source:      f,
+		TotalBytes:  int64(len(data)),
+		SegmentSize: 1 << 20,
+		JournalPath: journal,
+		Sink:        sink,
+	}
+	m := &pkgimg.Manifest{SchemaVersion: 1, ManifestID: "m-fail", Disks: []pkgimg.Disk{{Index: 0}}}
+	if _, err := sg.Run(m, 0); err == nil {
+		t.Fatal("expected error when sink fails on disk0-seg0001")
+	}
+	if inner.get("disk0-seg0001") != nil {
+		t.Fatal("failed segment should not exist in sink yet")
+	}
+
+	// Resume: segment 0 skipped, segment 1 & 2 uploaded.
+	res, err := sg.Run(m, 0)
+	if err != nil {
+		t.Fatalf("resume failed: %v", err)
+	}
+	if res.SegmentsSkipped != 1 {
+		t.Fatalf("expected 1 skipped segment on resume, got %d", res.SegmentsSkipped)
+	}
+	if inner.count() != 3 {
+		t.Fatalf("expected all 3 segments in sink after resume, got %d", inner.count())
+	}
+	if inner.get("disk0-seg0001") == nil {
+		t.Fatal("failed segment was skipped instead of re-uploaded on resume")
+	}
+}

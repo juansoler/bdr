@@ -141,12 +141,12 @@ func (s *s3Transferer) Fetch(ctx context.Context, uri, destPath string) error {
 	return os.Rename(tmp, destPath)
 }
 
-// List lista las URIs s3:// bajo el prefijo dado (o el del destino).
+// List lista las URIs s3:// bajo el prefijo dado (relativo al del destino).
 func (s *s3Transferer) List(ctx context.Context, prefix string) ([]string, error) {
 	if prefix == "" {
 		prefix = s.prefix
 	} else {
-		prefix = s3Prefix(prefix)
+		prefix = s.prefix + s3Prefix(prefix)
 	}
 	objects := s.mc.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
 		Prefix: prefix, Recursive: true,

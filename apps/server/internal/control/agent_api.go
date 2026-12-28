@@ -496,6 +496,39 @@ func (s *Server) handleAgentLease(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 
 	for {
+		// Comprobar con RLock primero si hay algún job pendiente o con lease
+		// caducado recuperable para este agente: evita adquirir el lock de
+		// escritura cada 500 ms por cada agente inactivo en long-poll.
+		var candidate bool
+		checkNow := s.Now().UTC()
+		_ = s.Store.View(r.Context(), func(st *store.State) error {
+			for _, j := range st.Jobs {
+				if j.AgentID == agent.ID && j.State == store.JobPending {
+					candidate = true
+					return nil
+				}
+				if (j.State == store.JobLeased || j.State == store.JobRunning) &&
+					j.LeaseUntil != nil && checkNow.After(*j.LeaseUntil) &&
+					!(j.MaxAttempts > 0 && j.Attempts >= j.MaxAttempts) {
+					candidate = true
+					return nil
+				}
+			}
+			return nil
+		})
+		if !candidate {
+			if wait == 0 || time.Now().After(deadline) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+			continue
+		}
+
 		var out *contracts.JobView
 		err := s.Store.Update(r.Context(), func(st *store.State) error {
 			now := s.Now().UTC()
@@ -650,7 +683,7 @@ func (s *Server) handleAgentJobAction(w http.ResponseWriter, r *http.Request) {
 		if len(req.Lines) > 500 {
 			req.Lines = req.Lines[:500]
 		}
-		err := s.Store.Update(r.Context(), func(st *store.State) error {
+		err := s.Store.UpdateLazy(r.Context(), func(st *store.State) error {
 			j := st.Jobs[jobID]
 			if j == nil || j.AgentID != agent.ID {
 				return store.ErrNotFound

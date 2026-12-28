@@ -55,6 +55,7 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 	var vmwareDue []string
 	var pveHostDue []string
 	var offlineAlerts []notifPayload
+	var retryJobs []string
 	var expiredJobs []string
 
 	// Ventanas fuera de horario: su NextRunAt se avanza en un Update
@@ -70,11 +71,13 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		offline := s.offlineThreshold(st)
 
 		// 1. Jobs con lease caducado y agente sin contacto: volver a pending
-		// o marcar expirados si se agotaron los intentos.
+		// si quedan intentos o marcar expirados si se agotaron.
 		for _, j := range st.Jobs {
 			if j.State == store.JobLeased || j.State == store.JobRunning {
 				if j.LeaseUntil != nil && now.After(*j.LeaseUntil) {
-					if j.Attempts >= j.MaxAttempts {
+					if j.Attempts < j.MaxAttempts {
+						retryJobs = append(retryJobs, j.ID)
+					} else {
 						expiredJobs = append(expiredJobs, j.ID)
 					}
 				}
@@ -248,6 +251,31 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 		})
 	}
 
+	// Fuera del View: reencolar jobs con lease caducado que aún tengan intentos.
+	for _, id := range retryJobs {
+		_ = s.Store.Update(ctx, func(st *store.State) error {
+			j := st.Jobs[id]
+			if j == nil || (j.State != store.JobLeased && j.State != store.JobRunning) {
+				return nil
+			}
+			if j.LeaseUntil == nil || !s.Now().UTC().After(*j.LeaseUntil) {
+				return nil
+			}
+			if j.Attempts >= j.MaxAttempts {
+				return nil
+			}
+			t := s.Now().UTC()
+			j.State = store.JobPending
+			j.LeaseUntil = nil
+			j.UpdatedAt = t
+			st.AppendJobEvent(contracts.JobEvent{
+				JobID: id, Kind: "state", State: store.JobPending,
+				Message: "lease caducado, reencolando", At: t,
+			})
+			return nil
+		})
+	}
+
 	// Fuera del View: marcar expirados.
 	for _, id := range expiredJobs {
 		_ = s.Store.Update(ctx, func(st *store.State) error {
@@ -275,8 +303,6 @@ func (s *Server) runSchedulerTick(ctx context.Context) {
 			Detail:   "El job " + id + " perdió el lease del agente",
 			JobID:    id,
 		})
-		// Reintento automático si quedan intentos y el fallo es transitorio.
-		s.maybeAutoRetry(ctx, id)
 	}
 
 	s.maybePruneJobs(ctx, now)
@@ -682,6 +708,47 @@ func (s *Server) resolveOfflineAlerts(ctx context.Context, now time.Time) {
 // planes o asignaciones. Lo llama el programador en cada tick (barato a esta
 // escala) para no complicar los handlers.
 func (s *Server) recomputeSchedule(ctx context.Context, now time.Time) {
+	// Primera pasada bajo RLock: si no hay cambios, evitar el lock de
+	// escritura y el fsync/INSERT en Postgres cada minuto.
+	changed := false
+	_ = s.Store.View(ctx, func(st *store.State) error {
+		seen := map[string]bool{}
+		for _, a := range st.Agents {
+			if a.RevokedAt != nil {
+				continue
+			}
+			eff, err := s.effectivePlans(st, a.ID, now)
+			if err != nil {
+				continue
+			}
+			for _, e := range eff {
+				if e.Plan.Schedule == "" {
+					continue
+				}
+				key := e.Plan.ID + "|" + a.ID
+				seen[key] = true
+				if _, err := cron.Parse(e.Plan.Schedule); err != nil {
+					continue
+				}
+				se := st.Schedule[key]
+				if se == nil || se.Schedule != e.Plan.Schedule {
+					changed = true
+					return nil
+				}
+			}
+		}
+		for k := range st.Schedule {
+			if !seen[k] {
+				changed = true
+				return nil
+			}
+		}
+		return nil
+	})
+	if !changed {
+		return
+	}
+
 	_ = s.Store.Update(ctx, func(st *store.State) error {
 		seen := map[string]bool{}
 		for _, a := range st.Agents {

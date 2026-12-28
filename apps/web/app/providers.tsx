@@ -18,6 +18,17 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    const onUnauthorized = () => {
+      window.sessionStorage.removeItem(CSRF_STORAGE_KEY);
+      window.sessionStorage.removeItem(STORAGE_KEY);
+      setTotpSetup(false);
+      setToken(null);
+    };
+    window.addEventListener("bdr:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("bdr:unauthorized", onUnauthorized);
+  }, []);
+
+  useEffect(() => {
     const stored = window.sessionStorage.getItem(STORAGE_KEY);
     if (stored) {
       setToken(stored);

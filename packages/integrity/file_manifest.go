@@ -407,7 +407,14 @@ func VerifyDirectory(
 		if !matchesFilter(e.Path, itemsFilter) {
 			continue
 		}
+		if filepath.IsAbs(e.Path) || strings.ContainsRune(e.Path, 0) {
+			return rep, fmt.Errorf("ruta no segura en manifiesto: %q", e.Path)
+		}
 		target := filepath.Join(destRoot, filepath.FromSlash(e.Path))
+		relCheck, rerr := filepath.Rel(destRoot, target)
+		if rerr != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
+			return rep, fmt.Errorf("ruta fuera del destino en manifiesto: %q", e.Path)
+		}
 		switch e.Type {
 		case TypeDir:
 			fi, serr := os.Lstat(target)

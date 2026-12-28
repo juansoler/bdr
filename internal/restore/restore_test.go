@@ -129,3 +129,23 @@ func TestExecuteValidacionesPrevias(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildRestoreStepTSQLChain(t *testing.T) {
+	moves := []movePair{{Logical: "app", Physical: `E:\data\app.mdf`}}
+	stop := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+
+	full := buildRestoreStepTSQL("app", `D:\bk\full.bak`, true, false, ModeNoRecovery, moves, &stop, 10)
+	if !strings.HasPrefix(full, "RESTORE DATABASE [app]") || !strings.Contains(full, "WITH REPLACE, NORECOVERY") || !strings.Contains(full, "MOVE N'app'") {
+		t.Fatalf("full step incorrect:\n%s", full)
+	}
+
+	diff := buildRestoreStepTSQL("app", `D:\bk\diff.bak`, false, false, ModeNoRecovery, moves, &stop, 10)
+	if !strings.HasPrefix(diff, "RESTORE DATABASE [app]") || strings.Contains(diff, "REPLACE") || strings.Contains(diff, "MOVE") {
+		t.Fatalf("diff step must not emit REPLACE/MOVE:\n%s", diff)
+	}
+
+	logStep := buildRestoreStepTSQL("app", `D:\bk\log1.trn`, false, true, ModeRecovery, moves, &stop, 10)
+	if !strings.HasPrefix(logStep, "RESTORE LOG [app]") || strings.Contains(logStep, "REPLACE") || strings.Contains(logStep, "MOVE") || !strings.Contains(logStep, "STOPAT = N'2026-11-21T12:00:00'") {
+		t.Fatalf("log step incorrect:\n%s", logStep)
+	}
+}

@@ -165,6 +165,9 @@ func (r *VMwareRunner) captureVMDisks(ctx context.Context, dest uploadDest,
 		}
 		r.Log.Info("capturando disco VMware", "index", i, "device_key", deviceKey, "bytes", disk.TotalBytes)
 		stats, cerr := captureSource(ctx, dest, newSeqReaderAt(src), disk, manifest, prog, &bytesDone)
+		if c, ok := src.(io.Closer); ok {
+			_ = c.Close()
+		}
 		if cerr != nil {
 			return result, cerr
 		}

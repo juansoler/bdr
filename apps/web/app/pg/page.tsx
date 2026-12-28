@@ -81,7 +81,6 @@ export default function PGPage() {
   const [restoreConfirm, setRestoreConfirm] = useState(false);
 
   const load = useCallback(async () => {
-    if (!token) return;
     setLoading(true);
     setError(null);
     try {
@@ -120,10 +119,11 @@ export default function PGPage() {
   // Al elegir agente: PG_DISCOVER con polling corto; rellena el puerto si
   // el operador no lo ha tocado.
   useEffect(() => {
-    if (!token || !agentId) {
+    if (!agentId) {
       setPgInstances([]);
       return;
     }
+    let cancelled = false;
     (async () => {
       try {
         const res = await api<{ job_id: string }>("/api/v1/admin/pg/discover", token, {
@@ -131,16 +131,18 @@ export default function PGPage() {
           body: JSON.stringify({ agent_id: agentId }),
         });
         const jobURL = `/api/v1/admin/jobs/${res.job_id}`;
-        for (;;) {
+        for (let attempt = 0; attempt < 30 && !cancelled; attempt++) {
           await new Promise((r) => setTimeout(r, 2000));
+          if (cancelled) return;
           const job = await api<{ state: string; result?: string }>(jobURL, token);
+          if (cancelled) return;
           if (["succeeded", "failed", "canceled", "expired"].includes(job.state)) {
             if (job.state === "succeeded" && job.result) {
               const parsed = JSON.parse(job.result) as { items?: { port?: string; service?: string }[] };
               setPgInstances(parsed.items ?? []);
-              if ((parsed.items ?? []).length && !port) {
+              if ((parsed.items ?? []).length) {
                 const first = (parsed.items ?? [])[0];
-                if (first?.port) setPort(first.port);
+                if (first?.port) setPort((prev) => prev || first.port || "");
               }
             }
             break;
@@ -150,7 +152,7 @@ export default function PGPage() {
         /* best-effort */
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { cancelled = true; };
   }, [agentId, token]);
 
   const runDump = () =>

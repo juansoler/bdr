@@ -23,6 +23,7 @@ import {
   cx,
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { usePolling } from "@/lib/usePolling";
 import { useT } from "@/lib/language-context";
 import {
   ApiError,
@@ -78,41 +79,53 @@ function AgentsList() {
   const [mBusy, setMBusy] = useState(false);
 
   useEffect(() => {
-    if (!migrateAgent || mKind !== "proxmox" || !mTargetInst || !token) {
+    if (!migrateAgent || mKind !== "proxmox" || !mTargetInst) {
       setPveStorages([]);
       return;
     }
+    let cancelled = false;
     api<PVEStorageList>(`/api/v1/admin/proxmox/instances/${mTargetInst}/storage`, token)
       .then((list) => {
+        if (cancelled) return;
         const filtered = (list.items ?? []).filter((s) => s.content.includes("images"));
         setPveStorages(filtered);
-        if (filtered.length && !filtered.some((s) => s.storage === mPveStorage)) {
-          setMPveStorage(filtered[0].storage);
+        if (filtered.length) {
+          setMPveStorage((prev) =>
+            filtered.some((s) => s.storage === prev) ? prev : filtered[0].storage,
+          );
         }
       })
-      .catch(() => setPveStorages([]));
-  }, [migrateAgent, mKind, mTargetInst, token, mPveStorage]);
+      .catch(() => { if (!cancelled) setPveStorages([]); });
+    return () => { cancelled = true; };
+  }, [migrateAgent, mKind, mTargetInst, token]);
 
   useEffect(() => {
-    if (!migrateAgent || mKind !== "vmware" || !mTargetInst || !token) {
+    if (!migrateAgent || mKind !== "vmware" || !mTargetInst) {
       setVmwInv(null);
       return;
     }
+    let cancelled = false;
     api<VMwareInventorySnapshot>(`/api/v1/admin/vmware/instances/${mTargetInst}/inventory`, token)
       .then((inv) => {
+        if (cancelled) return;
         const data = typeof inv.Data === "string"
           ? (JSON.parse(inv.Data) as Exclude<VMwareInventorySnapshot["Data"], string>)
           : inv.Data;
         setVmwInv(data ?? null);
-        if (data?.datastores?.length && !data.datastores.some((d) => d.moref_id === mVmwDS)) {
-          setMVmwDS(data.datastores[0].moref_id);
+        if (data?.datastores?.length) {
+          setMVmwDS((prev) =>
+            data.datastores!.some((d) => d.moref_id === prev) ? prev : data.datastores![0].moref_id,
+          );
         }
-        if (data?.networks?.length && !data.networks.some((n) => n.name === mVmwNet)) {
-          setMVmwNet(data.networks[0].name ?? "VM Network");
+        if (data?.networks?.length) {
+          setMVmwNet((prev) =>
+            data.networks!.some((n) => n.name === prev) ? prev : (data.networks![0].name ?? "VM Network"),
+          );
         }
       })
-      .catch(() => setVmwInv(null));
-  }, [migrateAgent, mKind, mTargetInst, token, mVmwDS, mVmwNet]);
+      .catch(() => { if (!cancelled) setVmwInv(null); });
+    return () => { cancelled = true; };
+  }, [migrateAgent, mKind, mTargetInst, token]);
   const [notice, setNotice] = useState<string | null>(null);
   const [showEnroll, setShowEnroll] = useState(false);
   const [showRescueISO, setShowRescueISO] = useState(false);
@@ -140,9 +153,8 @@ function AgentsList() {
 
   useEffect(() => {
     load();
-    const id = window.setInterval(load, 5000);
-    return () => window.clearInterval(id);
   }, [load]);
+  usePolling(load, 5000);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();

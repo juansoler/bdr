@@ -78,16 +78,40 @@ func validateRelKey(rel string) error {
 	return nil
 }
 
+// ensureWithinLocalRoot verifica que target quede dentro de root.
+func ensureWithinLocalRoot(root, target string) (string, error) {
+	if root == "" {
+		return filepath.Clean(target), nil
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(absRoot, absTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("ruta %q fuera del repositorio local %q", target, root)
+	}
+	return absTarget, nil
+}
+
 // Fetch copia un objeto del repositorio local al staging (por ruta).
 func (t *localTransferer) Fetch(ctx context.Context, uri, destPath string) error {
 	if uri == "" {
 		return fmt.Errorf("URI de objeto vacía")
 	}
+	src, err := ensureWithinLocalRoot(t.repo.Path, uri)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o750); err != nil {
 		return err
 	}
 	tmp := destPath + ".bdr-tmp"
-	if err := copyFile(uri, tmp); err != nil {
+	if err := copyFile(src, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -97,7 +121,11 @@ func (t *localTransferer) Fetch(ctx context.Context, uri, destPath string) error
 // Cleanup elimina el archivo del repositorio (para pruebas o emergencia).
 // En S3 Object Lock, esto depende de las credenciales del agente (sin bypass).
 func (t *localTransferer) Cleanup(ctx context.Context, repoPath string) error {
-	if err := os.Remove(repoPath); err != nil {
+	target, err := ensureWithinLocalRoot(t.repo.Path, repoPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(target); err != nil {
 		return fmt.Errorf("eliminar %s: %w", repoPath, err)
 	}
 	return nil
@@ -136,10 +164,12 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("crear destino: %w", err)
 	}
-	defer out.Close()
-
 	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
 		return fmt.Errorf("copiar: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("cerrar destino: %w", err)
 	}
 	return nil
 }

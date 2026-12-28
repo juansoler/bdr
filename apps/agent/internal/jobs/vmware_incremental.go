@@ -214,6 +214,11 @@ func (r *VMwareRunner) captureVMDisksIncremental(ctx context.Context, dest uploa
 		if err != nil {
 			return result, toCodeError(err)
 		}
+		closeSrc := func() {
+			if c, ok := src.(io.Closer); ok {
+				_ = c.Close()
+			}
+		}
 		r.Log.Info("capturando disco VMware (incremental CBT)",
 			"index", i, "device_key", deviceKey, "changed_ranges", len(plan.Segments))
 
@@ -246,6 +251,7 @@ func (r *VMwareRunner) captureVMDisksIncremental(ctx context.Context, dest uploa
 			}
 			if changed {
 				if _, rerr := io.ReadFull(src, buf[:n]); rerr != nil {
+					closeSrc()
 					return result, &CodeError{Code: "E_VMWARE_DISK",
 						Message: fmt.Sprintf("disco %d: leer segmento %d (%d bytes) del origen: %v", i, seg, n, rerr)}
 				}
@@ -253,6 +259,7 @@ func (r *VMwareRunner) captureVMDisksIncremental(ctx context.Context, dest uploa
 				stats.BytesRead += n
 				bytesDone += n
 				if err := emitSegmentStreams(ctx, dest, i, seg, offset, buf[:n], time.Now().UTC(), manifest, &stats); err != nil {
+					closeSrc()
 					return result, err
 				}
 			} else {
@@ -262,6 +269,7 @@ func (r *VMwareRunner) captureVMDisksIncremental(ctx context.Context, dest uploa
 				stats.BytesRead += written
 				bytesDone += written
 				if cerr != nil {
+					closeSrc()
 					return result, &CodeError{Code: "E_VMWARE_DISK",
 						Message: fmt.Sprintf("disco %d: consumir segmento heredado %d: %v", i, seg, cerr)}
 				}
@@ -271,6 +279,7 @@ func (r *VMwareRunner) captureVMDisksIncremental(ctx context.Context, dest uploa
 					i, seg, humanBytes(stats.BytesRead), humanBytes(stats.BytesUploaded)))
 			}
 		}
+		closeSrc()
 
 		// Fusiona: streams del padre fuera de los rangos modificados + streams
 		// nuevos. La cobertura completa se verifica aquí (nunca se sella un

@@ -185,11 +185,14 @@ func (m *Manager) RegisterAgent(ctx context.Context, agentID string, ws *websock
 	m.agentReadLoop(ctx, ch)
 
 	m.mu.Lock()
-	if m.agents[agentID] == ch {
+	isCurrent := m.agents[agentID] == ch
+	if isCurrent {
 		delete(m.agents, agentID)
 	}
 	m.mu.Unlock()
-	m.handleAgentDisconnect(ch)
+	if isCurrent {
+		m.handleAgentDisconnect(ch)
+	}
 }
 
 // resumePendingSessions reenvía la orden de apertura de las sesiones
@@ -208,7 +211,10 @@ func (m *Manager) resumePendingSessions(ch *agentChannel) {
 	for _, id := range ids {
 		var rec *store.TerminalSession
 		_ = m.store.View(context.Background(), func(st *store.State) error {
-			rec = st.TerminalSessions[id]
+			if x := st.TerminalSessions[id]; x != nil {
+				c := *x
+				rec = &c
+			}
 			return nil
 		})
 		if rec == nil || rec.State != contracts.TerminalSessionPending {

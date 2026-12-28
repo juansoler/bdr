@@ -743,8 +743,8 @@ type cmdReadCloser struct {
 
 func (c *cmdReadCloser) Close() error {
 	err := c.ReadCloser.Close()
-	werr := c.cmd.Wait()
 	c.cancel()
+	werr := c.cmd.Wait()
 	if err != nil {
 		return err
 	}

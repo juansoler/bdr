@@ -299,7 +299,9 @@ func (k *KopiaControl) Status(ctx context.Context) (ok bool, detail string, snap
 	if err := json.Unmarshal([]byte(out), &snaps); err == nil {
 		snapshotCount = len(snaps)
 		for _, sn := range snaps {
-			logical += sn.Stats.TotalSize
+			if sn.Stats != nil {
+				logical += sn.Stats.TotalSize
+			}
 		}
 	}
 	if cs, err := k.contentStats(ctx); err == nil {
@@ -445,8 +447,8 @@ type objectReader struct {
 
 func (o *objectReader) Close() error {
 	err := o.ReadCloser.Close()
-	werr := o.cmd.Wait()
 	o.cancel()
+	werr := o.cmd.Wait()
 	if err != nil {
 		return err
 	}

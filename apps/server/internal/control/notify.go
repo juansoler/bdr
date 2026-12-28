@@ -372,28 +372,29 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 		auth = smtp.PlainAuth("", settings.SMTPUsername, password, settings.SMTPHost)
 	}
 	_ = ctx // net/smtp no soporta contexto; el timeout del cliente SMTP es fijo
+	// Dial con timeout + deadline fija tanto para STARTTLS como para SMTP
+	// plano: un servidor SMTP colgado nunca debe bloquear indefinidamente
+	// el worker de notificaciones.
+	conn, derr := net.DialTimeout("tcp", addr, 15*time.Second)
+	if derr != nil {
+		return "error: " + derr.Error()
+	}
+	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+	c, cerr := smtp.NewClient(conn, settings.SMTPHost)
+	if cerr != nil {
+		_ = conn.Close()
+		return "error: " + cerr.Error()
+	}
+	defer c.Close()
+	// Dominio EHLO: RFC 5321 exige un hostname (sin "/" ni CR/LF).
+	helloDomain := headerSafe(hostnameFromAddr(from))
+	if helloDomain == "" {
+		helloDomain = "localhost"
+	}
+	if err := c.Hello(helloDomain); err != nil {
+		return "error: " + err.Error()
+	}
 	if settings.SMTPStartTLS {
-		// Dial con timeout + deadline fija: un servidor SMTP colgado no
-		// debe bloquear indefinidamente el worker de notificaciones.
-		conn, derr := net.DialTimeout("tcp", addr, 15*time.Second)
-		if derr != nil {
-			return "error: " + derr.Error()
-		}
-		_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
-		c, cerr := smtp.NewClient(conn, settings.SMTPHost)
-		if cerr != nil {
-			_ = conn.Close()
-			return "error: " + cerr.Error()
-		}
-		defer c.Close()
-		// Dominio EHLO: RFC 5321 exige un hostname (sin "/" ni CR/LF).
-		helloDomain := headerSafe(hostnameFromAddr(from))
-		if helloDomain == "" {
-			helloDomain = "localhost"
-		}
-		if err := c.Hello(helloDomain); err != nil {
-			return "error: " + err.Error()
-		}
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			// SMTPStartTLS exige cifrado: nunca degradar a texto plano.
 			return "error: el servidor SMTP no soporta STARTTLS"
@@ -401,37 +402,32 @@ func (n *Notifier) sendEmail(ctx context.Context, settings store.Settings, a con
 		if err := c.StartTLS(&tls.Config{ServerName: settings.SMTPHost}); err != nil {
 			return "error: " + err.Error()
 		}
-		if auth != nil {
-			if err := c.Auth(auth); err != nil {
-				return "error: " + err.Error()
-			}
-		}
-		if err := c.Mail(from); err != nil {
-			return "error: " + err.Error()
-		}
-		for _, to := range settings.SMTPTo {
-			if err := c.Rcpt(to); err != nil {
-				return "error: " + err.Error()
-			}
-		}
-		w, err := c.Data()
-		if err != nil {
-			return "error: " + err.Error()
-		}
-		if _, err := w.Write(msg); err != nil {
-			_ = w.Close()
-			return "error: " + err.Error()
-		}
-		if err := w.Close(); err != nil {
-			return "error: " + err.Error()
-		}
-		if err := c.Quit(); err != nil {
-			return "error: " + err.Error()
-		}
-		return "ok"
 	}
-	err = smtp.SendMail(addr, auth, from, settings.SMTPTo, msg)
+	if auth != nil {
+		if err := c.Auth(auth); err != nil {
+			return "error: " + err.Error()
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return "error: " + err.Error()
+	}
+	for _, to := range settings.SMTPTo {
+		if err := c.Rcpt(to); err != nil {
+			return "error: " + err.Error()
+		}
+	}
+	w, err := c.Data()
 	if err != nil {
+		return "error: " + err.Error()
+	}
+	if _, err := w.Write(msg); err != nil {
+		_ = w.Close()
+		return "error: " + err.Error()
+	}
+	if err := w.Close(); err != nil {
+		return "error: " + err.Error()
+	}
+	if err := c.Quit(); err != nil {
 		return "error: " + err.Error()
 	}
 	return "ok"

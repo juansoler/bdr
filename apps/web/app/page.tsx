@@ -21,6 +21,7 @@ import { useAuth } from "@/lib/auth";
 import { api, type AgentList, type Job, type JobList, type Summary } from "@/lib/api";
 import { formatBytes, formatDateTime, timeAgo } from "@/lib/format";
 import { useT } from "@/lib/language-context";
+import { usePolling } from "@/lib/usePolling";
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 
@@ -60,9 +61,8 @@ export default function DashboardPage() {
 
   useEffect(() => {
     load();
-    const id = window.setInterval(load, 5000);
-    return () => window.clearInterval(id);
   }, [load]);
+  usePolling(load, 5000);
 
   const protectedCount = summary?.agents_protected ?? 0;
   const total = summary?.agents_total ?? 0;

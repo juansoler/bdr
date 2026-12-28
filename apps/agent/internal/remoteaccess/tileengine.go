@@ -18,6 +18,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -84,12 +85,16 @@ type TileInjector interface {
 }
 
 // TileEngine mantiene la grilla de CRCs y convierte frames en mensajes.
-// No es thread-safe: úsalo desde la goroutine del bucle de captura.
+// Es thread-safe: SetQuality/Reset pueden llamarse desde el bucle de entrada
+// mientras EncodeScreen corre en el bucle de captura.
 type TileEngine struct {
+	mu      sync.Mutex
 	prevCRC []uint32 // fila a fila; len = tilesX * tilesY
 	prevW   int
 	prevH   int
 	quality int
+	tileImg *image.RGBA
+	tileBuf bytes.Buffer
 }
 
 // NewTileEngine crea el motor con los valores por defecto.
@@ -105,12 +110,16 @@ func (e *TileEngine) SetQuality(q int) {
 	if q > 95 {
 		q = 95
 	}
+	e.mu.Lock()
 	e.quality = q
+	e.mu.Unlock()
 }
 
 // Reset olvida el frame anterior (todo se reenvía).
 func (e *TileEngine) Reset() {
+	e.mu.Lock()
 	e.prevCRC = nil
+	e.mu.Unlock()
 }
 
 // screenInfoMsg codifica el tamaño del framebuffer.
@@ -137,6 +146,12 @@ func tileMsg(x, y, w, h int, jpegData []byte) []byte {
 // ChangedTiles compara pix (BGRA, w×h) con el frame anterior y devuelve los
 // rectángulos de los tiles cambiados. Si el tamaño cambió, resetea la grilla.
 func (e *TileEngine) ChangedTiles(pix []byte, w, h int) []image.Rectangle {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.changedTilesLocked(pix, w, h)
+}
+
+func (e *TileEngine) changedTilesLocked(pix []byte, w, h int) []image.Rectangle {
 	tilesX := (w + screenTileSize - 1) / screenTileSize
 	tilesY := (h + screenTileSize - 1) / screenTileSize
 	if e.prevW != w || e.prevH != h || len(e.prevCRC) != tilesX*tilesY {
@@ -179,9 +194,12 @@ func tileCRC(pix []byte, fw, x, y, w, h int) uint32 {
 }
 
 // encodeTileJPEG recorta el tile (x,y,w,h) del framebuffer BGRA y lo codifica
-// en JPEG con la calidad del motor.
+// en JPEG con la calidad del motor. Debe llamarse con e.mu tomado.
 func (e *TileEngine) encodeTileJPEG(pix []byte, fw, x, y, w, h int) ([]byte, error) {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	if e.tileImg == nil || e.tileImg.Bounds().Dx() != w || e.tileImg.Bounds().Dy() != h {
+		e.tileImg = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	img := e.tileImg
 	rowLen := fw * 4
 	for yy := 0; yy < h; yy++ {
 		src := pix[(y+yy)*rowLen+x*4:]
@@ -194,20 +212,22 @@ func (e *TileEngine) encodeTileJPEG(pix []byte, fw, x, y, w, h int) ([]byte, err
 			dst[xx*4+3] = 0xFF
 		}
 	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: e.quality}); err != nil {
+	e.tileBuf.Reset()
+	if err := jpeg.Encode(&e.tileBuf, img, &jpeg.Options{Quality: e.quality}); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return e.tileBuf.Bytes(), nil
 }
 
 // EncodeScreen produce los mensajes de un frame: screen_info + los tiles
 // cambiados. Con force (refresh del visor o primer frame) reenvía todo.
 func (e *TileEngine) EncodeScreen(pix []byte, w, h int, force bool) [][]byte {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if force {
-		e.Reset()
+		e.prevCRC = nil
 	}
-	changed := e.ChangedTiles(pix, w, h)
+	changed := e.changedTilesLocked(pix, w, h)
 	if len(changed) == 0 {
 		return nil // nada nuevo: sin mensajes
 	}
@@ -334,22 +354,26 @@ func mouseMsg(action, buttons byte, x, y uint16) []byte {
 
 // --- Framing sobre flujos (stdio del helper de Windows) ----------------------
 
-// frameStream prefixa un mensaje para enviarlo por un flujo binario.
+// frameStream prefixa un mensaje con longitud uint32 big-endian para enviarlo
+// por un flujo binario (soporta portapapeles de hasta 400 KiB sin truncar).
 func frameStream(msg []byte) []byte {
-	f := make([]byte, 2+len(msg))
-	binary.BigEndian.PutUint16(f[:2], uint16(len(msg)))
-	copy(f[2:], msg)
+	if len(msg) > 1<<20 {
+		msg = msg[:1<<20]
+	}
+	f := make([]byte, 4+len(msg))
+	binary.BigEndian.PutUint32(f[:4], uint32(len(msg)))
+	copy(f[4:], msg)
 	return f
 }
 
 // nextStreamFrame lee el siguiente mensaje de un flujo binario.
 func nextStreamFrame(r io.Reader) ([]byte, error) {
-	var hdr [2]byte
+	var hdr [4]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return nil, err
 	}
-	n := int(binary.BigEndian.Uint16(hdr[:]))
-	if n == 0 || n > 1<<20 {
+	n := int(binary.BigEndian.Uint32(hdr[:]))
+	if n <= 0 || n > 1<<20 {
 		return nil, errors.New("frame de helper malformado")
 	}
 	buf := make([]byte, n)

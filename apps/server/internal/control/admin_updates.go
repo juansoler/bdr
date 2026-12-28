@@ -88,7 +88,10 @@ func (s *Server) updateCheckEnabled() bool {
 // checkUpdate consulta el manifiesto y, si hay versión posterior, la deja
 // en memoria y audita el aviso. Un fallo solo se registra.
 func (s *Server) checkUpdate(ctx context.Context) {
-	m, err := selfupdate.Check(ctx, nil, s.UpdateURL, s.UpdatePublicKey)
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	hc := &http.Client{Timeout: 30 * time.Second}
+	m, err := selfupdate.Check(checkCtx, hc, s.UpdateURL, s.UpdatePublicKey)
 	now := s.Now().UTC()
 	ts := now
 	updateState.checkedAt.Store(&ts)

@@ -120,3 +120,16 @@ func TestHotFileFallbackReader(t *testing.T) {
 		t.Fatalf("debe usar hash del snapshot, got %s", m.Entries[0].SHA256)
 	}
 }
+
+func TestVerifyDirectoryRejectsTraversal(t *testing.T) {
+	dir := t.TempDir()
+	m := &FileManifest{
+		SchemaVersion: 1,
+		Entries: []Entry{
+			{Path: "../outside.txt", Type: TypeFile, Size: 1},
+		},
+	}
+	if _, err := VerifyDirectory(context.Background(), dir, m, nil, nil); err == nil {
+		t.Fatal("expected VerifyDirectory to reject ../outside.txt traversal")
+	}
+}

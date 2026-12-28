@@ -1,13 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { JobDetailModal } from "@/components/JobDetailModal";
 import { JobTable } from "@/components/JobTable";
 import { ReconnectModal } from "@/components/ReconnectModal";
 import { RevokeModal } from "@/components/RevokeModal";
-import { TerminalConsole } from "@/components/TerminalConsole";
-import { ScreenViewer } from "@/components/ScreenViewer";
+import { usePolling } from "@/lib/usePolling";
+
+const TerminalConsole = dynamic(
+  () => import("@/components/TerminalConsole").then((m) => m.TerminalConsole),
+  { ssr: false },
+);
+const ScreenViewer = dynamic(
+  () => import("@/components/ScreenViewer").then((m) => m.ScreenViewer),
+  { ssr: false },
+);
 import {
   Badge,
   Button,
@@ -84,9 +93,8 @@ export function AgentDetailView({ id }: { id: string }) {
 
   useEffect(() => {
     load();
-    const interval = window.setInterval(load, 5000);
-    return () => window.clearInterval(interval);
   }, [load]);
+  usePolling(load, 5000);
 
   async function backupNow() {
     if (!detail) return;
@@ -672,7 +680,12 @@ export function AgentDetailView({ id }: { id: string }) {
         <JobDetailModal token={token} jobId={detailJob} onClose={() => setDetailJob(null)} />
       ) : null}
       {showTerminal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("Remote console", "Consola remota")}
+        >
           <div className="w-full max-w-4xl h-[85vh] bg-ink-950 border border-ink-700 rounded overflow-hidden">
             <div className="flex items-center justify-between border-b border-ink-700 px-4 py-3">
               <div className="flex items-center gap-2">
@@ -688,7 +701,12 @@ export function AgentDetailView({ id }: { id: string }) {
         </div>
       ) : null}
       {showScreen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("Remote desktop", "Escritorio remoto")}
+        >
           <div className="w-full max-w-5xl h-[85vh] bg-ink-950 border border-ink-700 rounded overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-ink-700 px-4 py-3">
               <div className="flex items-center gap-2">

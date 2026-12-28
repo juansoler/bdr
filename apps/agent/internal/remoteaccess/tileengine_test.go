@@ -123,8 +123,8 @@ func TestTileEngineJPEGValido(t *testing.T) {
 func TestStreamFraming(t *testing.T) {
 	msg := []byte{msgScreenInfo, 0x05, 0x00, 0x10, 0x02}
 	frame := frameStream(msg)
-	if !bytes.HasPrefix(frame, []byte{0x00, byte(len(msg))}) {
-		t.Fatalf("prefijo de longitud incorrecto: %v", frame[:2])
+	if !bytes.HasPrefix(frame, []byte{0x00, 0x00, 0x00, byte(len(msg))}) {
+		t.Fatalf("prefijo de longitud incorrecto: %v", frame[:4])
 	}
 	got, err := nextStreamFrame(bytes.NewReader(frame))
 	if err != nil {

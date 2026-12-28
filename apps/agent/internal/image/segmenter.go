@@ -146,6 +146,7 @@ func (sg *Segmenter) Run(manifest *pkgimg.Manifest, diskIndex int) (*Result, err
 
 	totalSegments := int((sg.TotalBytes + sg.SegmentSize - 1) / sg.SegmentSize)
 	res := &Result{SegmentsTotal: totalSegments, BytesTotal: sg.TotalBytes}
+	buf := make([]byte, sg.SegmentSize)
 
 	for seg := 0; seg < totalSegments; seg++ {
 		offset := int64(seg) * sg.SegmentSize
@@ -168,15 +169,26 @@ func (sg *Segmenter) Run(manifest *pkgimg.Manifest, diskIndex int) (*Result, err
 			continue
 		}
 
-		buf := make([]byte, size)
-		if _, err := sg.Source.ReadAt(buf, offset); err != nil && err != io.EOF {
+		chunk := buf[:size]
+		n, err := sg.Source.ReadAt(chunk, offset)
+		if err != nil && err != io.EOF {
 			return nil, fmt.Errorf("segmento %d: lectura: %w", seg, err)
 		}
-		sum := sha256.Sum256(buf)
+		if int64(n) < size {
+			return nil, fmt.Errorf("segmento %d: lectura corta (%d/%d): %w", seg, n, size, err)
+		}
+		chunk = chunk[:n]
+		sum := sha256.Sum256(chunk)
 		sha := hex.EncodeToString(sum[:])
 
+		if sg.Sink != nil {
+			if _, err := sg.Sink.WriteSegment(name, &segmentReader{buf: chunk}); err != nil {
+				return nil, fmt.Errorf("segmento %d: sink: %w", seg, err)
+			}
+		}
+
 		entry := journalEntry{
-			Segment: seg, Offset: offset, Bytes: int64(size),
+			Segment: seg, Offset: offset, Bytes: int64(n),
 			SHA256: sha, State: string(pkgimg.SegmentCompleted),
 		}
 		j.recordDone(entry)
@@ -184,14 +196,9 @@ func (sg *Segmenter) Run(manifest *pkgimg.Manifest, diskIndex int) (*Result, err
 		res.SegmentsCompleted++
 		res.Segments = append(res.Segments, pkgimg.Stream{
 			Disk: diskIndex, Segment: seg, Name: name,
-			Offset: offset, Bytes: int64(size), SHA256: sha,
+			Offset: offset, Bytes: int64(n), SHA256: sha,
 			State: pkgimg.SegmentCompleted,
 		})
-		if sg.Sink != nil {
-			if _, err := sg.Sink.WriteSegment(name, &segmentReader{buf: buf}); err != nil {
-				return nil, fmt.Errorf("segmento %d: sink: %w", seg, err)
-			}
-		}
 	}
 	// Los streams completados se copian al manifiesto del disco.
 	manifest.Streams = append(manifest.Streams, res.Segments...)

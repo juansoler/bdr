@@ -19,6 +19,7 @@ import {
   cx,
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { usePolling } from "@/lib/usePolling";
 import {
   ApiError,
   api,
@@ -90,12 +91,12 @@ export default function RestorePointsPage() {
     [agentFilter, planFilter, token, t],
   );
 
+  const pollLoad = useCallback(() => load(limit), [load, limit]);
   useEffect(() => {
     setLoading(true);
-    load(limit);
-    const id = window.setInterval(() => load(limit), 15000);
-    return () => window.clearInterval(id);
-  }, [load, limit]);
+    pollLoad();
+  }, [pollLoad]);
+  usePolling(pollLoad, 15000);
 
   const hostnames = useMemo(
     () => new Map(agents.map((a) => [a.id, a.hostname])),
@@ -1146,6 +1147,14 @@ function ExplorerDrawer({
     });
     return list;
   }, [listing]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const segments = (listing?.path ?? path).split("/").filter(Boolean);
 

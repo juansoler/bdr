@@ -70,15 +70,24 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
     };
     window.addEventListener("resize", onWinResize);
 
+    const abort = new AbortController();
+    let currentStatus: ConsoleStatus = "connecting";
+
     async function openSession() {
       try {
         // API_BASE: en desarrollo el panel corre en :3000 contra la API en
         // :8080 — un fetch relativo /api/... nunca llegaría al servidor.
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          ...csrfHeader(),
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
         const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/terminal/sessions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...csrfHeader() },
+          headers,
           credentials: "include",
           body: "{}",
+          signal: abort.signal,
         });
         if (!resp.ok) {
           const txt = await resp.text();
@@ -113,9 +122,13 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         };
 
         ws.onmessage = (ev) => {
+          if (disposed) return;
           if (ev.data instanceof ArrayBuffer) {
             term.write(new Uint8Array(ev.data));
-            if (status !== "open") setStatus("open");
+            if (currentStatus !== "open") {
+              currentStatus = "open";
+              setStatus("open");
+            }
             return;
           }
           if (typeof ev.data !== "string") return;
@@ -126,14 +139,17 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
             };
             switch (msg.type) {
               case "open": // sesión lista (PTY abierta en el agente)
+                currentStatus = "open";
                 setStatus("open");
                 term.focus();
                 break;
               case "exit":
+                currentStatus = "error";
                 setStatus("error");
                 setErrorMsg(t(`The shell exited (code ${msg.payload?.code ?? "?"}).`, `El shell terminó (código ${msg.payload?.code ?? "?"}).`));
                 break;
               case "closed":
+                currentStatus = "error";
                 setStatus("error");
                 setErrorMsg(
                   msg.payload?.reason
@@ -142,6 +158,7 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
                 );
                 break;
               case "error":
+                currentStatus = "error";
                 setStatus("error");
                 setErrorMsg(`${t("Error", "Error")}: ${msg.payload?.message ?? t("unknown", "desconocido")}`);
                 break;
@@ -152,19 +169,23 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
         };
 
         ws.onerror = () => {
-          setStatus((prev) => {
-            if (prev === "error") return prev;
-            setErrorMsg(t("WebSocket connection error with the server.", "Error de conexión WebSocket con el servidor."));
-            return "error";
-          });
+          if (disposed || currentStatus === "error") return;
+          currentStatus = "error";
+          setStatus("error");
+          setErrorMsg(t("WebSocket connection error with the server.", "Error de conexión WebSocket con el servidor."));
         };
 
         ws.onclose = () => {
-          setStatus((prev) => (prev === "error" ? prev : "open"));
+          if (disposed) return;
+          if (currentStatus !== "error") {
+            currentStatus = "open";
+            setStatus("open");
+          }
           term.write(`\r\n\u001b[38;5;245m— ${t("connection closed", "conexión cerrada")} —\u001b[0m\r\n`);
         };
       } catch (e) {
-        if (disposed) return;
+        if (disposed || (e instanceof DOMException && e.name === "AbortError")) return;
+        currentStatus = "error";
         setStatus("error");
         setErrorMsg(e instanceof Error ? e.message : t("Unknown error", "Error desconocido"));
       }
@@ -174,6 +195,7 @@ export function TerminalConsole({ agentId }: { agentId: string }) {
 
     return () => {
       disposed = true;
+      abort.abort();
       window.removeEventListener("resize", onWinResize);
       dataSub.dispose();
       ws?.close();

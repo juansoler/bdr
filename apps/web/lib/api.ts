@@ -854,6 +854,14 @@ export async function api<T>(
   });
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !path.startsWith("/api/v1/auth/login") &&
+      !path.startsWith("/api/v1/auth/me")
+    ) {
+      window.dispatchEvent(new CustomEvent("bdr:unauthorized"));
+    }
     throw await parseProblem(res);
   }
   if (res.status === 204) {
@@ -883,6 +891,14 @@ export async function apiDownload(path: string, token: string): Promise<Blob> {
     headers,
   });
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !path.startsWith("/api/v1/auth/login") &&
+      !path.startsWith("/api/v1/auth/me")
+    ) {
+      window.dispatchEvent(new CustomEvent("bdr:unauthorized"));
+    }
     throw await parseProblem(res);
   }
   return await res.blob();

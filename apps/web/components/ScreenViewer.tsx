@@ -163,7 +163,9 @@ export function ScreenViewer({
 
     // Portapapeles remoto → visor: el agente publica el texto cuando cambia.
     const onClipboardText = (bytes: Uint8Array) => {
+      if (bytes.byteLength < 5) return;
       const len = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1);
+      if (5 + len > bytes.byteLength) return;
       const text = new TextDecoder().decode(bytes.slice(5, 5 + len));
       if (disposed) return;
       setRemoteClip(text);
@@ -188,26 +190,37 @@ export function ScreenViewer({
     };
     window.addEventListener("resize", fitCanvas);
 
+    const abort = new AbortController();
+
     function drawTile(dv: DataView, bytes: Uint8Array) {
+      if (bytes.byteLength < 9) return;
       const x = dv.getUint16(1);
       const y = dv.getUint16(3);
       const w = dv.getUint16(5);
       const h = dv.getUint16(7);
       const jpegData = bytes.slice(9);
       const blob = new Blob([jpegData], { type: "image/jpeg" });
-      void createImageBitmap(blob).then((bmp) => {
-        ctx.drawImage(bmp, x, y, w, h);
-        bmp.close();
-      });
+      void createImageBitmap(blob)
+        .then((bmp) => {
+          try {
+            if (!disposed) ctx.drawImage(bmp, x, y, w, h);
+          } finally {
+            bmp.close();
+          }
+        })
+        .catch(() => {
+          /* tile corrupto o abortado: ignorar */
+        });
     }
 
     async function openSession() {
       try {
         // Pre-flight: el agente debe soportar el protocolo de tiles (≥ 0.16.0).
         // Los agentes 0.15.x respondían con provider vnc-* (RFB/noVNC).
+        const authHdr: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
         const capResp = await fetch(
           `${API_BASE}/api/v1/admin/agents/${agentId}/screen${osFamily ? `?os_family=${encodeURIComponent(osFamily)}` : ""}`,
-          { headers: { Authorization: `Bearer ${token}` }, credentials: "include" },
+          { headers: authHdr, credentials: "include", signal: abort.signal },
         );
         if (capResp.ok) {
           const cap = (await capResp.json()) as { online?: boolean; provider?: string };
@@ -232,9 +245,10 @@ export function ScreenViewer({
 
         const resp = await fetch(`${API_BASE}/api/v1/admin/agents/${agentId}/screen/sessions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...csrfHeader() },
+          headers: { "Content-Type": "application/json", ...authHdr, ...csrfHeader() },
           credentials: "include",
           body: "{}",
+          signal: abort.signal,
         });
         if (!resp.ok) {
           const txt = await resp.text();
@@ -278,9 +292,11 @@ export function ScreenViewer({
         ws.onmessage = (ev) => {
           if (typeof ev.data === "string" || disposed) return; // control: ignorar
           const bytes = new Uint8Array(ev.data as ArrayBuffer);
+          if (bytes.byteLength < 1) return;
           const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
           switch (bytes[0]) {
             case MSG_SCREEN_INFO: {
+              if (bytes.byteLength < 5) return;
               const w = dv.getUint16(1);
               const h = dv.getUint16(3);
               // SOLO redimensiona/limpia cuando el tamaño cambia: el agente
@@ -304,6 +320,7 @@ export function ScreenViewer({
               drawTile(dv, bytes);
               break;
             case MSG_CURSOR: {
+              if (bytes.byteLength < 5) return;
               // Cursor remoto: BitBlt no captura el cursor, así que lo
               // dibuja el visor (posición del agente, escala del canvas).
               const cx = dv.getUint16(1);
@@ -351,6 +368,7 @@ export function ScreenViewer({
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      abort.abort();
       try {
         ws?.close();
       } catch {

@@ -100,8 +100,7 @@ func (s *Server) downloadAgentBinary(w http.ResponseWriter, r *http.Request, osa
 		name += ".exe"
 	}
 	path := filepath.Join(s.DownloadsDir, filepath.Base(name))
-	b, err := os.ReadFile(path)
-	if err != nil {
+	if _, err := os.Stat(path); err != nil {
 		// Auditoría del fallback: el control no puede servir el binario.
 		s.audit(r, nil, "download.fallback", "agent_binary", osarch, "ok",
 			map[string]string{"dir": s.DownloadsDir})
@@ -111,7 +110,7 @@ func (s *Server) downloadAgentBinary(w http.ResponseWriter, r *http.Request, osa
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(name)+`"`)
-	_, _ = w.Write(b)
+	http.ServeFile(w, r, path)
 }
 
 // validateEnrollToken busca un token de enrolamiento válido por su valor en
@@ -123,7 +122,10 @@ func (s *Server) validateEnrollToken(token string) (*store.EnrollmentToken, bool
 	}
 	var t *store.EnrollmentToken
 	_ = s.Store.View(context.Background(), func(st *store.State) error {
-		t = st.TokenByHash(auth.Hash(token))
+		if x := st.TokenByHash(auth.Hash(token)); x != nil {
+			c := *x
+			t = &c
+		}
 		return nil
 	})
 	if t == nil {

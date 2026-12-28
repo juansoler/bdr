@@ -96,19 +96,22 @@ func WriteImage(opts WriteOptions) (pkgimg.Manifest, error) {
 	}
 	defer dst.Close()
 
+	const zeroChunk = 4 << 20
+	var zeroBuf []byte
+
 	for i, s := range streams {
 		if s.Zero {
 			// Región toda a ceros: no hay blob que abrir; se escriben
-			// ceros en su offset (en bloques, para no reservar un buffer
-			// del tamaño del stream).
-			const zeroChunk = 4 << 20
-			buf := make([]byte, zeroChunk)
+			// ceros en su offset (en bloques, reutilizando el buffer).
+			if zeroBuf == nil {
+				zeroBuf = make([]byte, zeroChunk)
+			}
 			for off, remaining := s.Offset, s.Bytes; remaining > 0; {
 				n := remaining
 				if n > zeroChunk {
 					n = zeroChunk
 				}
-				if _, err := dst.WriteAt(buf[:n], off); err != nil {
+				if _, err := dst.WriteAt(zeroBuf[:n], off); err != nil {
 					return manifest, fmt.Errorf("segmento %s: escribir ceros: %w", s.Name, err)
 				}
 				off += n

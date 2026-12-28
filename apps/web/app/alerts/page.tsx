@@ -17,6 +17,7 @@ import { useAuth } from "@/lib/auth";
 import { api, type AgentList, type Alert, type AlertList } from "@/lib/api";
 import { formatDateTime, shortId, timeAgo } from "@/lib/format";
 import { useT } from "@/lib/language-context";
+import { usePolling } from "@/lib/usePolling";
 
 type SeverityFilter = "all" | "critical" | "high" | "medium" | "low";
 type StateFilter = "open" | "acknowledged" | "resolved";
@@ -78,9 +79,8 @@ export default function AlertsPage() {
 
   useEffect(() => {
     load();
-    const id = window.setInterval(load, 15000);
-    return () => window.clearInterval(id);
   }, [load]);
+  usePolling(load, 15000);
 
   const visible = useMemo(() => {
     return alerts.filter(

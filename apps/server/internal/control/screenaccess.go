@@ -195,7 +195,7 @@ func (s *Server) handleScreenStream(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.ScreenAccess.AttachScreenBrowser(r.Context(), sessionID, conn); err != nil {
 		s.Logger.Debug("stream de pantalla rechazado", "session_id", sessionID, "error", err.Error())
-		s.problem(w, r, http.StatusConflict, "E_STREAM_FAILED", err.Error())
+		_ = conn.Close(websocket.StatusPolicyViolation, err.Error())
 		return
 	}
 }

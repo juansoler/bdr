@@ -169,7 +169,6 @@ export default function SQLPage() {
   const [editTargetId, setEditTargetId] = useState("");
 
   const load = useCallback(async () => {
-    if (!token) return;
     setLoading(true);
     setError(null);
     try {
@@ -212,7 +211,6 @@ export default function SQLPage() {
   // invalida la petición anterior y su timer). Sin debounce, escribir
   // "LOCALHOST" lanzaba un job SQL_INVENTORY por letra (hallazgo del lab).
   useEffect(() => {
-    if (!token) return;
     const reqId = ++dbReqId.current;
     const serverT = server.trim();
     if (!agentId || !serverT) {
@@ -235,10 +233,11 @@ export default function SQLPage() {
             body: JSON.stringify({ agent_id: agentId, server: serverT, instance }),
           });
           const jobURL = `/api/v1/admin/jobs/${res.job_id}`;
-          for (;;) {
+          for (let attempt = 0; attempt < 60; attempt++) {
             await new Promise((r2) => setTimeout(r2, 2500));
             if (dbReqId.current !== reqId) return;
             const job = await api<{ state: string; error_message?: string }>(jobURL, token);
+            if (dbReqId.current !== reqId) return;
             if (JOB_TERMINAL.includes(job.state)) {
               if (job.state !== "succeeded") {
                 setError(`${tr("Inventory failed on the node", "Error de inventario en el nodo")}: ${job.error_message ?? job.state}`);
@@ -261,7 +260,10 @@ export default function SQLPage() {
         if (dbReqId.current === reqId) setDbBusy(false);
       }
     }, 700);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      dbReqId.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, server, instance, token]);
 
@@ -349,7 +351,7 @@ export default function SQLPage() {
   // Detección de instancias al elegir agente: job SQL_DISCOVER con polling
   // corto; rellena servidor/instancia solo si el operador no ha escrito nada.
   useEffect(() => {
-    if (!token || !agentId) {
+    if (!agentId) {
       setInstances([]);
       return;
     }
@@ -361,10 +363,11 @@ export default function SQLPage() {
           body: JSON.stringify({ agent_id: agentId }),
         });
         const jobURL = `/api/v1/admin/jobs/${res.job_id}`;
-        for (;;) {
+        for (let attempt = 0; attempt < 30; attempt++) {
           await new Promise((r) => setTimeout(r, 2000));
           if (discoverReqId.current !== reqId) return;
           const job = await api<{ state: string; result?: string }>(jobURL, token);
+          if (discoverReqId.current !== reqId) return;
           if (JOB_TERMINAL.includes(job.state)) {
             if (job.state === "succeeded" && job.result) {
               const parsed = JSON.parse(job.result) as { items?: { name: string; default: boolean }[] };
@@ -392,6 +395,7 @@ export default function SQLPage() {
         /* discovery es best-effort: sin bloquear la operativa manual */
       }
     })();
+    return () => { discoverReqId.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, token]);
 

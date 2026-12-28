@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { ApiError, api, type AgentList, type Job, type JobList } from "@/lib/api";
 import { shortId } from "@/lib/format";
 import { useT } from "@/lib/language-context";
+import { usePolling } from "@/lib/usePolling";
 
 type Filter = "all" | "active" | "succeeded" | "failed";
 
@@ -52,11 +53,11 @@ export default function JobsPage() {
     [token, t],
   );
 
+  const pollLoad = useCallback(() => load(limit), [load, limit]);
   useEffect(() => {
-    load(limit);
-    const id = window.setInterval(() => load(limit), 5000);
-    return () => window.clearInterval(id);
-  }, [load, limit]);
+    pollLoad();
+  }, [pollLoad]);
+  usePolling(pollLoad, 5000);
 
   function loadMore() {
     setLimit((prev) => prev + PAGE_SIZE);

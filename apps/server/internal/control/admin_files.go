@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/juansoler/bdr/apps/server/internal/store"
 	"github.com/juansoler/bdr/packages/contracts"
@@ -158,6 +159,10 @@ func (s *Server) restorePointFilesDownloadZip(w http.ResponseWriter, r *http.Req
 	if rawPath != "" {
 		baseName += "-" + strings.ReplaceAll(rawPath, "/", "-")
 	}
+	// Limpiar WriteTimeout del servidor HTTP (30s): descargas ZIP grandes
+	// pueden durar bastante más.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", baseName+".zip"))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -167,6 +172,9 @@ func (s *Server) restorePointFilesDownloadZip(w http.ResponseWriter, r *http.Req
 	truncated := false
 	zw := zip.NewWriter(w)
 	stopped := walkDir(r.Context(), dl, objRoot, rawPath, searchMaxDepth, func(e contracts.FileEntry) bool {
+		if r.Context().Err() != nil {
+			return false
+		}
 		if e.Type == "dir" {
 			dirs++
 			return true
@@ -188,10 +196,20 @@ func (s *Server) restorePointFilesDownloadZip(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return false
 		}
-		n, _ := io.Copy(f, rc)
+		remaining := zipMaxBytes - bytesWritten
+		n, copyErr := io.Copy(f, io.LimitReader(rc, remaining+1))
 		files++
 		bytesWritten += n
-		return bytesWritten < zipMaxBytes
+		if copyErr != nil {
+			s.Logger.Warn("zip interrumpido", "rp", id, "file", e.Path, "error", copyErr.Error())
+			truncated = true
+			return false
+		}
+		if bytesWritten >= zipMaxBytes {
+			truncated = true
+			return false
+		}
+		return true
 	})
 	truncated = truncated || stopped
 	if err := zw.Close(); err != nil {

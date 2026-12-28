@@ -695,6 +695,8 @@ func applyPVEHostArchive(env pveHostEnv, archiveBytes []byte, nodeOverride strin
 	defer zr.Close()
 	tr := tar.NewReader(zr)
 
+	const maxArchiveTotalBytes = 256 << 20
+	var totalBytes int64
 	files := map[string][]byte{}
 	modes := map[string]int64{}
 	for {
@@ -709,9 +711,16 @@ func applyPVEHostArchive(env pveHostEnv, archiveBytes []byte, nodeOverride strin
 			continue
 		}
 		clean := normalizeProxSaveArchivePath(strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./"))
+		if clean == "" {
+			return contracts.PVEHostRestoreResult{}, fmt.Errorf("unsafe tar entry path: %q", hdr.Name)
+		}
 		data, err := io.ReadAll(io.LimitReader(tr, 64<<20))
 		if err != nil {
 			return contracts.PVEHostRestoreResult{}, fmt.Errorf("read %s: %w", clean, err)
+		}
+		totalBytes += int64(len(data))
+		if totalBytes > maxArchiveTotalBytes {
+			return contracts.PVEHostRestoreResult{}, fmt.Errorf("archive exceeds max allowed size (%d bytes)", maxArchiveTotalBytes)
 		}
 		files[clean] = data
 		modes[clean] = hdr.Mode

@@ -43,6 +43,20 @@ type PTYSession struct {
 // registra bajo el ID de sesión dado por el servidor.
 func (m *SessionManager) NewSession(id, shell string, cols, rows uint16, privilege string) (*PTYSession, error) {
 	m.mu.Lock()
+	if old, ok := m.sessions[id]; ok {
+		delete(m.sessions, id)
+		m.mu.Unlock()
+		if old.Terminate != nil {
+			old.Terminate()
+		}
+		if old.In != nil {
+			_ = old.In.Close()
+		}
+		if old.Out != nil {
+			_ = old.Out.Close()
+		}
+		m.mu.Lock()
+	}
 	defer m.mu.Unlock()
 
 	ps, err := StartShell(shell, cols, rows)
