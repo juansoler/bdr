@@ -13,7 +13,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"path"
+	"runtime"
 	"time"
 
 	"github.com/juansoler/bdr/apps/agent/internal/jobs/vmware"
@@ -21,6 +24,20 @@ import (
 	pkgimg "github.com/juansoler/bdr/packages/image"
 	"github.com/vmware/govmomi/vim25/types"
 )
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func wrapZeroPadReader(src io.Reader, extraBytes int64) io.Reader {
+	if extraBytes <= 0 {
+		return src
+	}
+	return io.MultiReader(src, io.LimitReader(zeroReader{}, extraBytes))
+}
 
 // shortManifestID acorta un manifest_id para usarlo en nombres de fichero.
 func shortManifestID(id string) string {
@@ -427,25 +444,115 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 
 	var bytesDone int64
 	diskIdx := 0
+	anyResized := false
 	for i, d := range manifest.VMware.Disks {
 		if !d.Supported {
 			r.Log.Warn("disco no respaldado OMITIDO en el restore", "index", i, "reason", d.ExcludeReason)
 			continue
 		}
+		origBytes := d.CapacityBytes
+		targetBytes, resizeMode, resized := resolveDiskResize(diskIdx, origBytes, payload.DiskResizes, payload.DiskResizeMode)
+		if resized {
+			anyResized = true
+			manifest.VMware.Disks[i].CapacityBytes = targetBytes
+		}
 		pct := 10 + (diskIdx*60)/supported
-		progress(pct, fmt.Sprintf("subiendo disco %d (%s) al datastore", diskIdx, humanBytes(d.CapacityBytes)), bytesDone)
-		src, err := newDiskBlobReader(ctx, dest, manifest, diskIdx, func(read int64) {
-			progress(pct, fmt.Sprintf("disco %d: %s leídos y verificados del destino", diskIdx, humanBytes(read)), bytesDone+read)
-		})
-		if err != nil {
-			return nil, err
+
+		switch {
+		case resized && (targetBytes < origBytes || (targetBytes > origBytes && resizeMode != contracts.DiskResizeModeKeep && runtime.GOOS == "linux")):
+			if runtime.GOOS != "linux" {
+				return nil, &CodeError{Code: "E_VMWARE_UNSUPPORTED",
+					Message: "reducir discos al restaurar en VMware requiere un agente Linux con espacio temporal suficiente"}
+			}
+			progress(pct, fmt.Sprintf("redimensionando disco %d (%s → %s, modo %s) en staging", diskIdx,
+				humanBytes(origBytes), humanBytes(targetBytes), resizeMode), bytesDone)
+			tmpDir := r.DataDir
+			if tmpDir == "" {
+				tmpDir = os.TempDir()
+			}
+			tmpFile, terr := os.CreateTemp(tmpDir, "bdr-vmware-resize-*.raw")
+			if terr != nil {
+				return nil, &CodeError{Code: "E_DISK", Message: fmt.Sprintf("crear staging temporal para disco %d: %v", diskIdx, terr)}
+			}
+			tmpPath := tmpFile.Name()
+			if terr := tmpFile.Truncate(targetBytes); terr != nil {
+				_ = tmpFile.Close()
+				_ = os.Remove(tmpPath)
+				return nil, &CodeError{Code: "E_DISK", Message: fmt.Sprintf("reservar staging de %s: %v", humanBytes(targetBytes), terr)}
+			}
+			_ = tmpFile.Close()
+
+			var diskStreams []pkgimg.Stream
+			var streamTotal int64
+			for _, s := range manifest.Streams {
+				if s.Disk != diskIdx {
+					continue
+				}
+				diskStreams = append(diskStreams, s)
+				if s.Offset+s.Bytes > streamTotal {
+					streamTotal = s.Offset + s.Bytes
+				}
+			}
+			var diskMeta pkgimg.Disk
+			for _, dm := range manifest.Disks {
+				if dm.Index == diskIdx {
+					diskMeta = dm
+					break
+				}
+			}
+			rerr := restoreDiskWithCoWResize(ctx, dest, BareMetalDiskTarget{
+				DiskIndex:  diskIdx,
+				TargetPath: tmpPath,
+				DeviceSize: targetBytes,
+				ResizeMode: resizeMode,
+			}, diskMeta, diskStreams, streamTotal, BareMetalRestoreOptions{
+				Verify:  payload.VerifyAfterRestore,
+				FixBoot: false,
+			}, func(p BareMetalProgress) {
+				progress(pct, fmt.Sprintf("disco %d (%s): %s / %s", diskIdx, p.Phase, humanBytes(p.BytesDone), humanBytes(p.BytesTotal)), bytesDone)
+			}, func(warn string) {
+				r.Log.Warn(warn, "disk", diskIdx)
+			})
+			if rerr != nil {
+				_ = os.Remove(tmpPath)
+				return nil, &CodeError{Code: "E_VMWARE_RESTORE", Message: fmt.Sprintf("redimensionado de disco %d: %v", diskIdx, rerr)}
+			}
+			rf, oerr := os.Open(tmpPath)
+			if oerr != nil {
+				_ = os.Remove(tmpPath)
+				return nil, &CodeError{Code: "E_DISK", Message: fmt.Sprintf("abrir staging %s: %v", tmpPath, oerr)}
+			}
+			progress(pct, fmt.Sprintf("subiendo disco %d redimensionado (%s) al datastore", diskIdx, humanBytes(targetBytes)), bytesDone)
+			uerr := t.UploadFlatDiskForRestore(ctx, dsMoref, dir, vmware.DatastoreDiskName(diskIdx), targetBytes, rf)
+			_ = rf.Close()
+			_ = os.Remove(tmpPath)
+			if uerr != nil {
+				return nil, toCodeError(uerr)
+			}
+			bytesDone += targetBytes
+		default:
+			if resized && targetBytes > origBytes && resizeMode != contracts.DiskResizeModeKeep && runtime.GOOS != "linux" {
+				r.Log.Warn("la expansión automática de particiones en VMware requiere un agente Linux; se amplía el disco dejando espacio sin asignar al final",
+					"disk", diskIdx, "orig", origBytes, "target", targetBytes)
+			}
+			progress(pct, fmt.Sprintf("subiendo disco %d (%s) al datastore", diskIdx, humanBytes(targetBytes)), bytesDone)
+			src, err := newDiskBlobReader(ctx, dest, manifest, diskIdx, func(read int64) {
+				progress(pct, fmt.Sprintf("disco %d: %s leídos y verificados del destino", diskIdx, humanBytes(read)), bytesDone+read)
+			})
+			if err != nil {
+				return nil, err
+			}
+			var reader io.Reader = src
+			if resized && targetBytes > origBytes {
+				reader = wrapZeroPadReader(src, targetBytes-origBytes)
+			}
+			// La subida es idempotente: un reintento re-sube el disco completo.
+			if uerr := t.UploadFlatDiskForRestore(ctx, dsMoref, dir,
+				vmware.DatastoreDiskName(diskIdx), targetBytes, reader); uerr != nil {
+				return nil, toCodeError(uerr)
+			}
+			bytesDone += targetBytes
 		}
-		// La subida es idempotente: un reintento re-sube el disco completo.
-		if uerr := t.UploadFlatDiskForRestore(ctx, dsMoref, dir,
-			vmware.DatastoreDiskName(diskIdx), d.CapacityBytes, src); uerr != nil {
-			return nil, toCodeError(uerr)
-		}
-		bytesDone += d.CapacityBytes
 		diskIdx++
 	}
 
@@ -489,7 +596,7 @@ func (r *VMwareRunner) restoreNew(ctx context.Context, creds *contracts.Reposito
 	}
 
 	// Verificación opcional post-restore (relectura del disco desde ESXi).
-	if payload.VerifyAfterRestore {
+	if payload.VerifyAfterRestore && !anyResized {
 		progress(92, "verificación post-restore (relectura del disco desde ESXi)", bytesDone)
 		if verr := r.verifyRestoredDisk(ctx, t, restored.Reference().Value, manifest, 0, ""); verr != nil {
 			// La VM queda creada pero el restore se declara fallido.

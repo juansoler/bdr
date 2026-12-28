@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, StatusBadge, VerifyBadge, cx } from "@/components/ui";
 import { Modal } from "@/components/Modal";
+import { DiskResizeFields, buildDiskResizePayload, defaultDiskResizeValue, type DiskResizeValue } from "@/components/DiskResizeFields";
 import { ApiError, api, type AgentList, type PVEInstanceSummary, type PVEMigrateResponse, type PVEStorageItem, type PVEStorageList, type RestorePoint, type RestorePointViewList, type StorageTargetList, type StorageTargetView, type VMwareInstanceList, type VMwareInstanceView, type VMwareInventorySnapshot, type VMwareMigrateToPVERequest, type VMwarePlanList, type VMwarePlanView, type VMwareVM } from "@/lib/api";import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/language-context";
 
@@ -93,6 +94,7 @@ export default function VMwarePage() {
   const [rVerify, setRVerify] = useState(true);
   const [rStart, setRStart] = useState(true);
   const [rRPKey, setRRPKey] = useState("");
+  const [rDiskResize, setRDiskResize] = useState<DiskResizeValue>(defaultDiskResizeValue);
 
   // Migración directa VMware → Proxmox.
   const [migrateFor, setMigrateFor] = useState<VMwareVM | null>(null);
@@ -347,9 +349,11 @@ export default function VMwarePage() {
             connect_nics_on_boot: rConnectNICs,
             verify_after_restore: rVerify,
             start_after_restore: rMode === "in_place" ? rStart : undefined,
+            ...(rMode === "new" ? buildDiskResizePayload(rDiskResize) : {}),
           }),
         });
       setRestoreFor(null);
+      setRDiskResize(defaultDiskResizeValue);
       setNotice(tr("Restore queued.", "Restauración en cola."));
       pollJobBackground(res.job_id, tr("Restore", "Restauración"));
     });
@@ -1035,6 +1039,16 @@ export default function VMwarePage() {
                     <Input value={rDC} onChange={(e) => setRDC(e.target.value)} placeholder="datacenter" />
                   </div>
                 </Field>
+                <DiskResizeFields
+                  value={rDiskResize}
+                  onChange={setRDiskResize}
+                  disks={restoreFor.disks?.map((d, i) => ({
+                    index: i,
+                    label: d.label || `${tr("Disk", "Disco")} ${i}`,
+                    origBytes: d.capacity_bytes,
+                  }))}
+                  vmwareTarget
+                />
               </>
             ) : (
               <>

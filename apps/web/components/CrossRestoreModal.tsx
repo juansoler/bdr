@@ -8,6 +8,7 @@
 // nuevo y devuelve las suyas en la respuesta.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
+import { DiskResizeFields, buildDiskResizePayload, defaultDiskResizeValue, type DiskResizeValue } from "@/components/DiskResizeFields";
 import { Button, Field, Input, Select, cx } from "@/components/ui";
 import { ApiError, api, type RestorePoint, type RestoreCrossRequest, type RestoreCrossResponse, type VMwareInstanceList, type VMwareInventorySnapshot, type PVEInstanceSummary, type PVEStorageList } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -64,6 +65,7 @@ export function CrossRestoreModal({
   const [connectNICs, setConnectNICs] = useState(false);
   const [verify, setVerify] = useState(false);
   const [start, setStart] = useState(false);
+  const [diskResize, setDiskResize] = useState<DiskResizeValue>(defaultDiskResizeValue);
 
   // → VMware.
   const [datastore, setDatastore] = useState("");
@@ -158,6 +160,7 @@ export function CrossRestoreModal({
         connect_nics_on_boot: connectNICs,
         verify: verify,
         start_after_restore: start,
+        ...buildDiskResizePayload(diskResize),
       };
       if (targetType === "vmware") {
         req.target_datastore = datastore.trim();
@@ -430,6 +433,13 @@ export function CrossRestoreModal({
 
         {targetType && (
           <>
+            <DiskResizeFields
+              value={diskResize}
+              onChange={setDiskResize}
+              disks={rp.size_bytes ? [{ index: 0, label: t("Disk 0 (system)", "Disco 0 (sistema)"), origBytes: rp.size_bytes }] : undefined}
+              vmwareTarget={targetType === "vmware"}
+            />
+
             <div className="grid grid-cols-3 gap-2">
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={connectNICs} onChange={(e) => setConnectNICs(e.target.checked)} className="mt-1" />

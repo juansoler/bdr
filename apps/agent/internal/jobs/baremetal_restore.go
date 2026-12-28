@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/juansoler/bdr/apps/agent/internal/diskresize"
 	"github.com/juansoler/bdr/apps/agent/internal/image"
 	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
@@ -119,9 +120,11 @@ func DiscoverStorageManifests(ctx context.Context, creds *contracts.RepositoryCr
 // BareMetalDiskTarget vincula un disco del manifiesto con un dispositivo o
 // archivo destino del equipo nuevo.
 type BareMetalDiskTarget struct {
-	DiskIndex  int
-	TargetPath string
-	DeviceSize int64 // >0 para dispositivos de bloque reales; valida capacidad suficiente
+	DiskIndex   int
+	TargetPath  string
+	DeviceSize  int64 // >0 para dispositivos de bloque reales; valida capacidad suficiente
+	ResizeMode  string
+	CustomSizes map[int]int64
 }
 
 // BareMetalProgress informa del avance por fase y disco.
@@ -181,7 +184,7 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 		if !ok {
 			return fmt.Errorf("disk %d does not exist in the manifest", t.DiskIndex)
 		}
-		if t.DeviceSize > 0 && meta.TotalBytes > 0 && t.DeviceSize < meta.TotalBytes {
+		if t.DeviceSize > 0 && meta.TotalBytes > 0 && t.DeviceSize < meta.TotalBytes && strings.TrimSpace(t.ResizeMode) == "" {
 			return fmt.Errorf("target disk %s (%d bytes) is smaller than original disk %d (%d bytes)",
 				t.TargetPath, t.DeviceSize, t.DiskIndex, meta.TotalBytes)
 		}
@@ -224,6 +227,25 @@ func RestoreBareMetal(ctx context.Context, opts BareMetalRestoreOptions) error {
 		sort.Slice(streams, func(i, j int) bool { return streams[i].Offset < streams[j].Offset })
 		if len(streams) == 0 {
 			return fmt.Errorf("disk %d contains no segments in the manifest", target.DiskIndex)
+		}
+
+		// Si el disco destino difiere en tamaño y se pidió redimensionado (o es
+		// más pequeño con estrategia configurada), montar el backup vía CoW/NBD
+		// y ejecutar el planificador de particiones en vez de streaming raw.
+		mode := strings.ToLower(strings.TrimSpace(target.ResizeMode))
+		needsResize := mode != "" && target.DeviceSize > 0 && meta.TotalBytes > 0 &&
+			(target.DeviceSize < meta.TotalBytes || (target.DeviceSize > meta.TotalBytes && mode != string(diskresize.CloneModeKeep)))
+		if needsResize {
+			if err := restoreDiskWithCoWResize(ctx, dest, target, meta, streams, totalBytes, opts, emit, warn); err != nil {
+				return err
+			}
+			emit(BareMetalProgress{
+				Phase:      "pruning",
+				DiskIndex:  target.DiskIndex,
+				TargetPath: target.TargetPath,
+			})
+			image.PruneExcludedPaths(ctx, target.TargetPath, opts.Manifest, target.DiskIndex, warn)
+			continue
 		}
 
 		dst, err := os.OpenFile(target.TargetPath, os.O_WRONLY|os.O_CREATE, 0o600)

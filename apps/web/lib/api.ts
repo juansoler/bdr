@@ -1089,6 +1089,15 @@ export interface VMwarePlanList {
 }
 
 // Restauración cross-hipervisor (VMware ↔ Proxmox ↔ físico).
+export type DiskResizeMode = "auto" | "expand-last" | "proportional" | "keep";
+
+export interface DiskResizeSpec {
+  disk_index: number;
+  size_bytes?: number;
+  size_gib?: number;
+  mode?: DiskResizeMode;
+}
+
 export interface RestoreCrossRequest {
   restore_point_id: string;
   storage_target_id?: string;
@@ -1117,6 +1126,9 @@ export interface RestoreCrossRequest {
   net_model?: "e1000" | "virtio";
   firmware?: "uefi" | "bios";
   secure_boot?: boolean;
+  // → Redimensionado de disco destino
+  disk_resizes?: DiskResizeSpec[];
+  disk_resize_mode?: DiskResizeMode;
 }
 
 export interface RestoreCrossResponse {

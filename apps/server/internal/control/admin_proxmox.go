@@ -858,6 +858,12 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 		if mode == "in_place" && req.TargetVMID <= 0 {
 			return fmt.Errorf("restauración en sitio requiere target_vmid")
 		}
+		if err := contracts.ValidateDiskResizeSpecs(req.DiskResizes, req.DiskResizeMode); err != nil {
+			return err
+		}
+		if mode == "in_place" && len(req.DiskResizes) > 0 {
+			return fmt.Errorf("el redimensionado de discos solo está soportado en restauración como VM nueva (mode=new)")
+		}
 		now := s.Now().UTC()
 		var payload []byte
 		switch rp.Kind {
@@ -871,6 +877,8 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 				TargetName: req.TargetName, TargetStorage: req.TargetStorage,
 				Verify:            req.Verify,
 				StartAfterRestore: req.StartAfterRestore,
+				DiskResizes:       req.DiskResizes,
+				DiskResizeMode:    req.DiskResizeMode,
 			})
 		case "lxc":
 			auditAction = "proxmox.lxc.restore"
@@ -930,6 +938,8 @@ func (s *Server) handleProxmoxRestore(w http.ResponseWriter, r *http.Request) {
 				TPM:               req.TPM,
 				SecureBoot:        req.SecureBoot,
 				StartAfterRestore: req.StartAfterRestore,
+				DiskResizes:       req.DiskResizes,
+				DiskResizeMode:    req.DiskResizeMode,
 			})
 		default:
 			return fmt.Errorf("el punto de restauración no es de una imagen, VM o contenedor de Proxmox")

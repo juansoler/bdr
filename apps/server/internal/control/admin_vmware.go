@@ -1006,10 +1006,16 @@ func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string
 		TargetVMID         string `json:"target_vmid,omitempty"`
 		ConfirmDestructive bool   `json:"confirm_destructive,omitempty"`
 		ConnectNICsOnBoot  bool   `json:"connect_nics_on_boot,omitempty"`
-		VerifyAfterRestore bool   `json:"verify_after_restore,omitempty"`
-		StartAfterRestore  *bool  `json:"start_after_restore,omitempty"`
+		VerifyAfterRestore bool                       `json:"verify_after_restore,omitempty"`
+		StartAfterRestore  *bool                      `json:"start_after_restore,omitempty"`
+		DiskResizes        []contracts.DiskResizeSpec `json:"disk_resizes,omitempty"`
+		DiskResizeMode     string                     `json:"disk_resize_mode,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, vmwareMaxBody) {
+		return
+	}
+	if err := contracts.ValidateDiskResizeSpecs(req.DiskResizes, req.DiskResizeMode); err != nil {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
 		return
 	}
 	if req.ManifestKey == "" || req.StorageTargetID == "" {
@@ -1024,6 +1030,11 @@ func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string
 		if req.TargetVMID == "" {
 			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
 				"el restore in_place exige target_vmid (MoRef de la VM destino)")
+			return
+		}
+		if len(req.DiskResizes) > 0 {
+			s.problem(w, r, http.StatusBadRequest, "E_VALIDATION",
+				"el redimensionado de discos solo está soportado en restauración como VM nueva (mode=new)")
 			return
 		}
 		if !req.ConfirmDestructive {
@@ -1092,6 +1103,8 @@ func (s *Server) vmwareRestore(w http.ResponseWriter, r *http.Request, id string
 			ConnectNICsOnBoot:  req.ConnectNICsOnBoot,
 			VerifyAfterRestore: req.VerifyAfterRestore,
 			StartAfterRestore:  req.StartAfterRestore,
+			DiskResizes:        req.DiskResizes,
+			DiskResizeMode:     req.DiskResizeMode,
 		})
 		jid, _ := newID()
 		st.Jobs[jid] = &store.Job{

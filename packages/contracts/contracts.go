@@ -692,9 +692,11 @@ type RestoreVMJobPayload struct {
 	NetModel          string `json:"net_model,omitempty"`           // "e1000" | "virtio"
 	NetLinkDown       *bool  `json:"net_link_down,omitempty"`       // true = cable virtual desconectado
 	Firmware          string `json:"firmware,omitempty"`            // "uefi" | "bios"
-	TPM               *bool  `json:"tpm,omitempty"`                 // vTPM 2.0
-	SecureBoot        *bool  `json:"secure_boot,omitempty"`         // pre-enrolled-keys=1|0
-	StartAfterRestore *bool  `json:"start_after_restore,omitempty"` // nil o true = qm start al terminar
+	TPM               *bool            `json:"tpm,omitempty"`                 // vTPM 2.0
+	SecureBoot        *bool            `json:"secure_boot,omitempty"`         // pre-enrolled-keys=1|0
+	StartAfterRestore *bool            `json:"start_after_restore,omitempty"` // nil o true = qm start al terminar
+	DiskResizes       []DiskResizeSpec `json:"disk_resizes,omitempty"`
+	DiskResizeMode    string           `json:"disk_resize_mode,omitempty"`
 }
 
 // BackupLXCJobPayload es el payload de un job BACKUP_LXC: archiva un

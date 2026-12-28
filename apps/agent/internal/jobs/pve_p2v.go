@@ -140,7 +140,8 @@ func synthesizeP2VConfig(manifest pkgimg.Manifest, payload contracts.RestoreVMJo
 	bootKey := ""
 	for pos, d := range manifest.Disks {
 		k := fmt.Sprintf("%s%d", bus, pos)
-		gib := bytesToCeilGiB(d.TotalBytes)
+		targetBytes, _, _ := resolveDiskResize(d.Index, d.TotalBytes, payload.DiskResizes, payload.DiskResizeMode)
+		gib := bytesToCeilGiB(targetBytes)
 		spec := fmt.Sprintf("%s:%d", storage, gib)
 		if bus == "scsi" {
 			spec += ",discard=on,iothread=1"
@@ -358,7 +359,8 @@ func synthesizeVMwareToPVE(manifest pkgimg.Manifest, payload contracts.RestoreVM
 	bootKey := ""
 	for pos, d := range manifest.Disks {
 		k := fmt.Sprintf("%s%d", bus, pos)
-		gib := bytesToCeilGiB(d.TotalBytes)
+		targetBytes, _, _ := resolveDiskResize(d.Index, d.TotalBytes, payload.DiskResizes, payload.DiskResizeMode)
+		gib := bytesToCeilGiB(targetBytes)
 		spec := fmt.Sprintf("%s:%d", storage, gib)
 		if bus == "scsi" {
 			spec += ",discard=on,iothread=1"

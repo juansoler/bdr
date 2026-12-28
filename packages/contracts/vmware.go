@@ -352,6 +352,10 @@ type RestoreVMwareJobPayload struct {
 	// del TPM del origen no migra: BitLocker puede pedir la clave de
 	// recuperación.
 	TPM *bool `json:"tpm,omitempty"`
+
+	// Redimensionado opcional de discos en restore mode=new.
+	DiskResizes    []DiskResizeSpec `json:"disk_resizes,omitempty"`
+	DiskResizeMode string           `json:"disk_resize_mode,omitempty"`
 }
 
 // RestoreCrossRequest es el cuerpo del asistente unificado de restauración
@@ -395,6 +399,10 @@ type RestoreCrossRequest struct {
 	NetModel      string `json:"net_model,omitempty"` // e1000 | virtio
 	Firmware      string `json:"firmware,omitempty"`  // uefi | bios
 	SecureBoot    *bool  `json:"secure_boot,omitempty"`
+
+	// Redimensionado opcional de discos destino (mode=new).
+	DiskResizes    []DiskResizeSpec `json:"disk_resizes,omitempty"`
+	DiskResizeMode string           `json:"disk_resize_mode,omitempty"`
 }
 
 // RestoreCrossWarnings son las advertencias de compatibilidad que el

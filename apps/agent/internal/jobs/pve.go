@@ -741,17 +741,35 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 			}
 			return nil, &CodeError{Code: code, Message: err.Error()}
 		}
-		// Pre-vuelo: espacio libre en el storage destino (los discos que se
-		// crearán suman los tamaños virtuales del manifiesto).
+		// Pre-vuelo: espacio libre en el storage destino (usa el tamaño
+		// efectivo de cada disco tras aplicar disk_resizes).
 		required := int64(0)
 		for _, d := range manifest.Disks {
-			required += d.TotalBytes
+			eff, _, _ := resolveDiskResize(d.Index, d.TotalBytes, payload.DiskResizes, payload.DiskResizeMode)
+			required += eff
 		}
 		if required > 0 && payload.TargetStorage != "" {
 			if free, ferr := storageFreeBytes(payload.TargetStorage); ferr == nil && free >= 0 && free < required {
 				return nil, &CodeError{Code: "E_VM_CREATE",
 					Message: fmt.Sprintf("insufficient space in storage %s: free %s, required %s (VM %d + disks)",
 						payload.TargetStorage, humanBytes(free), humanBytes(required), targetVMID)}
+			}
+		}
+		// PVE→PVE nativo: si se pidió cambiar el tamaño de algún disco,
+		// actualizar size=<N>G en targetCfg antes de crear la VM nueva.
+		if !isP2V && len(payload.DiskResizes) > 0 {
+			for _, d := range manifest.Disks {
+				eff, _, resized := resolveDiskResize(d.Index, d.TotalBytes, payload.DiskResizes, payload.DiskResizeMode)
+				if !resized {
+					continue
+				}
+				origKey := manifestKeyForDisk(manifest, d.Index)
+				if origKey == "" {
+					continue
+				}
+				if origVal, ok := targetCfg[origKey]; ok && origVal != "" {
+					targetCfg[origKey] = overridePVEDiskSizeG(origVal, bytesToCeilGiB(eff))
+				}
 			}
 		}
 		name := payload.TargetName
@@ -861,61 +879,117 @@ func (r *VMRunner) RestoreVM(ctx context.Context, creds *contracts.RepositoryCre
 				devSize = expected
 			}
 			isAuxDisk := strings.HasPrefix(origKey, "efidisk") || strings.HasPrefix(origKey, "tpmstate")
-			minRequired := expected
-			if d.TotalBytes > minRequired {
-				minRequired = d.TotalBytes
+			origDiskSize := expected
+			if d.TotalBytes > origDiskSize {
+				origDiskSize = d.TotalBytes
 			}
-			if !isAuxDisk && minRequired > 0 && devSize > 0 && devSize < minRequired {
+			targetBytes, resizeMode, resized := resolveDiskResize(d.Index, origDiskSize, payload.DiskResizes, payload.DiskResizeMode)
+			if isAuxDisk {
+				resized = false
+			}
+			if !isAuxDisk && resized && targetBytes < origDiskSize {
+				if targetBytes > 0 && devSize > 0 && devSize < targetBytes {
+					cleanup()
+					return nil, &CodeError{
+						Code: "E_VM_DISKS",
+						Message: fmt.Sprintf("target volume %s (%s) is smaller (%s) than requested size (%s)",
+							volid, origKey, humanBytes(devSize), humanBytes(targetBytes)),
+					}
+				}
+			} else if !isAuxDisk && origDiskSize > 0 && devSize > 0 && devSize < origDiskSize {
 				cleanup()
 				return nil, &CodeError{
 					Code: "E_VM_DISKS",
 					Message: fmt.Sprintf("target volume %s (%s) is smaller (%s) than source disk %d (%s)",
-						volid, origKey, humanBytes(devSize), d.Index, humanBytes(minRequired)),
+						volid, origKey, humanBytes(devSize), d.Index, humanBytes(origDiskSize)),
 				}
 			}
-			dst, oerr := os.OpenFile(dev, os.O_WRONLY, 0)
-			if oerr != nil {
-				cleanup()
-				return nil, &CodeError{Code: "E_VM_NBD", Message: fmt.Sprintf("%s: %v", dev, oerr)}
-			}
-			werr := writeStreams(ctx, dest, manifest, d.Index, dst, devSize, resume,
-				func(n int) {
-					done++
+
+			verify := payload.Verify == nil || *payload.Verify
+			needCoWResize := !isAuxDisk && resized && (targetBytes < origDiskSize || resizeMode != contracts.DiskResizeModeKeep)
+			if needCoWResize {
+				var diskStreams []pkgimg.Stream
+				var streamTotal int64
+				for _, s := range manifest.Streams {
+					if s.Disk != d.Index {
+						continue
+					}
+					diskStreams = append(diskStreams, s)
+					if s.Offset+s.Bytes > streamTotal {
+						streamTotal = s.Offset + s.Bytes
+					}
+				}
+				progress(10+(done*80)/maxInt(totalStreams, 1),
+					fmt.Sprintf("redimensionando %s (%s → %s, modo %s)", volid, humanBytes(origDiskSize), humanBytes(devSize), resizeMode), bytesWritten)
+				rerr := restoreDiskWithCoWResize(ctx, dest, BareMetalDiskTarget{
+					DiskIndex:  d.Index,
+					TargetPath: dev,
+					DeviceSize: devSize,
+					ResizeMode: resizeMode,
+				}, d, diskStreams, streamTotal, BareMetalRestoreOptions{
+					Verify:  verify,
+					FixBoot: isP2V,
+				}, func(p BareMetalProgress) {
 					progress(10+(done*80)/maxInt(totalStreams, 1),
-						fmt.Sprintf("segmento %d/%d", done, totalStreams), bytesWritten)
+						fmt.Sprintf("%s %s (%s / %s)", p.Phase, origKey, humanBytes(p.BytesDone), humanBytes(p.BytesTotal)), bytesWritten)
 				}, func(warn string) {
 					progress(10, warn, bytesWritten)
 					r.Log.Warn(warn)
 				})
-			_ = dst.Sync()
-			_ = dst.Close()
-			if werr != nil {
-				cleanup()
-				return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: werr.Error()}
-			}
-			verify := payload.Verify == nil || *payload.Verify
-			if verify {
-				progress(90, fmt.Sprintf("verifying bit-for-bit %s (%s) before booting", volid, origKey), bytesWritten)
-				_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
-				lastVerifyReport := time.Now()
-				verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, func(doneBytes, totalBytes int64) {
-					if totalBytes <= 0 {
-						return
-					}
-					if time.Since(lastVerifyReport) < 5*time.Second && doneBytes < totalBytes {
-						return
-					}
-					lastVerifyReport = time.Now()
-					pct := verifyProgressPercent(doneBytes, totalBytes)
-					progress(pct, fmt.Sprintf("verifying bit-for-bit %s (%s): %s / %s",
-						volid, origKey, humanBytes(doneBytes), humanBytes(totalBytes)), bytesWritten)
-				})
-				if verr != nil {
+				if rerr != nil {
 					cleanup()
-					return nil, &CodeError{Code: "E_RESTORE_VERIFY",
-						Message: fmt.Sprintf("physical verification failed at %s: %v", volid, verr)}
+					return nil, &CodeError{Code: "E_VM_DISKS", Message: fmt.Sprintf("disk resize failed for %s: %v", volid, rerr)}
 				}
-				r.Log.Info("bit-for-bit physical verification OK", "volid", volid, "disk", origKey)
+				done += len(diskStreams)
+			} else {
+				dst, oerr := os.OpenFile(dev, os.O_WRONLY, 0)
+				if oerr != nil {
+					cleanup()
+					return nil, &CodeError{Code: "E_VM_NBD", Message: fmt.Sprintf("%s: %v", dev, oerr)}
+				}
+				werr := writeStreams(ctx, dest, manifest, d.Index, dst, devSize, resume,
+					func(n int) {
+						done++
+						progress(10+(done*80)/maxInt(totalStreams, 1),
+							fmt.Sprintf("segmento %d/%d", done, totalStreams), bytesWritten)
+					}, func(warn string) {
+						progress(10, warn, bytesWritten)
+						r.Log.Warn(warn)
+					})
+				_ = dst.Sync()
+				_ = dst.Close()
+				if werr != nil {
+					cleanup()
+					return nil, &CodeError{Code: "E_IMAGE_UPLOAD", Message: werr.Error()}
+				}
+				if verify && !resized {
+					progress(90, fmt.Sprintf("verifying bit-for-bit %s (%s) before booting", volid, origKey), bytesWritten)
+					_, _ = runProbe(60, "blockdev", "--flushbufs", dev)
+					lastVerifyReport := time.Now()
+					verr := image.VerifyTargetDisk(ctx, dev, manifest, d.Index, devSize, func(doneBytes, totalBytes int64) {
+						if totalBytes <= 0 {
+							return
+						}
+						if time.Since(lastVerifyReport) < 5*time.Second && doneBytes < totalBytes {
+							return
+						}
+						lastVerifyReport = time.Now()
+						pct := verifyProgressPercent(doneBytes, totalBytes)
+						progress(pct, fmt.Sprintf("verifying bit-for-bit %s (%s): %s / %s",
+							volid, origKey, humanBytes(doneBytes), humanBytes(totalBytes)), bytesWritten)
+					})
+					if verr != nil {
+						cleanup()
+						return nil, &CodeError{Code: "E_RESTORE_VERIFY",
+							Message: fmt.Sprintf("physical verification failed at %s: %v", volid, verr)}
+					}
+					r.Log.Info("bit-for-bit physical verification OK", "volid", volid, "disk", origKey)
+				}
+				if resized && devSize > origDiskSize && strings.EqualFold(d.Table, "gpt") {
+					if _, err := runProbe(20, "sgdisk", "-e", dev); err != nil {
+						r.Log.Warn("sgdisk -e tras ampliar disco", "dev", dev, "error", err.Error())
+					}
+				}
 			}
 			image.PruneExcludedPaths(ctx, dev, manifest, d.Index, func(warn string) {
 				r.Log.Warn(warn)
@@ -1126,6 +1200,28 @@ func buildNewVMCreatePlanWithOptions(
 	naturalSortStrings(diskArgs)
 	args := append([]string{"create", strconv.Itoa(targetVMID), "--name=" + name}, optArgs...)
 	return args, diskArgs
+}
+
+// overridePVEDiskSizeG reemplaza (o añade) el parámetro size=<N>G en una línea
+// de disco de `qm config` (p. ej. "local-lvm:vm-105-disk-0,size=500G,ssd=1").
+func overridePVEDiskSizeG(origVal string, gib int64) string {
+	if gib < 1 {
+		gib = 1
+	}
+	parts := strings.Split(origVal, ",")
+	sizeStr := fmt.Sprintf("size=%dG", gib)
+	replaced := false
+	for i := 1; i < len(parts); i++ {
+		if strings.HasPrefix(strings.TrimSpace(parts[i]), "size=") {
+			parts[i] = sizeStr
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		parts = append(parts, sizeStr)
+	}
+	return strings.Join(parts, ",")
 }
 
 // extractDiskSizeG obtiene los GiB de un descriptor de disco qm tanto en

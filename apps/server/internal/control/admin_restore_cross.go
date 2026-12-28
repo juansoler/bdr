@@ -44,6 +44,10 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", "target_instance_id es obligatorio (instancia VMware o PVE destino)")
 		return
 	}
+	if err := contracts.ValidateDiskResizeSpecs(req.DiskResizes, req.DiskResizeMode); err != nil {
+		s.problem(w, r, http.StatusBadRequest, "E_VALIDATION", err.Error())
+		return
+	}
 
 	// Proveedor de origen: se determina leyendo el manifiesto del punto.
 	var sourceProvider string
@@ -118,6 +122,8 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 				TPM:               req.TPM,
 				SecureBoot:        req.SecureBoot,
 				StartAfterRestore: req.StartAfterRestore,
+				DiskResizes:       req.DiskResizes,
+				DiskResizeMode:    req.DiskResizeMode,
 			})
 			jid, _ := newID()
 			st.Jobs[jid] = &store.Job{
@@ -183,6 +189,8 @@ func (s *Server) handleRestoreCross(w http.ResponseWriter, r *http.Request) {
 				ConnectNICsOnBoot:  req.ConnectNICsOnBoot,
 				VerifyAfterRestore: req.Verify != nil && *req.Verify,
 				StartAfterRestore:  req.StartAfterRestore,
+				DiskResizes:        req.DiskResizes,
+				DiskResizeMode:     req.DiskResizeMode,
 			})
 			jid, _ := newID()
 			st.Jobs[jid] = &store.Job{
@@ -230,6 +238,9 @@ func crossRestoreWarnings(rp *store.RestorePoint, targetType string, req contrac
 			out = append(out, "El efidisk0 (NVRAM UEFI) se crea nuevo: en el primer arranque elige el dispositivo de arranque en el menú de OVMF si no arranca directo")
 		}
 		out = append(out, "Las NICs nacen desconectadas (link_down) para evitar conflictos de IP con la máquina original")
+	}
+	if len(req.DiskResizes) > 0 {
+		out = append(out, "El redimensionado de particiones soporta NTFS, ext2/3/4, XFS y btrfs (no BitLocker, LUKS, LVM, ZFS ni MDRAID)")
 	}
 	return out
 }

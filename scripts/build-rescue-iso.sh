@@ -480,8 +480,9 @@ if [ -c /dev/ttyS0 ]; then
   if modprobe wireguard >/dev/null 2>&1; then wg=ok; else wg=ERR; fi
   if modprobe nf_tables >/dev/null 2>&1; then nft=ok; else nft=ERR; fi
   if modprobe fuse >/dev/null 2>&1; then fse=ok; else fse=ERR; fi
-  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s | %s | %s | %s | %s | netbird=%s | resolvconf=%s | wireguard=%s | nf_tables=%s | fuse=%s\n" \
-    "$ver" "$lsb" "$sgd" "$efi" "$ntf" "$sfd" "$r2f" "$ntr" "$rsy" "$nbv" "$rsv" "$wg" "$nft" "$fse" > /dev/ttyS0 2>/dev/null || true
+  if modprobe nbd max_part=16 >/dev/null 2>&1; then nbd=ok; else nbd=ERR; fi
+  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s | %s | %s | %s | %s | netbird=%s | resolvconf=%s | wireguard=%s | nf_tables=%s | fuse=%s | nbd=%s\n" \
+    "$ver" "$lsb" "$sgd" "$efi" "$ntf" "$sfd" "$r2f" "$ntr" "$rsy" "$nbv" "$rsv" "$wg" "$nft" "$fse" "$nbd" > /dev/ttyS0 2>/dev/null || true
 fi
 exit 0
 SH
@@ -557,7 +558,7 @@ with tarfile.open(out_tar, "w:gz", format=tarfile.GNU_FORMAT) as tf:
 PY
 
 # 3. Configurar menús de arranque UEFI (GRUB) y BIOS (Syslinux/Isolinux).
-BOOT_MODULES="loop,squashfs,fuse,ntfs3,sd-mod,usb-storage,sr_mod,cdrom,nvme,ahci,virtio_blk,virtio_scsi,virtio_net"
+BOOT_MODULES="loop,squashfs,fuse,nbd,ntfs3,sd-mod,usb-storage,sr_mod,cdrom,nvme,ahci,virtio_blk,virtio_scsi,virtio_net"
 
 cat > "$ISO_ROOT/boot/grub/grub.cfg" <<EOF
 set timeout=3

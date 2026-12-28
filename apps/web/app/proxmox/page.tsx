@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorBox, Field, Input, cx } from "@/components/ui";
+import { DiskResizeFields, buildDiskResizePayload, defaultDiskResizeValue, type DiskResizeValue } from "@/components/DiskResizeFields";
 import {
   ApiError,
   api,
@@ -110,6 +111,8 @@ export default function ProxmoxPage() {
   const [restoreVerify, setRestoreVerify] = useState(true);
   const [restoreName, setRestoreName] = useState("");
   const [restoreVMID, setRestoreVMID] = useState("");
+  const [restoreDiskResize, setRestoreDiskResize] = useState<DiskResizeValue>(defaultDiskResizeValue);
+  const [p2vDiskResize, setP2vDiskResize] = useState<DiskResizeValue>(defaultDiskResizeValue);
 
   // Storages del nodo destino para el modo new (el backend remapea todos
   // los discos, incluidos efidisk0/tpmstate0, al storage elegido).
@@ -477,6 +480,7 @@ export default function ProxmoxPage() {
           secure_boot: p2vSecureBoot,
           verify: p2vVerify,
           start_after_restore: p2vStart,
+          ...buildDiskResizePayload(p2vDiskResize),
         }),
       });
       setNotice(tr(`P2V restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`, `Restauración P2V en curso (trabajo ${out.job_id.slice(0, 8)}). Sigue su progreso en Trabajos.`));
@@ -613,6 +617,7 @@ export default function ProxmoxPage() {
           target_name: mode === "new" ? restoreName : undefined,
           target_storage: mode === "new" ? (restoreStorage || undefined) : undefined,
           verify: restoreVerify,
+          ...(mode === "new" ? buildDiskResizePayload(restoreDiskResize) : {}),
         }),
       });
       setNotice(tr(`Restore in progress (job ${out.job_id.slice(0, 8)}). Follow its progress in Jobs.`, `Restauración en curso (trabajo ${out.job_id.slice(0, 8)}). Sigue su progreso en Trabajos.`));
@@ -620,6 +625,7 @@ export default function ProxmoxPage() {
       setRestoreName("");
       setRestoreVMID("");
       setRestoreStorage("");
+      setRestoreDiskResize(defaultDiskResizeValue);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : tr("Could not start the restore.", "No se pudo iniciar la restauración."));
     } finally {
@@ -1377,6 +1383,10 @@ export default function ProxmoxPage() {
                         </label>
                       </div>
 
+                      <div className="mt-4">
+                        <DiskResizeFields value={p2vDiskResize} onChange={setP2vDiskResize} />
+                      </div>
+
                       <div className="mt-4 flex justify-end gap-2">
                         <Button type="button" variant="ghost" onClick={() => setP2vInstanceId(null)}>{tr("Cancel", "Cancelar")}</Button>
                         <Button type="submit" loading={busy === `p2v-go-${inst.instance_id}`} disabled={!p2vStorage || !p2vRpId}>
@@ -1510,6 +1520,11 @@ export default function ProxmoxPage() {
                       </>
                     ) : null}
                   </div>
+                  {restoreMode === "new" && restoreFor.kind !== "lxc" ? (
+                    <div className="mt-3">
+                      <DiskResizeFields value={restoreDiskResize} onChange={setRestoreDiskResize} />
+                    </div>
+                  ) : null}
                   <p className="mt-2 text-xs text-slate-500">
                     {restoreFor.kind === "lxc" ? (
                       <>{tr("The restore downloads the vzdump file verifying SHA-256 per segment and restores it with", "La restauración descarga el fichero vzdump verificando SHA-256 por segmento y lo restaura con")} <code className="text-signal">pct restore</code>. {tr("In place it stops, destroys and restores the container with the backup config; in new mode it creates a CT with the hostname, memory, network and rootfs from the manifest.", "In situ detiene, destruye y restaura el contenedor con la configuración del backup; en modo nuevo crea un CT con el hostname, la memoria, la red y el rootfs del manifiesto.")}</>

@@ -688,16 +688,21 @@ func resolveDiskTargets(
 				return nil, fmt.Errorf("missing --disk-map entry for disk %d", d.Index)
 			}
 			var sz int64
+			resizeMode := ""
 			if c, exists := byPath[dev]; exists {
 				if !c.Usable() {
 					return nil, fmt.Errorf("device %s cannot be used (%s)", dev, c.BlockedReason)
 				}
 				sz = c.SizeBytes
+				if d.TotalBytes > 0 && sz < d.TotalBytes {
+					resizeMode = "auto"
+				}
 			}
 			targets = append(targets, jobs.BareMetalDiskTarget{
 				DiskIndex:  d.Index,
 				TargetPath: dev,
 				DeviceSize: sz,
+				ResizeMode: resizeMode,
 			})
 		}
 		return targets, nil
@@ -730,21 +735,26 @@ func resolveDiskTargets(
 	chosenSet := map[string]bool{}
 	var targets []jobs.BareMetalDiskTarget
 	for _, d := range manifest.Disks {
-		fmt.Fprintf(out, "\n  Select the target physical disk for Disk #%d (minimum %s):\n",
+		fmt.Fprintf(out, "\n  Select the target physical disk for Disk #%d (original size %s):\n",
 			d.Index, humanBytes(d.TotalBytes))
 		var validChoices []CandidateDisk
 		for _, c := range usable {
-			if chosenSet[c.Path] || c.SizeBytes < d.TotalBytes {
+			if chosenSet[c.Path] {
 				continue
 			}
 			validChoices = append(validChoices, c)
 		}
 		if len(validChoices) == 0 {
-			return nil, fmt.Errorf("no free disk has enough capacity for Disk #%d (requires >= %s)",
-				d.Index, humanBytes(d.TotalBytes))
+			return nil, fmt.Errorf("no free disk available for Disk #%d", d.Index)
 		}
 		for i, c := range validChoices {
-			fmt.Fprintf(out, "    [%d] %s (%s · %s)\n", i+1, c.Path, humanBytes(c.SizeBytes), orStr(c.Model, "Disk"))
+			tag := "SAME SIZE"
+			if c.SizeBytes < d.TotalBytes {
+				tag = "SMALLER: will shrink/adapt partitions"
+			} else if c.SizeBytes > d.TotalBytes {
+				tag = "LARGER"
+			}
+			fmt.Fprintf(out, "    [%d] %s (%s · %s) [%s]\n", i+1, c.Path, humanBytes(c.SizeBytes), orStr(c.Model, "Disk"), tag)
 		}
 		ans := strings.TrimSpace(promptLine(reader, out, fmt.Sprintf("  Choose target for Disk #%d [1]: ", d.Index)))
 		sel := 1
@@ -756,11 +766,39 @@ func resolveDiskTargets(
 			sel = v
 		}
 		picked := validChoices[sel-1]
+		resizeMode := ""
+		if picked.SizeBytes < d.TotalBytes {
+			fmt.Fprintln(out, "\n  Target disk is smaller than the original image:")
+			fmt.Fprintln(out, "    [1] Auto / Proportional — shrink & adapt partitions (recommended)")
+			fmt.Fprintln(out, "    [2] Keep — only works if existing partitions already fit")
+			mAns := strings.TrimSpace(promptLine(reader, out, "  Partition strategy [1]: "))
+			switch mAns {
+			case "2":
+				resizeMode = "keep"
+			default:
+				resizeMode = "auto"
+			}
+		} else if picked.SizeBytes > d.TotalBytes {
+			fmt.Fprintln(out, "\n  Target disk is larger than the original image:")
+			fmt.Fprintln(out, "    [1] Keep original sizes (fast bit-for-bit, unallocated tail)")
+			fmt.Fprintln(out, "    [2] Expand main partition to fill disk")
+			fmt.Fprintln(out, "    [3] Proportional resize")
+			mAns := strings.TrimSpace(promptLine(reader, out, "  Partition strategy [1]: "))
+			switch mAns {
+			case "2":
+				resizeMode = "expand-last"
+			case "3":
+				resizeMode = "proportional"
+			default:
+				resizeMode = "keep"
+			}
+		}
 		chosenSet[picked.Path] = true
 		targets = append(targets, jobs.BareMetalDiskTarget{
 			DiskIndex:  d.Index,
 			TargetPath: picked.Path,
 			DeviceSize: picked.SizeBytes,
+			ResizeMode: resizeMode,
 		})
 	}
 	return targets, nil

@@ -321,7 +321,7 @@ func TestExecuteClonePlanRawAndGuards(t *testing.T) {
 
 	plan := &ClonePlan{
 		Source:       DiskLayout{Path: srcPath, Table: "raw", SizeBytes: int64(len(payload))},
-		Target:       CandidateDisk{Path: dstPath, SizeBytes: int64(len(payload))},
+		Target:       TargetDisk{Path: dstPath, SizeBytes: int64(len(payload))},
 		Mode:         CloneModeKeep,
 		RawWholeDisk: true,
 	}
@@ -349,7 +349,7 @@ func TestExecuteClonePlanRawAndGuards(t *testing.T) {
 	// Guard: rechazar shrink de NTFS si AllowSourceShrink es false.
 	shrinkPlan := &ClonePlan{
 		Source:               DiskLayout{Path: srcPath, SizeBytes: int64(len(payload))},
-		Target:               CandidateDisk{Path: dstPath, SizeBytes: int64(len(payload))},
+		Target:               TargetDisk{Path: dstPath, SizeBytes: int64(len(payload))},
 		RequiresSourceShrink: true,
 	}
 	if err := ExecuteClonePlan(context.Background(), shrinkPlan, CloneExecOptions{}); err == nil {

@@ -13,8 +13,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/juansoler/bdr/apps/agent/internal/diskresize"
+	"github.com/juansoler/bdr/packages/contracts"
 	pkgimg "github.com/juansoler/bdr/packages/image"
 )
 
@@ -199,4 +202,133 @@ func (s *restoreState) Clear() {
 	if path := restoreStatePath(s.dataDir, s.ManifestKey, s.Scope); path != "" {
 		_ = os.Remove(path)
 	}
+}
+
+// resolveDiskResize calcula el tamaño destino efectivo y el modo de
+// redimensionado de particiones para un disco del manifiesto a partir de los
+// overrides del payload.
+func resolveDiskResize(diskIdx int, origBytes int64, specs []contracts.DiskResizeSpec, defaultMode string) (targetBytes int64, resizeMode string, resized bool) {
+	mode := strings.ToLower(strings.TrimSpace(defaultMode))
+	if mode == "" {
+		mode = contracts.DiskResizeModeAuto
+	}
+	targetBytes = origBytes
+	for _, s := range specs {
+		if s.DiskIndex != diskIdx {
+			continue
+		}
+		if sm := strings.ToLower(strings.TrimSpace(s.Mode)); sm != "" {
+			mode = sm
+		}
+		if eff := s.EffectiveSizeBytes(); eff > 0 {
+			targetBytes = eff
+			if origBytes <= 0 || eff != origBytes {
+				return targetBytes, mode, true
+			}
+		}
+		break
+	}
+	return targetBytes, mode, false
+}
+
+// newSegmentFetcher adapta uploadDest.openObject a diskresize.SegmentFetcher
+// con reintentos en errores transitorios de descarga.
+func newSegmentFetcher(dest uploadDest, warn func(string)) diskresize.SegmentFetcher {
+	return func(ctx context.Context, s pkgimg.Stream) ([]byte, error) {
+		if s.Blob == "" {
+			return nil, fmt.Errorf("segment %s has no object key in the manifest", s.Name)
+		}
+		for intento := 0; ; intento++ {
+			segCtx, segCancel := context.WithTimeout(ctx, restoreSegmentTimeout)
+			obj, err := dest.openObject(segCtx, s.Blob)
+			var data []byte
+			if err == nil {
+				data, err = io.ReadAll(io.LimitReader(obj, s.Bytes+1))
+				_ = obj.Close()
+				if err != nil {
+					err = &errorDescarga{err}
+				}
+			} else {
+				err = &errorDescarga{err}
+			}
+			segCancel()
+			if err == nil || intento >= restoreCopyRetries || !retryableDownload(err) {
+				if err != nil {
+					return nil, err
+				}
+				return data, nil
+			}
+			if warn != nil {
+				warn(fmt.Sprintf("segmento %s: %v; reintento %d/%d", s.Name, err, intento+1, restoreCopyRetries))
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(intento+1) * restoreRetryDelay):
+			}
+		}
+	}
+}
+
+// restoreDiskWithCoWResize monta el disco del manifiesto sobre un dispositivo
+// CoW/NBD y aplica el plan de redimensionado hacia target.TargetPath.
+func restoreDiskWithCoWResize(
+	ctx context.Context,
+	dest uploadDest,
+	target BareMetalDiskTarget,
+	meta pkgimg.Disk,
+	streams []pkgimg.Stream,
+	totalBytes int64,
+	opts BareMetalRestoreOptions,
+	emit func(BareMetalProgress),
+	warn func(string),
+) error {
+	srcSize := meta.TotalBytes
+	if totalBytes > srcSize {
+		srcSize = totalBytes
+	}
+	reader, err := diskresize.NewStreamReaderAt(ctx, streams, srcSize, newSegmentFetcher(dest, warn), diskresize.DefaultSegmentCacheSize)
+	if err != nil {
+		return fmt.Errorf("open virtual disk %d for resize: %w", target.DiskIndex, err)
+	}
+	cow, err := diskresize.NewCoWBlockDevice(reader, srcSize, "", diskresize.DefaultCoWBlockSize)
+	if err != nil {
+		return fmt.Errorf("create CoW overlay for disk %d: %w", target.DiskIndex, err)
+	}
+	defer cow.Close()
+
+	_, err = diskresize.RestoreDiskWithResize(ctx, diskresize.RestoreOptions{
+		CoW:             cow,
+		TargetPath:      target.TargetPath,
+		TargetSizeBytes: target.DeviceSize,
+		Mode:            diskresize.CloneMode(strings.ToLower(strings.TrimSpace(target.ResizeMode))),
+		CustomSizes:     target.CustomSizes,
+		Verify:          opts.Verify,
+		SkipVerify:      opts.SkipVerify,
+		VerifySkipped: func(int) {
+			if opts.VerifySkipped != nil {
+				opts.VerifySkipped(target.DiskIndex)
+			}
+		},
+		FixBoot:     opts.FixBoot,
+		PostBootFix: FixUEFIBootForDisk,
+		Progress: func(p diskresize.CloneProgress) {
+			phase := "writing"
+			switch p.Phase {
+			case "verifying":
+				phase = "verifying"
+			case "bootfix":
+				phase = "bootfix"
+			}
+			emit(BareMetalProgress{
+				Phase:      phase,
+				DiskIndex:  target.DiskIndex,
+				TargetPath: target.TargetPath,
+				BytesDone:  p.BytesDone,
+				BytesTotal: p.BytesTotal,
+			})
+		},
+		Warn: warn,
+	})
+	return err
 }

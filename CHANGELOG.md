@@ -2,6 +2,18 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.35.0] - 2026-12-28
+
+### Añadido
+
+- **Redimensionado y adaptación de discos en restauración (Rescue ISO, Proxmox VE y VMware):**
+  - Nuevos contratos compartidos en `packages/contracts/disk_resize.go` (`DiskResizeSpec`, estrategias `auto`, `expand-last`, `proportional` y `keep`) y validación en el servidor (`admin_proxmox.go`, `admin_vmware.go`, `admin_restore_cross.go`). En modo `in_place` se rechaza explícitamente el redimensionado; en restauración cruzada se añaden advertencias de compatibilidad.
+  - Nuevo motor común en `apps/agent/internal/diskresize/` que reutiliza el planificador y ejecutor de particiones (con `CloneModeAuto`), añade `StreamReaderAt` (verificación SHA-256, salto de segmentos `Zero` y caché LRU acotada), capa Copy-on-Write temporal en bloques de 64 KiB (`CoWBlockDevice`) y servidor NBD en proceso para Linux (`nbd_linux.go`).
+  - **ISO de Rescue (`scripts/build-rescue-iso.sh`, `baremetal_restore.go`, `rescue/tui.go`):** incluido módulo de kernel `nbd` en `BOOT_MODULES` y diagnóstico de arranque; el asistente permite elegir discos destino más pequeños que el original y pregunta la estrategia de adaptación/particionado (en `--disk-map` no interactivo usa `auto` cuando el destino es menor).
+  - **Proxmox VE (`pve.go`, `pve_p2v.go`):** soporte de redimensionado en PVE→PVE, VMware→PVE y Físico→PVE (`mode=new`), actualizando `size=<N>G` en `targetCfg`, el pre-vuelo de espacio libre y usando `restoreDiskWithCoWResize` sobre `/dev/nbdY` (o `writeStreams` + `sgdisk -e` al ampliar con `keep`).
+  - **VMware ESXi/vCenter (`vmware_restore.go`):** soporte de ampliación en streaming con relleno de ceros (`wrapZeroPadReader`) en cualquier OS y de reducción / expansión de particiones en agentes Linux mediante staging temporal sparse con `losetup --partscan` y `restoreDiskWithCoWResize`.
+  - **Panel Web (`apps/web/`):** nuevo componente reutilizable `DiskResizeFields.tsx` integrado en `CrossRestoreModal.tsx`, `proxmox/page.tsx` (restore VM `new` y P2V) y `vmware/page.tsx` (restore VM `new`).
+
 ## [0.34.0] - 2026-12-28
 
 ### Añadido
