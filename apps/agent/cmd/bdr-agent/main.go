@@ -51,6 +51,8 @@ func main() {
 		cmdImageFetch(os.Args[2:])
 	case "rescue":
 		cmdRescue(os.Args[2:])
+	case "clone":
+		cmdClone(os.Args[2:])
 	case "pve":
 		cmdPVE(os.Args[2:])
 	case "version", "--version", "-version":
@@ -78,6 +80,9 @@ Usage:
   bdr-agent rescue [--server URL --code BDR-XXXX-XXXX-XXXX] [--disk-map 0=/dev/nvme0n1]
                    [--insecure-tls] [--yes] [--no-verify] [--netbird-key SETUP_KEY]
                    [--ntp-server NTP_SERVER]
+  bdr-agent clone --source /dev/sda --target /dev/sdb
+                  [--mode proportional|keep|expand-last] [--allow-source-shrink]
+                  [--no-verify] [--yes]
   bdr-agent image-fetch --endpoint E --bucket B --access-key A --secret-key S
                        [--prefix P] [--no-tls] --manifest KEY --dir DIR
   bdr-agent image-write --segments-dir DIR --target DISPOSITIVO [--disk N] [--yes] [--no-verify]
@@ -395,6 +400,36 @@ func cmdRescue(args []string) {
 	if errors.Is(err, rescue.ErrDropToShell) {
 		os.Exit(10)
 	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\n  [ERROR] %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// cmdClone clona un disco físico local (Disco A → Disco B) con preservación
+// de esquema, redimensionado proporcional, expansión de la última partición
+// o ajuste manual interactivo.
+func cmdClone(args []string) {
+	fs := flag.NewFlagSet("clone", flag.ExitOnError)
+	source := fs.String("source", "", "source physical disk (Disk A, e.g. /dev/sda)")
+	target := fs.String("target", "", "target physical disk (Disk B, e.g. /dev/sdb)")
+	mode := fs.String("mode", string(rescue.CloneModeProportional), "sizing mode: proportional | keep | expand-last")
+	allowSourceShrink := fs.Bool("allow-source-shrink", false, "allow resizing NTFS on the source disk when shrinking")
+	noVerify := fs.Bool("no-verify", false, "skip SHA-256 verification after cloning")
+	yes := fs.Bool("yes", false, "confirm destructive clone without prompting")
+	_ = fs.Parse(args)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err := rescue.RunClone(ctx, rescue.CloneCLIOptions{
+		SourcePath:        *source,
+		TargetPath:        *target,
+		Mode:              rescue.CloneMode(*mode),
+		AllowSourceShrink: *allowSourceShrink,
+		NoVerify:          *noVerify,
+		Yes:               *yes,
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\n  [ERROR] %v\n", err)
 		os.Exit(1)

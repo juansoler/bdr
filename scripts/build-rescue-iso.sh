@@ -154,7 +154,7 @@ import io, os, sys, tarfile, urllib.request
 
 mirror, out_dir, tree_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 repos = ["main", "community"]
-wanted_roots = ["lsblk", "sgdisk", "gptfdisk", "efibootmgr", "ntfs-3g", "parted", "openresolv"]
+wanted_roots = ["lsblk", "sgdisk", "gptfdisk", "sfdisk", "efibootmgr", "ntfs-3g", "ntfs-3g-progs", "parted", "e2fsprogs", "e2fsprogs-extra", "xfsprogs", "dosfstools", "rsync", "openresolv"]
 # Paquetes que van al overlay tal cual (rutas canónicas) en vez de aislados
 # en /opt/bdr: openresolv hardcodea LIBEXECDIR=/usr/lib/resolvconf.
 tree_pkgs = {"openresolv"}
@@ -468,6 +468,10 @@ if [ -c /dev/ttyS0 ]; then
   sgd=$(sgdisk --version 2>&1 | head -n 1 || echo "ERR")
   efi=$(efibootmgr --version 2>&1 || echo "ERR")
   ntf=$(ntfs-3g --version 2>&1 | head -n 1 || echo "ERR")
+  sfd=$(sfdisk --version 2>&1 | head -n 1 || echo "ERR")
+  r2f=$(resize2fs -V 2>&1 | head -n 1 || echo "ERR")
+  ntr=$(ntfsresize --version 2>&1 | head -n 1 || echo "ERR")
+  rsy=$(rsync --version 2>&1 | head -n 1 || echo "ERR")
   # NetBird (opción 4 del asistente): binario, su dependencia openresolv y
   # los módulos del kernel que necesita (túnel wireguard y firewall nftables
   # por netlink; sin nf_tables `netbird up` falla al no haber iptables).
@@ -476,8 +480,8 @@ if [ -c /dev/ttyS0 ]; then
   if modprobe wireguard >/dev/null 2>&1; then wg=ok; else wg=ERR; fi
   if modprobe nf_tables >/dev/null 2>&1; then nft=ok; else nft=ERR; fi
   if modprobe fuse >/dev/null 2>&1; then fse=ok; else fse=ERR; fi
-  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s | netbird=%s | resolvconf=%s | wireguard=%s | nf_tables=%s | fuse=%s\n" \
-    "$ver" "$lsb" "$sgd" "$efi" "$ntf" "$nbv" "$rsv" "$wg" "$nft" "$fse" > /dev/ttyS0 2>/dev/null || true
+  printf "\nBDR_RESCUE_BOOT_OK agent=%s | %s | %s | %s | %s | %s | %s | %s | %s | netbird=%s | resolvconf=%s | wireguard=%s | nf_tables=%s | fuse=%s\n" \
+    "$ver" "$lsb" "$sgd" "$efi" "$ntf" "$sfd" "$r2f" "$ntr" "$rsy" "$nbv" "$rsv" "$wg" "$nft" "$fse" > /dev/ttyS0 2>/dev/null || true
 fi
 exit 0
 SH
@@ -498,6 +502,7 @@ BDR Rescue Environment v${VERSION}
 
 Comandos principales:
   bdr-agent rescue       Abre el asistente guiado (con codigo BDR o modo Break-Glass)
+  bdr-agent clone        Clonado directo disco a disco (opcion 6 del asistente)
   lsblk                  Lista los discos fisicos detectados
   ip addr                Muestra las tarjetas de red e IPs asignadas
   netbird status         Estado de la malla NetBird (union por setup key: opcion 4 del asistente)
@@ -606,6 +611,11 @@ al arrancar y, antes de canjear el codigo, ajusta el reloj con la hora del servi
 
 Verificacion SHA-256 tras escribir: pulsa ESC durante el proceso para omitirla. El
 resumen final indica si el disco se verifico o si la verificacion se omitio.
+
+Clonado disco a disco (Disco A -> Disco B): opcion 6 del asistente o
+'bdr-agent clone --source /dev/sda --target /dev/sdb'. Permite mantener el
+esquema exacto, ajustar proporcionalmente (ampliar o reducir), expandir solo la
+ultima particion o personalizar el tamano de cada particion.
 EOF
 
 mkdir -p "$(dirname "$OUT_ISO")"

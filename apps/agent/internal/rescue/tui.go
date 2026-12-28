@@ -293,7 +293,8 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 		fmt.Fprintln(out, "    [3] Configure the network interface (DHCP / static IP)")
 		fmt.Fprintln(out, "    [4] Connect to NetBird with a setup key (server reachable only over the mesh)")
 		fmt.Fprintln(out, "    [5] Synchronize the clock (NTP · BDR server time · manual)")
-		fmt.Fprintln(out, "    [6] Open diagnostic console (root shell)")
+		fmt.Fprintln(out, "    [6] Clone local disk to disk (Disk A -> Disk B)")
+		fmt.Fprintln(out, "    [7] Open diagnostic console (root shell)")
 		choice := strings.TrimSpace(promptLine(reader, out, "\n  Option [1]: "))
 		if choice == "" {
 			choice = "1"
@@ -355,7 +356,17 @@ func interactiveMainMenu(ctx context.Context, reader *bufio.Reader, out io.Write
 			interactiveClockSetup(ctx, reader, out, opts)
 			printBanner(out)
 
-		case "6", "q", "exit", "shell":
+		case "6":
+			rebooted, err := interactiveDiskClone(ctx, reader, out, opts.NoVerify)
+			if err != nil {
+				fmt.Fprintf(out, "\n  [ERROR] %v\n\n", err)
+			}
+			if rebooted {
+				return nil, nil
+			}
+			printBanner(out)
+
+		case "7", "q", "exit", "shell":
 			return nil, ErrDropToShell
 
 		default:
@@ -623,7 +634,7 @@ func interactiveNetBirdSetup(ctx context.Context, reader *bufio.Reader, out io.W
 	if err != nil {
 		fmt.Fprintf(out, "\n  [ERROR] %v\n", err)
 		if strings.Contains(err.Error(), netbirdLog) {
-			fmt.Fprintln(out, "         Console (option 6): bdr-netbird-log to see the daemon output.")
+			fmt.Fprintln(out, "         Console (option 7): bdr-netbird-log to see the daemon output.")
 		}
 		return
 	}

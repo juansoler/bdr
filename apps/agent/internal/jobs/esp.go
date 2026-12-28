@@ -678,3 +678,14 @@ func finalizeESPForVM(ctx context.Context, dev string, disk pkgimg.Disk, manifes
 		warn(fmt.Sprintf("warning: could not prepare the EFI fallback loader (%v)", err))
 	}
 }
+
+// FixUEFIBootForDisk asegura la entrada NVRAM y el cargador de respaldo
+// EFI/Boot/bootx64.efi en un disco GPT clonado o restaurado en Linux.
+func FixUEFIBootForDisk(ctx context.Context, dev string, disk pkgimg.Disk, warn func(string)) {
+	if warn == nil {
+		warn = func(string) {}
+	}
+	fixUEFIBoot(ctx, dev, disk, pkgimg.Manifest{
+		Security: pkgimg.Security{BootMode: "uefi"},
+	}, warn)
+}
