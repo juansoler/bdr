@@ -2,6 +2,15 @@
 
 Formato basado en Keep a Changelog; versionado semántico mientras el producto no llegue a 1.0.
 
+## [0.35.1] - 2026-12-31
+
+### Corregido
+
+- **Plantilla oficial de Dokploy (`packaging/dokploy/`):**
+  - Eliminada la creación automática de dominio (`sslip.io` / `[[config.domains]]`) en `template.toml` para evitar URLs rotas y la exposición accidental del panel a Internet.
+  - Exposición solo por LAN por defecto publicando `BDR_PORT` (`8080`), `BDR_AGENT_PORT` (`8443`) y `BDR_KOPIA_PORT` (`51515`), con derivación automática de `BDR_PUBLIC_URL` (`http://$BDR_PUBLIC_HOST:$BDR_PORT`) y `--trust-proxy` desactivado por defecto (`BDR_TRUST_PROXY=false`).
+  - Documentada en `instructions.md` la configuración LAN y el procedimiento opcional (con variables exactas) para exponer BDR tras un dominio HTTPS en Dokploy.
+
 ## [0.35.0] - 2026-12-28
 
 ### Añadido
